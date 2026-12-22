@@ -1,0 +1,90 @@
+"""Enumeraciones y reglas de estado nucleares del Dominio de DistriCloud."""
+
+from decimal import Decimal
+from enum import StrEnum
+
+from app.domain.exceptions import BusinessRuleViolationError
+
+
+class UserRole(StrEnum):
+    """Roles de usuario dentro de la distribuidora."""
+
+    ADMIN = "ADMIN"
+    PARTNER = "PARTNER"
+
+
+class OrderType(StrEnum):
+    """Distinción explícita entre Pedidos de Compra (Proveedores) y Pedidos de Venta (Clientes)."""
+
+    PURCHASE = "PURCHASE"
+    SALE = "SALE"
+
+    @property
+    def stock_multiplier(self) -> int:
+        """Al entregarse, una Compra suma stock (+1) y una Venta descuenta stock (-1)."""
+        return 1 if self == OrderType.PURCHASE else -1
+
+
+class OrderDeliveryStatus(StrEnum):
+    """Ciclo de entrega compartido por Pedidos de Compra y Pedidos de Venta (RN-02)."""
+
+    CONFIRMED = "CONFIRMED"
+    DELIVERED = "DELIVERED"
+    CANCELLED = "CANCELLED"
+
+    def can_transition_to(self, target: "OrderDeliveryStatus") -> bool:
+        """Valida transiciones permitidas: CONFIRMED -> DELIVERED o CANCELLED (inmutables luego)."""
+        if self == OrderDeliveryStatus.CONFIRMED:
+            return target in (OrderDeliveryStatus.DELIVERED, OrderDeliveryStatus.CANCELLED)
+        return False
+
+
+class PaymentStatus(StrEnum):
+    """Estado de pago/cobro independiente de la entrega (RN-02)."""
+
+    PENDING = "PENDING"
+    PARTIAL = "PARTIAL"
+    PAID = "PAID"
+
+    @classmethod
+    def from_amounts(cls, total_amount: Decimal, paid_amount: Decimal) -> "PaymentStatus":
+        """Calcula el estado de pago validando integridad monetaria exacta (RN-04)."""
+        if total_amount <= Decimal("0"):
+            raise BusinessRuleViolationError("El monto total del pedido debe ser mayor a cero.")
+        if paid_amount < Decimal("0"):
+            raise BusinessRuleViolationError("El monto pagado no puede ser negativo.")
+        if paid_amount > total_amount:
+            raise BusinessRuleViolationError(
+                "El monto pagado no puede superar el total del pedido."
+            )
+        if paid_amount == Decimal("0"):
+            return cls.PENDING
+        if paid_amount < total_amount:
+            return cls.PARTIAL
+        return cls.PAID
+
+
+class StockMovementType(StrEnum):
+    """Tipos auditables de movimiento en el Kardex de stock (RN-03)."""
+
+    PURCHASE_DELIVERY = "PURCHASE_DELIVERY"
+    SALE_DELIVERY = "SALE_DELIVERY"
+    MANUAL_ADJUSTMENT = "MANUAL_ADJUSTMENT"
+
+
+class CashAccountType(StrEnum):
+    """Tipos de cajas o cuentas de dinero (RF-12)."""
+
+    CASH = "CASH"
+    BANK_TRANSFER = "BANK_TRANSFER"
+    DIGITAL_WALLET = "DIGITAL_WALLET"
+
+
+class CashMovementType(StrEnum):
+    """Tipos de movimientos monetarios auditables en Caja (RN-04)."""
+
+    CUSTOMER_PAYMENT = "CUSTOMER_PAYMENT"
+    SUPPLIER_PAYMENT = "SUPPLIER_PAYMENT"
+    OPERATING_EXPENSE = "OPERATING_EXPENSE"
+    INTERNAL_TRANSFER_IN = "INTERNAL_TRANSFER_IN"
+    INTERNAL_TRANSFER_OUT = "INTERNAL_TRANSFER_OUT"
