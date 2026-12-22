@@ -1,9 +1,10 @@
 """Configuración centralizada y tipada de la aplicación (12-Factor App)."""
 
 from functools import lru_cache
+from typing import Annotated
 
 from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -21,7 +22,7 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "sqlite:///./districloud_dev.db"
     jwt_secret_key: str = "dev-only-secret-key-change-in-production"
-    cors_origins: list[str] = ["http://localhost:4200"]
+    cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:4200"]
 
     @field_validator("cors_origins", mode="before")
     @classmethod
