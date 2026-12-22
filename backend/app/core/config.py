@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     """Variables de configuración leídas desde entorno o archivo .env."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", ".env.local", "../.env", "../.env.local"),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",

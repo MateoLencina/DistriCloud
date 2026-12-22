@@ -39,6 +39,7 @@ yarn-error.log*
 .env
 .env.*
 !.env.example
+.neon
 
 # ========================
 # IDEs & OS
@@ -50,3 +51,4 @@ yarn-error.log*
 .vs/
 .DS_Store
 Thumbs.db
+.neon
