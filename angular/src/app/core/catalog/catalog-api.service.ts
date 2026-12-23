@@ -1,0 +1,54 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+import { environment } from '../../../environments/environment';
+import {
+  AdjustStockRequest,
+  Category,
+  CreateCategoryRequest,
+  CreateProductRequest,
+  Product,
+  StockMovement,
+  UpdateProductRequest,
+} from './catalog.models';
+
+@Injectable({ providedIn: 'root' })
+export class CatalogApiService {
+  private readonly http = inject(HttpClient);
+  private readonly baseUrl = environment.apiBaseUrl;
+
+  listCategories(): Observable<Category[]> {
+    return this.http.get<Category[]>(`${this.baseUrl}/categories`);
+  }
+
+  createCategory(payload: CreateCategoryRequest): Observable<Category> {
+    return this.http.post<Category>(`${this.baseUrl}/categories`, payload);
+  }
+
+  listProducts(filters?: { categoryId?: string; search?: string }): Observable<Product[]> {
+    let params = new HttpParams();
+    if (filters?.categoryId) {
+      params = params.set('category_id', filters.categoryId);
+    }
+    if (filters?.search?.trim()) {
+      params = params.set('search', filters.search.trim());
+    }
+    return this.http.get<Product[]>(`${this.baseUrl}/products`, { params });
+  }
+
+  createProduct(payload: CreateProductRequest): Observable<Product> {
+    return this.http.post<Product>(`${this.baseUrl}/products`, payload);
+  }
+
+  updateProduct(productId: string, payload: UpdateProductRequest): Observable<Product> {
+    return this.http.put<Product>(`${this.baseUrl}/products/${productId}`, payload);
+  }
+
+  adjustStock(productId: string, payload: AdjustStockRequest): Observable<Product> {
+    return this.http.post<Product>(`${this.baseUrl}/products/${productId}/stock-adjustments`, payload);
+  }
+
+  listStockMovements(productId: string): Observable<StockMovement[]> {
+    return this.http.get<StockMovement[]>(`${this.baseUrl}/products/${productId}/stock-movements`);
+  }
+}

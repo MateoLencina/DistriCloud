@@ -1,0 +1,300 @@
+import { CurrencyPipe, DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { CatalogApiService } from '../../core/catalog/catalog-api.service';
+import {
+  Category,
+  Product,
+  StockMovement,
+  calculateSuggestedSalePrice,
+} from '../../core/catalog/catalog.models';
+
+@Component({
+  selector: 'app-catalog',
+  imports: [ReactiveFormsModule, FormsModule, CurrencyPipe, DatePipe],
+  templateUrl: './catalog.component.html',
+  styleUrl: './catalog.component.css',
+})
+export class CatalogComponent implements OnInit {
+  private readonly catalogApi = inject(CatalogApiService);
+  private readonly fb = inject(FormBuilder);
+
+  readonly categories = signal<Category[]>([]);
+  readonly products = signal<Product[]>([]);
+  readonly isLoading = signal(false);
+  readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
+
+  // Filtros de tabla
+  searchTerm = '';
+  selectedCategoryFilter = '';
+
+  // Alta rapida de categoria
+  readonly showCategoryForm = signal(false);
+  newCategoryName = '';
+
+  // Formulario de alta / edicion de producto
+  readonly showProductForm = signal(false);
+  readonly editingProductId = signal<string | null>(null);
+  readonly isSavingProduct = signal(false);
+  readonly suggestedPrice = signal<number>(0);
+
+  readonly productForm = this.fb.nonNullable.group({
+    code: ['', [Validators.required, Validators.maxLength(40)]],
+    name: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(140)]],
+    category_id: ['', [Validators.required]],
+    initial_stock: [0, [Validators.required, Validators.min(0)]],
+    cost_price_1: [0, [Validators.required, Validators.min(0)]],
+    cost_price_2: [null as number | null],
+    margin_percent: [30, [Validators.required, Validators.min(0)]],
+    sale_price: [0, [Validators.required, Validators.min(0)]],
+  });
+
+  // Panel de ajuste y Kardex de stock
+  readonly selectedStockProduct = signal<Product | null>(null);
+  readonly stockMovements = signal<StockMovement[]>([]);
+  readonly isAdjustingStock = signal(false);
+
+  readonly stockForm = this.fb.nonNullable.group({
+    quantity_delta: [1, [Validators.required]],
+    notes: [''],
+  });
+
+  ngOnInit(): void {
+    this.loadInitialData();
+  }
+
+  loadInitialData(): void {
+    this.catalogApi.listCategories().subscribe({
+      next: (cats) => {
+        this.categories.set(cats);
+        if (cats.length > 0 && !this.productForm.controls.category_id.value) {
+          this.productForm.controls.category_id.setValue(cats[0].id);
+        }
+      },
+    });
+    this.loadProducts();
+  }
+
+  loadProducts(): void {
+    this.isLoading.set(true);
+    this.catalogApi
+      .listProducts({
+        categoryId: this.selectedCategoryFilter || undefined,
+        search: this.searchTerm || undefined,
+      })
+      .subscribe({
+        next: (items) => {
+          this.products.set(items);
+          this.isLoading.set(false);
+        },
+        error: () => {
+          this.isLoading.set(false);
+          this.setFeedback('No se pudo cargar el catálogo de productos.', true);
+        },
+      });
+  }
+
+  onCreateCategory(): void {
+    const clean = this.newCategoryName.trim();
+    if (clean.length < 2) {
+      return;
+    }
+    this.catalogApi.createCategory({ name: clean }).subscribe({
+      next: (created) => {
+        this.categories.update((prev) =>
+          [...prev, created].sort((a, b) => a.name.localeCompare(b.name)),
+        );
+        this.productForm.controls.category_id.setValue(created.id);
+        this.newCategoryName = '';
+        this.showCategoryForm.set(false);
+        this.setFeedback(`Categoría '${created.name}' creada.`, false);
+      },
+      error: (err: unknown) => {
+        const msg =
+          err instanceof HttpErrorResponse && err.status === 409
+            ? 'Ya existe una categoría con ese nombre.'
+            : 'No se pudo crear la categoría.';
+        this.setFeedback(msg, true);
+      },
+    });
+  }
+
+  openNewProductForm(): void {
+    this.editingProductId.set(null);
+    const defaultCat = this.categories()[0]?.id ?? '';
+    this.productForm.reset({
+      code: '',
+      name: '',
+      category_id: defaultCat,
+      initial_stock: 0,
+      cost_price_1: 0,
+      cost_price_2: null,
+      margin_percent: 30,
+      sale_price: 0,
+    });
+    this.suggestedPrice.set(0);
+    this.showProductForm.set(true);
+  }
+
+  openEditProductForm(product: Product): void {
+    this.editingProductId.set(product.id);
+    const cost1 = Number(product.cost_price_1);
+    const cost2 = product.cost_price_2 !== null ? Number(product.cost_price_2) : null;
+    const margin = Number(product.margin_percent);
+    const sale = Number(product.sale_price);
+
+    this.productForm.reset({
+      code: product.code,
+      name: product.name,
+      category_id: product.category_id,
+      initial_stock: product.current_stock,
+      cost_price_1: cost1,
+      cost_price_2: cost2,
+      margin_percent: margin,
+      sale_price: sale,
+    });
+    this.suggestedPrice.set(calculateSuggestedSalePrice(cost1, margin));
+    this.showProductForm.set(true);
+  }
+
+  closeProductForm(): void {
+    this.showProductForm.set(false);
+    this.editingProductId.set(null);
+  }
+
+  onPricingInputsChanged(): void {
+    const cost1 = Number(this.productForm.controls.cost_price_1.value);
+    const margin = Number(this.productForm.controls.margin_percent.value);
+    const suggested = calculateSuggestedSalePrice(cost1, margin);
+    this.suggestedPrice.set(suggested);
+    this.productForm.controls.sale_price.setValue(suggested);
+  }
+
+  applySuggestedPrice(): void {
+    this.productForm.controls.sale_price.setValue(this.suggestedPrice());
+  }
+
+  onSaveProduct(): void {
+    if (this.productForm.invalid || this.isSavingProduct()) {
+      return;
+    }
+
+    const raw = this.productForm.getRawValue();
+    const normalizedCost2 =
+      raw.cost_price_2 !== null && raw.cost_price_2 !== undefined && String(raw.cost_price_2) !== ''
+        ? Number(raw.cost_price_2)
+        : null;
+
+    this.isSavingProduct.set(true);
+    const editId = this.editingProductId();
+
+    const request$ = editId
+      ? this.catalogApi.updateProduct(editId, {
+          code: raw.code,
+          name: raw.name,
+          category_id: raw.category_id,
+          cost_price_1: Number(raw.cost_price_1),
+          cost_price_2: normalizedCost2,
+          margin_percent: Number(raw.margin_percent),
+          sale_price: Number(raw.sale_price),
+          is_active: true,
+        })
+      : this.catalogApi.createProduct({
+          code: raw.code,
+          name: raw.name,
+          category_id: raw.category_id,
+          initial_stock: Number(raw.initial_stock),
+          cost_price_1: Number(raw.cost_price_1),
+          cost_price_2: normalizedCost2,
+          margin_percent: Number(raw.margin_percent),
+          sale_price: Number(raw.sale_price),
+        });
+
+    request$.subscribe({
+      next: (saved) => {
+        this.isSavingProduct.set(false);
+        this.closeProductForm();
+        this.loadProducts();
+        this.setFeedback(`Producto '${saved.code} - ${saved.name}' guardado.`, false);
+      },
+      error: (err: unknown) => {
+        this.isSavingProduct.set(false);
+        const detail =
+          err instanceof HttpErrorResponse && err.error?.detail
+            ? String(err.error.detail)
+            : 'No se pudo guardar el producto.';
+        this.setFeedback(detail, true);
+      },
+    });
+  }
+
+  openKardexPanel(product: Product): void {
+    this.selectedStockProduct.set(product);
+    this.stockForm.reset({ quantity_delta: 1, notes: '' });
+    this.loadMovements(product.id);
+  }
+
+  closeKardexPanel(): void {
+    this.selectedStockProduct.set(null);
+    this.stockMovements.set([]);
+  }
+
+  onSubmitStockAdjustment(): void {
+    const product = this.selectedStockProduct();
+    if (!product || this.stockForm.invalid || this.isAdjustingStock()) {
+      return;
+    }
+
+    const { quantity_delta, notes } = this.stockForm.getRawValue();
+    if (Number(quantity_delta) === 0) {
+      this.setFeedback('La cantidad de ajuste debe ser distinta de cero (ej. 10 o -2).', true);
+      return;
+    }
+
+    this.isAdjustingStock.set(true);
+    this.catalogApi
+      .adjustStock(product.id, {
+        quantity_delta: Number(quantity_delta),
+        notes: notes.trim() || null,
+      })
+      .subscribe({
+        next: (updatedProduct) => {
+          this.isAdjustingStock.set(false);
+          this.selectedStockProduct.set(updatedProduct);
+          this.stockForm.reset({ quantity_delta: 1, notes: '' });
+          this.loadProducts();
+          this.loadMovements(updatedProduct.id);
+          this.setFeedback(
+            `Stock de '${updatedProduct.name}' actualizado a ${updatedProduct.current_stock} unidades.`,
+            false,
+          );
+        },
+        error: (err: unknown) => {
+          this.isAdjustingStock.set(false);
+          const detail =
+            err instanceof HttpErrorResponse && err.error?.detail
+              ? String(err.error.detail)
+              : 'No se pudo registrar el ajuste de stock.';
+          this.setFeedback(detail, true);
+        },
+      });
+  }
+
+  isSecondCostCheaper(product: Product): boolean {
+    if (product.cost_price_2 === null) {
+      return false;
+    }
+    return Number(product.cost_price_2) > 0 && Number(product.cost_price_2) < Number(product.cost_price_1);
+  }
+
+  private loadMovements(productId: string): void {
+    this.catalogApi.listStockMovements(productId).subscribe({
+      next: (items) => this.stockMovements.set(items),
+    });
+  }
+
+  private setFeedback(text: string, isError: boolean): void {
+    this.feedback.set({ text, isError });
+  }
+}

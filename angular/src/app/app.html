@@ -15,6 +15,9 @@
         >
           Tablero
         </a>
+        <a routerLink="/catalogo" routerLinkActive="active" class="nav-item">
+          Catálogo y Stock
+        </a>
         @if (auth.isAdmin()) {
           <a routerLink="/usuarios" routerLinkActive="active" class="nav-item">
             Integrantes

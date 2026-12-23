@@ -1,0 +1,70 @@
+export interface Category {
+  id: string;
+  name: string;
+  created_at: string;
+}
+
+export interface CreateCategoryRequest {
+  name: string;
+}
+
+export interface Product {
+  id: string;
+  code: string;
+  name: string;
+  category_id: string;
+  category_name: string;
+  current_stock: number;
+  cost_price_1: string;
+  cost_price_2: string | null;
+  margin_percent: string;
+  suggested_sale_price: string;
+  sale_price: string;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface CreateProductRequest {
+  code: string;
+  name: string;
+  category_id: string;
+  initial_stock: number;
+  cost_price_1: number;
+  cost_price_2: number | null;
+  margin_percent: number;
+  sale_price: number;
+}
+
+export interface UpdateProductRequest {
+  code: string;
+  name: string;
+  category_id: string;
+  cost_price_1: number;
+  cost_price_2: number | null;
+  margin_percent: number;
+  sale_price: number;
+  is_active: boolean;
+}
+
+export interface AdjustStockRequest {
+  quantity_delta: number;
+  notes: string | null;
+}
+
+export interface StockMovement {
+  id: string;
+  product_id: string;
+  movement_type: 'PURCHASE_DELIVERY' | 'SALE_DELIVERY' | 'MANUAL_ADJUSTMENT';
+  quantity_delta: number;
+  resulting_stock: number;
+  created_by_id: string;
+  notes: string | null;
+  occurred_at: string;
+}
+
+export function calculateSuggestedSalePrice(costPrice1: number, marginPercent: number): number {
+  const safeCost = Number.isFinite(costPrice1) && costPrice1 >= 0 ? costPrice1 : 0;
+  const safeMargin = Number.isFinite(marginPercent) && marginPercent >= 0 ? marginPercent : 0;
+  const raw = safeCost * (1 + safeMargin / 100);
+  return Math.round((raw + Number.EPSILON) * 100) / 100;
+}
