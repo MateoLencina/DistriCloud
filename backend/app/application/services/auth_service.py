@@ -1,0 +1,104 @@
+"""Casos de uso de Autenticación y Gestión de Usuarios (RF-01, RF-02)."""
+
+from app.application.dtos.auth_dto import (
+    CreateUserRequestDto,
+    LoginRequestDto,
+    TokenResponseDto,
+    UserResponseDto,
+)
+from app.application.interfaces.security import PasswordHasher, TokenProvider
+from app.application.interfaces.user_repository import UserRepository
+from app.domain.entities.user import User
+from app.domain.enums import UserRole
+from app.domain.exceptions import (
+    AuthenticationError,
+    AuthorizationError,
+    BusinessRuleViolationError,
+    DuplicateEntityError,
+)
+
+
+class AuthService:
+    """Orquesta el inicio de sesión, validación de tokens y alta segura de usuarios."""
+
+    MIN_PASSWORD_LENGTH = 8
+
+    def __init__(
+        self,
+        user_repo: UserRepository,
+        password_hasher: PasswordHasher,
+        token_provider: TokenProvider,
+    ) -> None:
+        self._user_repo = user_repo
+        self._password_hasher = password_hasher
+        self._token_provider = token_provider
+
+    def login(self, dto: LoginRequestDto) -> TokenResponseDto:
+        normalized_email = dto.email.strip().lower()
+        user = self._user_repo.get_by_email(normalized_email)
+        if user is None or not self._password_hasher.verify(dto.password, user.password_hash):
+            raise AuthenticationError("Email o contraseña incorrectos.")
+
+        user.ensure_can_login()
+        token = self._token_provider.create_access_token(user_id=user.id, role=user.role)
+        return TokenResponseDto(
+            access_token=token,
+            user=UserResponseDto.from_entity(user),
+        )
+
+    def get_current_user(self, token: str) -> User:
+        payload = self._token_provider.decode_access_token(token)
+        user = self._user_repo.get_by_id(payload.sub)
+        if user is None:
+            raise AuthenticationError("El usuario asociado al token ya no existe.")
+        user.ensure_can_login()
+        return user
+
+    def register_user(self, dto: CreateUserRequestDto, actor: User) -> UserResponseDto:
+        if not actor.is_admin:
+            raise AuthorizationError(
+                "Solo un usuario con rol ADMIN puede registrar nuevos integrantes."
+            )
+        return UserResponseDto.from_entity(self._create_and_persist_user(dto))
+
+    def list_users(self, actor: User) -> list[UserResponseDto]:
+        if not actor.is_admin:
+            raise AuthorizationError("Solo un usuario con rol ADMIN puede listar usuarios.")
+        return [UserResponseDto.from_entity(u) for u in self._user_repo.list_all()]
+
+    def ensure_initial_admin(
+        self, email: str, password: str, full_name: str = "Administrador DistriCloud"
+    ) -> User | None:
+        """Crea el primer usuario ADMIN únicamente si la base de datos aún no tiene usuarios."""
+        if not email.strip() or not password.strip():
+            return None
+        if self._user_repo.count_all() > 0:
+            return None
+
+        dto = CreateUserRequestDto(
+            full_name=full_name,
+            email=email,
+            password=password,
+            role=UserRole.ADMIN,
+        )
+        return self._create_and_persist_user(dto)
+
+    def _create_and_persist_user(self, dto: CreateUserRequestDto) -> User:
+        if len(dto.password) < self.MIN_PASSWORD_LENGTH:
+            raise BusinessRuleViolationError(
+                f"La contraseña debe tener al menos {self.MIN_PASSWORD_LENGTH} caracteres."
+            )
+
+        normalized_email = dto.email.strip().lower()
+        if self._user_repo.get_by_email(normalized_email) is not None:
+            raise DuplicateEntityError(
+                f"Ya existe un usuario registrado con el email '{dto.email}'."
+            )
+
+        user = User(
+            full_name=dto.full_name,
+            email=normalized_email,
+            password_hash=self._password_hasher.hash(dto.password),
+            role=dto.role,
+        )
+        return self._user_repo.save(user)
