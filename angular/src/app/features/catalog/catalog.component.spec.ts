@@ -79,4 +79,44 @@ describe('CatalogComponent', () => {
     // Refresca tabla tras guardar
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
   });
+
+  it('allows saving a product providing ONLY its name (auto ID and optional category)', () => {
+    const fixture = TestBed.createComponent(CatalogComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    httpMock.expectOne('http://localhost:8000/api/v1/categories').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
+
+    component.openNewProductForm();
+    expect(component.productForm.invalid).toBe(true);
+
+    // Cargamos unicamente el nombre; codigo y categoria vacios
+    component.productForm.controls.name.setValue('Chicle Menta');
+    expect(component.productForm.valid).toBe(true);
+
+    component.onSaveProduct();
+
+    const saveReq = httpMock.expectOne('http://localhost:8000/api/v1/products');
+    expect(saveReq.request.body.name).toBe('Chicle Menta');
+    expect(saveReq.request.body.code).toBeNull();
+    expect(saveReq.request.body.category_id).toBeNull();
+    saveReq.flush({
+      id: '44444444-4444-4444-4444-444444444444',
+      code: '1',
+      name: 'Chicle Menta',
+      category_id: null,
+      category_name: 'Sin categoría',
+      current_stock: 0,
+      cost_price_1: '0.00',
+      cost_price_2: null,
+      margin_percent: '30.00',
+      suggested_sale_price: '0.00',
+      sale_price: '0.00',
+      is_active: true,
+      created_at: '2026-12-23T12:00:00Z',
+    });
+
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
+  });
 });

@@ -25,32 +25,29 @@ export class CatalogComponent implements OnInit {
   readonly isLoading = signal(false);
   readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
 
-  // Filtros de tabla
   searchTerm = '';
   selectedCategoryFilter = '';
 
-  // Alta rapida de categoria
   readonly showCategoryForm = signal(false);
   newCategoryName = '';
 
-  // Formulario de alta / edicion de producto
   readonly showProductForm = signal(false);
   readonly editingProductId = signal<string | null>(null);
   readonly isSavingProduct = signal(false);
   readonly suggestedPrice = signal<number>(0);
 
-  readonly productForm = this.fb.nonNullable.group({
-    code: ['', [Validators.required, Validators.maxLength(40)]],
+  // Unicamente 'name' es obligatorio para guardar (RF-03 / #5)
+  readonly productForm = this.fb.group({
+    code: ['', [Validators.maxLength(40)]],
     name: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(140)]],
-    category_id: ['', [Validators.required]],
-    initial_stock: [0, [Validators.required, Validators.min(0)]],
-    cost_price_1: [0, [Validators.required, Validators.min(0)]],
-    cost_price_2: [null as number | null],
-    margin_percent: [30, [Validators.required, Validators.min(0)]],
-    sale_price: [0, [Validators.required, Validators.min(0)]],
+    category_id: [''],
+    initial_stock: [0 as number | null, [Validators.min(0)]],
+    cost_price_1: [0 as number | null, [Validators.min(0)]],
+    cost_price_2: [null as number | null, [Validators.min(0)]],
+    margin_percent: [30 as number | null, [Validators.min(0)]],
+    sale_price: [0 as number | null, [Validators.min(0)]],
   });
 
-  // Panel de ajuste y Kardex de stock
   readonly selectedStockProduct = signal<Product | null>(null);
   readonly stockMovements = signal<StockMovement[]>([]);
   readonly isAdjustingStock = signal(false);
@@ -66,12 +63,7 @@ export class CatalogComponent implements OnInit {
 
   loadInitialData(): void {
     this.catalogApi.listCategories().subscribe({
-      next: (cats) => {
-        this.categories.set(cats);
-        if (cats.length > 0 && !this.productForm.controls.category_id.value) {
-          this.productForm.controls.category_id.setValue(cats[0].id);
-        }
-      },
+      next: (cats) => this.categories.set(cats),
     });
     this.loadProducts();
   }
@@ -147,7 +139,7 @@ export class CatalogComponent implements OnInit {
     this.productForm.reset({
       code: product.code,
       name: product.name,
-      category_id: product.category_id,
+      category_id: product.category_id ?? '',
       initial_stock: product.current_stock,
       cost_price_1: cost1,
       cost_price_2: cost2,
@@ -164,8 +156,8 @@ export class CatalogComponent implements OnInit {
   }
 
   onPricingInputsChanged(): void {
-    const cost1 = Number(this.productForm.controls.cost_price_1.value);
-    const margin = Number(this.productForm.controls.margin_percent.value);
+    const cost1 = Number(this.productForm.controls.cost_price_1.value ?? 0);
+    const margin = Number(this.productForm.controls.margin_percent.value ?? 0);
     const suggested = calculateSuggestedSalePrice(cost1, margin);
     this.suggestedPrice.set(suggested);
     this.productForm.controls.sale_price.setValue(suggested);
@@ -181,9 +173,15 @@ export class CatalogComponent implements OnInit {
     }
 
     const raw = this.productForm.getRawValue();
+    const cleanCode = raw.code?.trim() ? raw.code.trim() : null;
+    const cleanCategoryId = raw.category_id?.trim() ? raw.category_id.trim() : null;
+    const safeStock = Math.max(0, Math.trunc(Number(raw.initial_stock ?? 0) || 0));
+    const safeCost1 = Math.max(0, Number(raw.cost_price_1 ?? 0) || 0);
+    const safeMargin = Math.max(0, Number(raw.margin_percent ?? 0) || 0);
+    const safeSale = Math.max(0, Number(raw.sale_price ?? 0) || 0);
     const normalizedCost2 =
       raw.cost_price_2 !== null && raw.cost_price_2 !== undefined && String(raw.cost_price_2) !== ''
-        ? Number(raw.cost_price_2)
+        ? Math.max(0, Number(raw.cost_price_2))
         : null;
 
     this.isSavingProduct.set(true);
@@ -191,24 +189,24 @@ export class CatalogComponent implements OnInit {
 
     const request$ = editId
       ? this.catalogApi.updateProduct(editId, {
-          code: raw.code,
-          name: raw.name,
-          category_id: raw.category_id,
-          cost_price_1: Number(raw.cost_price_1),
+          name: (raw.name ?? '').trim(),
+          code: cleanCode,
+          category_id: cleanCategoryId,
+          cost_price_1: safeCost1,
           cost_price_2: normalizedCost2,
-          margin_percent: Number(raw.margin_percent),
-          sale_price: Number(raw.sale_price),
+          margin_percent: safeMargin,
+          sale_price: safeSale,
           is_active: true,
         })
       : this.catalogApi.createProduct({
-          code: raw.code,
-          name: raw.name,
-          category_id: raw.category_id,
-          initial_stock: Number(raw.initial_stock),
-          cost_price_1: Number(raw.cost_price_1),
+          name: (raw.name ?? '').trim(),
+          code: cleanCode,
+          category_id: cleanCategoryId,
+          initial_stock: safeStock,
+          cost_price_1: safeCost1,
           cost_price_2: normalizedCost2,
-          margin_percent: Number(raw.margin_percent),
-          sale_price: Number(raw.sale_price),
+          margin_percent: safeMargin,
+          sale_price: safeSale,
         });
 
     request$.subscribe({
@@ -285,7 +283,9 @@ export class CatalogComponent implements OnInit {
     if (product.cost_price_2 === null) {
       return false;
     }
-    return Number(product.cost_price_2) > 0 && Number(product.cost_price_2) < Number(product.cost_price_1);
+    return (
+      Number(product.cost_price_2) > 0 && Number(product.cost_price_2) < Number(product.cost_price_1)
+    );
   }
 
   private loadMovements(productId: string): void {

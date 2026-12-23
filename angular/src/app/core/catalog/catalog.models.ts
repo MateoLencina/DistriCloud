@@ -12,7 +12,7 @@ export interface Product {
   id: string;
   code: string;
   name: string;
-  category_id: string;
+  category_id: string | null;
   category_name: string;
   current_stock: number;
   cost_price_1: string;
@@ -25,9 +25,9 @@ export interface Product {
 }
 
 export interface CreateProductRequest {
-  code: string;
   name: string;
-  category_id: string;
+  code: string | null;
+  category_id: string | null;
   initial_stock: number;
   cost_price_1: number;
   cost_price_2: number | null;
@@ -36,9 +36,9 @@ export interface CreateProductRequest {
 }
 
 export interface UpdateProductRequest {
-  code: string;
   name: string;
-  category_id: string;
+  code: string | null;
+  category_id: string | null;
   cost_price_1: number;
   cost_price_2: number | null;
   margin_percent: number;

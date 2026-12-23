@@ -35,7 +35,7 @@ Emprendimiento dedicado a la **distribución de productos a kioscos y comercios*
 - **`RF-02` Trazabilidad de usuario:** Todo pedido, cobro, compra, gasto o ajuste de stock guarda qué usuario lo registró y la fecha/hora UTC.
 
 ### Módulo 2: Catálogo y Stock
-- **`RF-03` Gestión de categorías y productos:** Alta y edición de productos con los campos esenciales del negocio: `code` (código identificatorio único), `name` (nombre), `category_id` (categoría), `current_stock` (cantidad disponible), **`cost_price_1` y `cost_price_2`** (dos celdas de costo para comparar precios entre proveedores), `margin_percent` (% sobre el costo) y `sale_price` (calculado automáticamente a partir del costo + porcentaje, permitiendo redondeo manual).
+- **`RF-03` Gestión de categorías y productos (alta rápida):** Alta y edición de productos donde **únicamente el `name` (nombre) es obligatorio**: `code` (código ID opcional; si se omite se autogenera correlativo `1`, `2`, `3`...), `category_id` (categoría opcional, permitiendo *"Sin categoría"*), `current_stock` (cantidad disponible, por defecto `0`), **`cost_price_1` y `cost_price_2`** (dos celdas de costo para comparar proveedores), `margin_percent` (% sobre el costo) y `sale_price` (calculado automáticamente a partir del costo + porcentaje, permitiendo redondeo manual).
 - **`RF-04` Historial de movimientos de stock (Kardex):** Consulta auditable de cada entrada y salida de mercadería (stock inicial, recepción de compra, entrega de venta o ajuste manual).
 
 ### Módulo 3: Proveedores y Compras

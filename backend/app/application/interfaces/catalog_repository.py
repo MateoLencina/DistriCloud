@@ -25,6 +25,8 @@ class ProductRepository(Protocol):
 
     def get_by_code(self, code: str) -> Product | None: ...
 
+    def next_sequential_code(self) -> str: ...
+
     def list_all(
         self,
         category_id: UUID | None = None,

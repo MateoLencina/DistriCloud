@@ -46,18 +46,18 @@ class CategoryModel(Base):
 
 
 class ProductModel(Base):
-    """Tabla products con doble costo comparativo y precisión decimal exacta (RN-04)."""
+    """Tabla products con doble costo comparativo y categoría opcional (RF-03, RN-04)."""
 
     __tablename__ = "products"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     code: Mapped[str] = mapped_column(String(40), unique=True, index=True, nullable=False)
     name: Mapped[str] = mapped_column(String(140), index=True, nullable=False)
-    category_id: Mapped[UUID] = mapped_column(
+    category_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey("categories.id", ondelete="RESTRICT"),
+        ForeignKey("categories.id", ondelete="SET NULL"),
         index=True,
-        nullable=False,
+        nullable=True,
     )
     current_stock: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cost_price_1: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)

@@ -113,3 +113,16 @@ def test_catalog_and_stock_endpoints_end_to_end(
     )
     assert kardex_resp.status_code == 200
     assert len(kardex_resp.json()) == 2
+
+    # Alta rapida enviando UNICAMENTE el nombre del producto (#5)
+    quick_resp = client.post(
+        "/api/v1/products",
+        headers=headers,
+        json={"name": "Caramelos Masticables"},
+    )
+    assert quick_resp.status_code == 201
+    quick_data = quick_resp.json()
+    assert quick_data["code"] == "1"
+    assert quick_data["category_id"] is None
+    assert quick_data["category_name"] == "Sin categoría"
+    assert quick_data["sale_price"] == "0.00"
