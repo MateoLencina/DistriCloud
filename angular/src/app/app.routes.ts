@@ -1,3 +1,27 @@
 import { Routes } from '@angular/router';
+import { adminGuard, authGuard, guestGuard } from './core/auth/auth.guard';
+import { LoginComponent } from './features/auth/login.component';
+import { DashboardComponent } from './features/dashboard/dashboard.component';
+import { UsersComponent } from './features/users/users.component';
 
-export const routes: Routes = [];
+export const routes: Routes = [
+  {
+    path: 'login',
+    component: LoginComponent,
+    canActivate: [guestGuard],
+  },
+  {
+    path: '',
+    component: DashboardComponent,
+    canActivate: [authGuard],
+  },
+  {
+    path: 'usuarios',
+    component: UsersComponent,
+    canActivate: [adminGuard],
+  },
+  {
+    path: '**',
+    redirectTo: '',
+  },
+];

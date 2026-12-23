@@ -1,15 +1,31 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { App } from './app';
+import { routes } from './app.routes';
 
 describe('App (DistriCloud ERP Shell)', () => {
   let httpMock: HttpTestingController;
 
   beforeEach(async () => {
+    localStorage.clear();
+    localStorage.setItem('districloud_access_token', 'test-token');
+    localStorage.setItem(
+      'districloud_user',
+      JSON.stringify({
+        id: '11111111-1111-1111-1111-111111111111',
+        full_name: 'Mateo Lencina',
+        email: 'admin@districloud.com',
+        role: 'ADMIN',
+        is_active: true,
+        created_at: '2026-12-23T12:00:00Z',
+      }),
+    );
+
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting()],
     }).compileComponents();
 
     httpMock = TestBed.inject(HttpTestingController);
@@ -17,9 +33,10 @@ describe('App (DistriCloud ERP Shell)', () => {
 
   afterEach(() => {
     httpMock.verify();
+    localStorage.clear();
   });
 
-  it('should create the app and distinguish Purchase Orders from Sale Orders', () => {
+  it('renders authenticated topbar with user info and API connection status', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
 
@@ -35,9 +52,9 @@ describe('App (DistriCloud ERP Shell)', () => {
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
 
-    expect(compiled.querySelector('h1')?.textContent).toContain('DistriCloud');
-    expect(compiled.textContent).toContain('Pedidos de Compra');
-    expect(compiled.textContent).toContain('Pedidos de Venta');
+    expect(compiled.textContent).toContain('DistriCloud');
+    expect(compiled.textContent).toContain('Mateo Lencina (ADMIN)');
+    expect(compiled.textContent).toContain('Integrantes');
     expect(fixture.componentInstance.apiConnected()).toBe(true);
   });
 });
