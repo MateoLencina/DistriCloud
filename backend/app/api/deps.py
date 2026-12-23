@@ -1,0 +1,51 @@
+"""Inyección de dependencias compartidas para la capa HTTP (FastAPI)."""
+
+from typing import Annotated
+
+from fastapi import Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.orm import Session
+
+from app.application.services.auth_service import AuthService
+from app.core.config import Settings, get_settings
+from app.domain.entities.user import User
+from app.domain.exceptions import AuthenticationError
+from app.infrastructure.db.session import get_db_session
+from app.infrastructure.repositories.sqlalchemy_user_repository import SqlAlchemyUserRepository
+from app.infrastructure.security.argon2_hasher import Argon2PasswordHasher
+from app.infrastructure.security.jwt_token_provider import JwtTokenProvider
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+SettingsDep = Annotated[Settings, Depends(get_settings)]
+DbSessionDep = Annotated[Session, Depends(get_db_session)]
+BearerCredentialsDep = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)]
+
+
+def get_auth_service(session: DbSessionDep, settings: SettingsDep) -> AuthService:
+    """Construye AuthService inyectando las implementaciones concretas de infraestructura."""
+    return AuthService(
+        user_repo=SqlAlchemyUserRepository(session),
+        password_hasher=Argon2PasswordHasher(),
+        token_provider=JwtTokenProvider(
+            secret_key=settings.jwt_secret_key,
+            algorithm=settings.jwt_algorithm,
+            expire_minutes=settings.jwt_expire_minutes,
+        ),
+    )
+
+
+AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+
+
+def get_current_user(
+    credentials: BearerCredentialsDep,
+    auth_service: AuthServiceDep,
+) -> User:
+    """Extrae y valida el usuario autenticado a partir del encabezado Authorization: Bearer."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise AuthenticationError("Se requiere iniciar sesión para acceder a este recurso.")
+    return auth_service.get_current_user(credentials.credentials)
+
+
+CurrentUserDep = Annotated[User, Depends(get_current_user)]

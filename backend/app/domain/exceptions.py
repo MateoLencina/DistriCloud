@@ -5,8 +5,20 @@ class DomainError(Exception):
     """Error base del dominio de negocio."""
 
 
+class AuthenticationError(DomainError):
+    """Se lanza ante credenciales inválidas, token expirado o usuario inactivo (RF-01)."""
+
+
+class AuthorizationError(DomainError):
+    """Se lanza cuando un usuario autenticado no posee permisos suficientes para la acción."""
+
+
 class BusinessRuleViolationError(DomainError):
     """Se lanza cuando una operación viola una Regla de Negocio (RN-xx)."""
+
+
+class DuplicateEntityError(BusinessRuleViolationError):
+    """Se lanza al intentar registrar una entidad con un identificador único ya existente."""
 
 
 class InsufficientStockError(BusinessRuleViolationError):

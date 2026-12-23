@@ -21,7 +21,15 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     environment: str = "development"
     database_url: str = "sqlite:///./districloud_dev.db"
-    jwt_secret_key: str = "dev-only-secret-key-change-in-production"
+
+    jwt_secret_key: str = "dev-only-secret-key-change-in-production-32chars"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 480
+
+    initial_admin_email: str = ""
+    initial_admin_password: str = ""
+    initial_admin_name: str = "Administrador DistriCloud"
+
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:4200"]
 
     @field_validator("cors_origins", mode="before")

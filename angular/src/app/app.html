@@ -1,80 +1,42 @@
-<div class="erp-shell">
-  <header class="erp-topbar">
-    <div class="erp-brand">
-      <span class="brand-badge">DC</span>
-      <span class="brand-title">{{ brandName }}</span>
-    </div>
-
-    <nav class="erp-nav" aria-label="Módulos principales">
-      <button
-        type="button"
-        class="nav-item"
-        [class.active]="activeSection() === 'overview'"
-        (click)="selectSection('overview')">
-        Tablero
-      </button>
-      @for (mod of modules(); track mod.key) {
-        <button
-          type="button"
-          class="nav-item"
-          [class.active]="activeSection() === mod.key"
-          (click)="selectSection(mod.key)">
-          {{ mod.name }}
-        </button>
-      }
-    </nav>
-
-    <div class="erp-status">
-      <span class="status-pill" [class.online]="apiConnected()">
-        {{ apiConnected() ? 'API Cloud Conectada' : 'Modo Local / API Offline' }}
-      </span>
-    </div>
-  </header>
-
-  <main class="erp-content">
-    <section class="hero-card">
-      <div>
-        <h1>Panel de Gestión en la Nube — {{ brandName }}</h1>
-        <p class="subtitle">
-          ERP modular estilo Odoo para distribuidoras: acceso multiusuario desde cualquier ciudad,
-          con distinción clara entre <strong>Pedidos de Compra</strong> (Proveedores) y
-          <strong>Pedidos de Venta</strong> (Clientes / Kioscos).
-        </p>
+@if (auth.isAuthenticated()) {
+  <div class="erp-shell">
+    <header class="erp-topbar">
+      <div class="erp-brand">
+        <span class="brand-badge">DC</span>
+        <span class="brand-title">{{ brandName }}</span>
       </div>
-    </section>
 
-    <section class="flow-comparison" aria-label="Diferenciación Compras vs Ventas">
-      <article class="flow-card purchase-card">
-        <span class="flow-tag">Módulo Proveedores</span>
-        <h2>Pedidos de Compra</h2>
-        <ul>
-          <li><strong>Precio:</strong> Costo unitario (permite actualizar margen y precio de venta).</li>
-          <li><strong>Entrega:</strong> Pasa de <code>CONFIRMADO</code> a <code>ENTREGADO</code> y <strong>suma stock</strong>.</li>
-          <li><strong>Caja:</strong> Cada pago registrado genera un <strong>egreso</strong> de dinero.</li>
-        </ul>
-      </article>
+      <nav class="erp-nav" aria-label="Navegación principal">
+        <a
+          routerLink="/"
+          routerLinkActive="active"
+          [routerLinkActiveOptions]="{ exact: true }"
+          class="nav-item"
+        >
+          Tablero
+        </a>
+        @if (auth.isAdmin()) {
+          <a routerLink="/usuarios" routerLinkActive="active" class="nav-item">
+            Integrantes
+          </a>
+        }
+      </nav>
 
-      <article class="flow-card sale-card">
-        <span class="flow-tag">Módulo Clientes / Kioscos</span>
-        <h2>Pedidos de Venta</h2>
-        <ul>
-          <li><strong>Precio:</strong> Precio de venta + promo por bulto (congela costo histórico).</li>
-          <li><strong>Entrega:</strong> Pasa de <code>CONFIRMADO</code> a <code>ENTREGADO</code> y <strong>descuenta stock</strong>.</li>
-          <li><strong>Caja y Cta. Cte.:</strong> Cobro total, parcial o saldo deudor en cuenta corriente.</li>
-        </ul>
-      </article>
-    </section>
+      <div class="erp-status">
+        <span class="status-pill" [class.online]="apiConnected()">
+          {{ apiConnected() ? 'API Cloud Conectada' : 'API Offline' }}
+        </span>
+        <span class="user-pill">
+          {{ auth.currentUser()?.full_name }} ({{ auth.currentUser()?.role }})
+        </span>
+        <button type="button" class="btn-logout" (click)="onLogout()">Salir</button>
+      </div>
+    </header>
 
-    <section class="modules-grid" aria-label="Módulos del sistema">
-      @for (mod of modules(); track mod.key) {
-        <article class="module-card">
-          <div class="module-header">
-            <h3>{{ mod.name }}</h3>
-            <span class="module-badge">{{ mod.status }}</span>
-          </div>
-          <p>{{ mod.description }}</p>
-        </article>
-      }
-    </section>
-  </main>
-</div>
+    <main class="erp-content">
+      <router-outlet />
+    </main>
+  </div>
+} @else {
+  <router-outlet />
+}
