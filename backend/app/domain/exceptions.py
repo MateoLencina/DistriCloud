@@ -13,6 +13,10 @@ class AuthorizationError(DomainError):
     """Se lanza cuando un usuario autenticado no posee permisos suficientes para la acción."""
 
 
+class NotFoundError(DomainError):
+    """Se lanza cuando una entidad buscada por identificador no existe."""
+
+
 class BusinessRuleViolationError(DomainError):
     """Se lanza cuando una operación viola una Regla de Negocio (RN-xx)."""
 
@@ -22,7 +26,7 @@ class DuplicateEntityError(BusinessRuleViolationError):
 
 
 class InsufficientStockError(BusinessRuleViolationError):
-    """Se lanza cuando la entrega de un pedido de venta supera el stock disponible (RN-05)."""
+    """Se lanza cuando una salida o ajuste dejaría el stock disponible en negativo (RN-05)."""
 
     def __init__(self, product_name: str, requested: int, available: int) -> None:
         self.product_name = product_name

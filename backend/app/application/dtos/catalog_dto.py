@@ -1,0 +1,110 @@
+"""DTOs de entrada y salida para Categorías, Productos y Movimientos de Stock."""
+
+from datetime import datetime
+from decimal import Decimal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.domain.entities.catalog import Category, Product, StockMovement
+from app.domain.enums import StockMovementType
+
+
+class CreateCategoryDto(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+
+
+class CategoryResponseDto(BaseModel):
+    id: UUID
+    name: str
+    created_at: datetime
+
+    @classmethod
+    def from_entity(cls, category: Category) -> "CategoryResponseDto":
+        return cls(id=category.id, name=category.name, created_at=category.created_at)
+
+
+class CreateProductDto(BaseModel):
+    code: str = Field(min_length=1, max_length=40)
+    name: str = Field(min_length=2, max_length=140)
+    category_id: UUID
+    initial_stock: int = Field(default=0, ge=0)
+    cost_price_1: Decimal = Field(ge=Decimal("0"))
+    cost_price_2: Decimal | None = Field(default=None, ge=Decimal("0"))
+    margin_percent: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    sale_price: Decimal | None = Field(default=None, ge=Decimal("0"))
+
+
+class UpdateProductDto(BaseModel):
+    code: str = Field(min_length=1, max_length=40)
+    name: str = Field(min_length=2, max_length=140)
+    category_id: UUID
+    cost_price_1: Decimal = Field(ge=Decimal("0"))
+    cost_price_2: Decimal | None = Field(default=None, ge=Decimal("0"))
+    margin_percent: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    sale_price: Decimal | None = Field(default=None, ge=Decimal("0"))
+    is_active: bool = True
+
+
+class ProductResponseDto(BaseModel):
+    id: UUID
+    code: str
+    name: str
+    category_id: UUID
+    category_name: str
+    current_stock: int
+    cost_price_1: Decimal
+    cost_price_2: Decimal | None
+    margin_percent: Decimal
+    suggested_sale_price: Decimal
+    sale_price: Decimal
+    is_active: bool
+    created_at: datetime
+
+    @classmethod
+    def from_entity(cls, product: Product, category_name: str) -> "ProductResponseDto":
+        assert product.sale_price is not None
+        return cls(
+            id=product.id,
+            code=product.code,
+            name=product.name,
+            category_id=product.category_id,
+            category_name=category_name,
+            current_stock=product.current_stock,
+            cost_price_1=product.cost_price_1,
+            cost_price_2=product.cost_price_2,
+            margin_percent=product.margin_percent,
+            suggested_sale_price=product.suggested_sale_price,
+            sale_price=product.sale_price,
+            is_active=product.is_active,
+            created_at=product.created_at,
+        )
+
+
+class AdjustStockRequestDto(BaseModel):
+    quantity_delta: int
+    notes: str | None = Field(default=None, max_length=255)
+
+
+class StockMovementResponseDto(BaseModel):
+    id: UUID
+    product_id: UUID
+    movement_type: StockMovementType
+    quantity_delta: int
+    resulting_stock: int
+    created_by_id: UUID
+    notes: str | None
+    occurred_at: datetime
+
+    @classmethod
+    def from_entity(cls, movement: StockMovement) -> "StockMovementResponseDto":
+        return cls(
+            id=movement.id,
+            product_id=movement.product_id,
+            movement_type=movement.movement_type,
+            quantity_delta=movement.quantity_delta,
+            resulting_stock=movement.resulting_stock,
+            created_by_id=movement.created_by_id,
+            notes=movement.notes,
+            occurred_at=movement.occurred_at,
+        )
