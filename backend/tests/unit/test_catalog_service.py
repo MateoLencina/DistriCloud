@@ -51,6 +51,14 @@ class InMemoryProductRepository:
         target = code.strip().upper()
         return next((p for p in self._items.values() if p.code == target), None)
 
+    def next_sequential_code(self) -> str:
+        existing = {p.code for p in self._items.values()}
+        nums = [int(c) for c in existing if c.isdigit()]
+        candidate = (max(nums) + 1) if nums else 1
+        while str(candidate) in existing:
+            candidate += 1
+        return str(candidate)
+
     def list_all(
         self,
         category_id: UUID | None = None,
@@ -245,3 +253,19 @@ def test_catalog_service_update_and_error_paths() -> None:
 
     with pytest.raises(NotFoundError):
         service.get_product(uuid4())
+
+
+def test_create_product_with_only_name_auto_generates_code_and_defaults() -> None:
+    service = build_catalog_service()
+    actor_id = uuid4()
+
+    first = service.create_product(CreateProductDto(name="Turrón Maní"), actor_id=actor_id)
+    second = service.create_product(CreateProductDto(name="Chupetín Frutal"), actor_id=actor_id)
+
+    assert first.code == "1"
+    assert first.category_id is None
+    assert first.category_name == "Sin categoría"
+    assert first.current_stock == 0
+    assert first.cost_price_1 == Decimal("0.00")
+    assert first.sale_price == Decimal("0.00")
+    assert second.code == "2"

@@ -53,6 +53,15 @@ class SqlAlchemyProductRepository:
         model = self._session.scalar(stmt)
         return model.to_entity() if model is not None else None
 
+    def next_sequential_code(self) -> str:
+        """Calcula el siguiente código numérico correlativo (1, 2, 3...) sin colisiones."""
+        existing_codes = set(self._session.scalars(select(ProductModel.code)).all())
+        numeric_codes = [int(c) for c in existing_codes if c.isdigit()]
+        candidate = (max(numeric_codes) + 1) if numeric_codes else 1
+        while str(candidate) in existing_codes:
+            candidate += 1
+        return str(candidate)
+
     def list_all(
         self,
         category_id: UUID | None = None,
@@ -69,7 +78,7 @@ class SqlAlchemyProductRepository:
                     func.lower(ProductModel.code).like(term),
                 )
             )
-        stmt = stmt.order_by(ProductModel.code.asc())
+        stmt = stmt.order_by(ProductModel.created_at.desc())
         return [m.to_entity() for m in self._session.scalars(stmt).all()]
 
     def save(self, product: Product, commit: bool = True) -> Product:

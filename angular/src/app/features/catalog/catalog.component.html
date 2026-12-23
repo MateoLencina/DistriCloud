@@ -56,20 +56,9 @@
         <button type="button" class="btn-close" (click)="closeProductForm()">Cancelar</button>
       </div>
 
-      @if (categories().length === 0) {
-        <p class="empty-warning">
-          Primero creá al menos una categoría con el botón <strong>+ Nueva Categoría</strong>.
-        </p>
-      }
-
       <form [formGroup]="productForm" (ngSubmit)="onSaveProduct()" class="product-grid">
-        <div class="field">
-          <label for="prod_code">Código (ID)</label>
-          <input id="prod_code" type="text" formControlName="code" placeholder="Ej. 101 o ALF-01" />
-        </div>
-
         <div class="field span-2">
-          <label for="prod_name">Nombre del producto</label>
+          <label for="prod_name">Nombre del producto *</label>
           <input
             id="prod_name"
             type="text"
@@ -79,8 +68,19 @@
         </div>
 
         <div class="field">
-          <label for="prod_cat">Categoría</label>
+          <label for="prod_code">Código / ID (opcional)</label>
+          <input
+            id="prod_code"
+            type="text"
+            formControlName="code"
+            placeholder="Automático si queda vacío"
+          />
+        </div>
+
+        <div class="field">
+          <label for="prod_cat">Categoría (opcional)</label>
           <select id="prod_cat" formControlName="category_id">
+            <option value="">Sin categoría</option>
             @for (cat of categories(); track cat.id) {
               <option [value]="cat.id">{{ cat.name }}</option>
             }
@@ -147,7 +147,7 @@
           <button
             type="submit"
             class="btn-primary"
-            [disabled]="productForm.invalid || isSavingProduct() || categories().length === 0"
+            [disabled]="productForm.invalid || isSavingProduct()"
           >
             {{ isSavingProduct() ? 'Guardando...' : 'Guardar Producto' }}
           </button>

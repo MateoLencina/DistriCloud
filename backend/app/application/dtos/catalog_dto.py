@@ -25,21 +25,23 @@ class CategoryResponseDto(BaseModel):
 
 
 class CreateProductDto(BaseModel):
-    code: str = Field(min_length=1, max_length=40)
+    """Permite dar de alta un producto enviando únicamente su nombre (RF-03)."""
+
     name: str = Field(min_length=2, max_length=140)
-    category_id: UUID
+    code: str | None = Field(default=None, max_length=40)
+    category_id: UUID | None = None
     initial_stock: int = Field(default=0, ge=0)
-    cost_price_1: Decimal = Field(ge=Decimal("0"))
+    cost_price_1: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     cost_price_2: Decimal | None = Field(default=None, ge=Decimal("0"))
     margin_percent: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     sale_price: Decimal | None = Field(default=None, ge=Decimal("0"))
 
 
 class UpdateProductDto(BaseModel):
-    code: str = Field(min_length=1, max_length=40)
     name: str = Field(min_length=2, max_length=140)
-    category_id: UUID
-    cost_price_1: Decimal = Field(ge=Decimal("0"))
+    code: str | None = Field(default=None, max_length=40)
+    category_id: UUID | None = None
+    cost_price_1: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     cost_price_2: Decimal | None = Field(default=None, ge=Decimal("0"))
     margin_percent: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     sale_price: Decimal | None = Field(default=None, ge=Decimal("0"))
@@ -50,7 +52,7 @@ class ProductResponseDto(BaseModel):
     id: UUID
     code: str
     name: str
-    category_id: UUID
+    category_id: UUID | None
     category_name: str
     current_stock: int
     cost_price_1: Decimal

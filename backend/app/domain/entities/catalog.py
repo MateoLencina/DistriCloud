@@ -38,8 +38,8 @@ class Product:
 
     code: str
     name: str
-    category_id: UUID
-    cost_price_1: Decimal
+    category_id: UUID | None = None
+    cost_price_1: Decimal = Decimal("0.00")
     cost_price_2: Decimal | None = None
     margin_percent: Decimal = Decimal("0.00")
     sale_price: Decimal | None = None
