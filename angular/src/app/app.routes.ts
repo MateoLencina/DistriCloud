@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { adminGuard, authGuard, guestGuard } from './core/auth/auth.guard';
 import { LoginComponent } from './features/auth/login.component';
+import { CatalogComponent } from './features/catalog/catalog.component';
 import { DashboardComponent } from './features/dashboard/dashboard.component';
 import { UsersComponent } from './features/users/users.component';
 
@@ -13,6 +14,11 @@ export const routes: Routes = [
   {
     path: '',
     component: DashboardComponent,
+    canActivate: [authGuard],
+  },
+  {
+    path: 'catalogo',
+    component: CatalogComponent,
     canActivate: [authGuard],
   },
   {

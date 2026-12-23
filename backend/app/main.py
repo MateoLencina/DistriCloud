@@ -16,6 +16,7 @@ from app.domain.exceptions import (
     AuthorizationError,
     BusinessRuleViolationError,
     DuplicateEntityError,
+    NotFoundError,
 )
 from app.infrastructure.db.session import SessionLocal
 from app.infrastructure.repositories.sqlalchemy_user_repository import SqlAlchemyUserRepository
@@ -89,6 +90,13 @@ def create_app() -> FastAPI:
     ) -> JSONResponse:
         return JSONResponse(
             status_code=403,
+            content={"detail": str(exc), "error_type": exc.__class__.__name__},
+        )
+
+    @application.exception_handler(NotFoundError)
+    async def handle_not_found_error(_request: Request, exc: NotFoundError) -> JSONResponse:
+        return JSONResponse(
+            status_code=404,
             content={"detail": str(exc), "error_type": exc.__class__.__name__},
         )
 

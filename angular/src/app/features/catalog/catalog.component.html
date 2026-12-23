@@ -1,0 +1,305 @@
+<div class="catalog-page">
+  <header class="action-bar">
+    <div>
+      <h1>Catálogo de Productos y Stock</h1>
+      <p class="subtitle">
+        Comparación de doble costo de proveedores, cálculo automático por porcentaje con redondeo
+        manual y Kardex auditable.
+      </p>
+    </div>
+
+    <div class="action-buttons">
+      <button
+        type="button"
+        class="btn-secondary"
+        (click)="showCategoryForm.set(!showCategoryForm())"
+      >
+        + Nueva Categoría
+      </button>
+      <button type="button" class="btn-primary" (click)="openNewProductForm()">
+        + Nuevo Producto
+      </button>
+    </div>
+  </header>
+
+  @if (feedback(); as msg) {
+    <div class="feedback-banner" [class.error]="msg.isError" role="status">
+      <span>{{ msg.text }}</span>
+      <button type="button" class="btn-close" (click)="feedback.set(null)">✕</button>
+    </div>
+  }
+
+  @if (showCategoryForm()) {
+    <section class="panel-card compact-card">
+      <form class="inline-form" (ngSubmit)="onCreateCategory()">
+        <label for="newCat">Nombre de nueva categoría:</label>
+        <input
+          id="newCat"
+          type="text"
+          [(ngModel)]="newCategoryName"
+          name="newCategoryName"
+          placeholder="Ej. Golosinas, Bebidas, Snacks..."
+        />
+        <button type="submit" class="btn-primary" [disabled]="newCategoryName.trim().length < 2">
+          Guardar categoría
+        </button>
+      </form>
+    </section>
+  }
+
+  @if (showProductForm()) {
+    <section class="panel-card" aria-labelledby="form-title">
+      <div class="panel-header">
+        <h2 id="form-title">
+          {{ editingProductId() ? 'Editar Producto' : 'Registrar Nuevo Producto' }}
+        </h2>
+        <button type="button" class="btn-close" (click)="closeProductForm()">Cancelar</button>
+      </div>
+
+      @if (categories().length === 0) {
+        <p class="empty-warning">
+          Primero creá al menos una categoría con el botón <strong>+ Nueva Categoría</strong>.
+        </p>
+      }
+
+      <form [formGroup]="productForm" (ngSubmit)="onSaveProduct()" class="product-grid">
+        <div class="field">
+          <label for="prod_code">Código (ID)</label>
+          <input id="prod_code" type="text" formControlName="code" placeholder="Ej. 101 o ALF-01" />
+        </div>
+
+        <div class="field span-2">
+          <label for="prod_name">Nombre del producto</label>
+          <input
+            id="prod_name"
+            type="text"
+            formControlName="name"
+            placeholder="Ej. Alfajor Triple Chocolate"
+          />
+        </div>
+
+        <div class="field">
+          <label for="prod_cat">Categoría</label>
+          <select id="prod_cat" formControlName="category_id">
+            @for (cat of categories(); track cat.id) {
+              <option [value]="cat.id">{{ cat.name }}</option>
+            }
+          </select>
+        </div>
+
+        @if (!editingProductId()) {
+          <div class="field">
+            <label for="prod_stock">Cantidad disponible (Stock inicial)</label>
+            <input id="prod_stock" type="number" min="0" formControlName="initial_stock" />
+          </div>
+        }
+
+        <div class="field">
+          <label for="cost_1">Precio de Costo 1 (Principal)</label>
+          <input
+            id="cost_1"
+            type="number"
+            min="0"
+            step="0.01"
+            formControlName="cost_price_1"
+            (input)="onPricingInputsChanged()"
+          />
+        </div>
+
+        <div class="field">
+          <label for="cost_2">Precio de Costo 2 (2do Proveedor - opc.)</label>
+          <input
+            id="cost_2"
+            type="number"
+            min="0"
+            step="0.01"
+            formControlName="cost_price_2"
+            placeholder="Opcional"
+          />
+        </div>
+
+        <div class="field">
+          <label for="margin_pct">% Ganancia sobre Costo 1</label>
+          <input
+            id="margin_pct"
+            type="number"
+            min="0"
+            step="0.5"
+            formControlName="margin_percent"
+            (input)="onPricingInputsChanged()"
+          />
+        </div>
+
+        <div class="field">
+          <label for="sale_price">
+            Precio de Venta (podés redondear a mano)
+          </label>
+          <input id="sale_price" type="number" min="0" step="0.01" formControlName="sale_price" />
+          <small class="suggested-hint">
+            Sugerido exacto: {{ suggestedPrice() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+            <button type="button" class="link-btn" (click)="applySuggestedPrice()">
+              Aplicar
+            </button>
+          </small>
+        </div>
+
+        <div class="form-actions">
+          <button
+            type="submit"
+            class="btn-primary"
+            [disabled]="productForm.invalid || isSavingProduct() || categories().length === 0"
+          >
+            {{ isSavingProduct() ? 'Guardando...' : 'Guardar Producto' }}
+          </button>
+        </div>
+      </form>
+    </section>
+  }
+
+  <section class="panel-card">
+    <div class="filters-bar">
+      <input
+        type="search"
+        [(ngModel)]="searchTerm"
+        (keyup.enter)="loadProducts()"
+        placeholder="Buscar por código o nombre..."
+      />
+
+      <select [(ngModel)]="selectedCategoryFilter" (change)="loadProducts()">
+        <option value="">Todas las categorías</option>
+        @for (cat of categories(); track cat.id) {
+          <option [value]="cat.id">{{ cat.name }}</option>
+        }
+      </select>
+
+      <button type="button" class="btn-secondary" (click)="loadProducts()">Buscar</button>
+    </div>
+
+    <div class="table-wrapper">
+      <table class="erp-table">
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Nombre</th>
+            <th>Categoría</th>
+            <th class="num">Disponible</th>
+            <th class="num">Costo 1</th>
+            <th class="num">Costo 2 (Comp.)</th>
+            <th class="num">% Margen</th>
+            <th class="num">Precio Venta</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @if (products().length === 0) {
+            <tr>
+              <td colspan="9" class="empty-cell">
+                {{
+                  isLoading()
+                    ? 'Cargando catálogo...'
+                    : 'Aún no hay productos cargados. Usá "+ Nuevo Producto" para empezar.'
+                }}
+              </td>
+            </tr>
+          }
+          @for (prod of products(); track prod.id) {
+            <tr>
+              <td><code class="sku-pill">{{ prod.code }}</code></td>
+              <td class="strong">{{ prod.name }}</td>
+              <td>{{ prod.category_name }}</td>
+              <td class="num">
+                <span class="stock-pill" [class.zero]="prod.current_stock === 0">
+                  {{ prod.current_stock }} u.
+                </span>
+              </td>
+              <td class="num">
+                {{ prod.cost_price_1 | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td class="num">
+                @if (prod.cost_price_2 !== null) {
+                  <span [class.cheaper]="isSecondCostCheaper(prod)">
+                    {{ prod.cost_price_2 | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                  </span>
+                } @else {
+                  <span class="muted">—</span>
+                }
+              </td>
+              <td class="num">{{ prod.margin_percent }}%</td>
+              <td class="num strong sale-col">
+                {{ prod.sale_price | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                @if (prod.sale_price !== prod.suggested_sale_price) {
+                  <small class="sub-price">
+                    Sug: {{ prod.suggested_sale_price | currency: 'ARS' : 'symbol-narrow' : '1.0-2' }}
+                  </small>
+                }
+              </td>
+              <td class="row-actions">
+                <button type="button" class="btn-mini" (click)="openEditProductForm(prod)">
+                  Editar
+                </button>
+                <button type="button" class="btn-mini accent" (click)="openKardexPanel(prod)">
+                  Stock / Kardex
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  @if (selectedStockProduct(); as stockProd) {
+    <section class="panel-card kardex-panel" aria-labelledby="kardex-title">
+      <div class="panel-header">
+        <h2 id="kardex-title">
+          Movimiento y Kardex de Stock — {{ stockProd.code }} {{ stockProd.name }} (Actual:
+          {{ stockProd.current_stock }} u.)
+        </h2>
+        <button type="button" class="btn-close" (click)="closeKardexPanel()">Cerrar</button>
+      </div>
+
+      <form [formGroup]="stockForm" (ngSubmit)="onSubmitStockAdjustment()" class="inline-form">
+        <label for="qty_delta">Variación (+ suma / - resta):</label>
+        <input id="qty_delta" type="number" formControlName="quantity_delta" />
+        <input
+          type="text"
+          formControlName="notes"
+          placeholder="Motivo (ej. Recuento físico, Rotura...)"
+        />
+        <button type="submit" class="btn-primary" [disabled]="isAdjustingStock()">
+          {{ isAdjustingStock() ? 'Registrando...' : 'Confirmar ajuste' }}
+        </button>
+      </form>
+
+      <table class="erp-table compact-top">
+        <thead>
+          <tr>
+            <th>Fecha y Hora</th>
+            <th>Tipo</th>
+            <th class="num">Variación</th>
+            <th class="num">Stock Resultante</th>
+            <th>Detalle / Motivo</th>
+          </tr>
+        </thead>
+        <tbody>
+          @if (stockMovements().length === 0) {
+            <tr>
+              <td colspan="5" class="empty-cell">Sin movimientos registrados para este producto.</td>
+            </tr>
+          }
+          @for (mov of stockMovements(); track mov.id) {
+            <tr>
+              <td>{{ mov.occurred_at | date: 'dd/MM/yyyy HH:mm' }}</td>
+              <td>{{ mov.movement_type }}</td>
+              <td class="num strong" [class.cheaper]="mov.quantity_delta > 0">
+                {{ mov.quantity_delta > 0 ? '+' + mov.quantity_delta : mov.quantity_delta }}
+              </td>
+              <td class="num">{{ mov.resulting_stock }} u.</td>
+              <td>{{ mov.notes || '—' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  }
+</div>

@@ -7,10 +7,16 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.application.services.auth_service import AuthService
+from app.application.services.catalog_service import CatalogService
 from app.core.config import Settings, get_settings
 from app.domain.entities.user import User
 from app.domain.exceptions import AuthenticationError
 from app.infrastructure.db.session import get_db_session
+from app.infrastructure.repositories.sqlalchemy_catalog_repository import (
+    SqlAlchemyCategoryRepository,
+    SqlAlchemyProductRepository,
+    SqlAlchemyStockMovementRepository,
+)
 from app.infrastructure.repositories.sqlalchemy_user_repository import SqlAlchemyUserRepository
 from app.infrastructure.security.argon2_hasher import Argon2PasswordHasher
 from app.infrastructure.security.jwt_token_provider import JwtTokenProvider
@@ -49,3 +55,15 @@ def get_current_user(
 
 
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
+
+
+def get_catalog_service(session: DbSessionDep) -> CatalogService:
+    """Construye CatalogService compartiendo la misma sesión transaccional SQLAlchemy."""
+    return CatalogService(
+        category_repo=SqlAlchemyCategoryRepository(session),
+        product_repo=SqlAlchemyProductRepository(session),
+        stock_movement_repo=SqlAlchemyStockMovementRepository(session),
+    )
+
+
+CatalogServiceDep = Annotated[CatalogService, Depends(get_catalog_service)]
