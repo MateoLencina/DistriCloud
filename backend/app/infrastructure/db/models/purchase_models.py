@@ -46,7 +46,7 @@ class SupplierModel(Base):
 
 
 class PurchaseOrderModel(Base):
-    """Tabla purchase_orders con estado de entrega y pagos acumulados (RF-06, RN-02)."""
+    """Tabla purchase_orders con estado de entrega, descuentos y pagos acumulados."""
 
     __tablename__ = "purchase_orders"
 
@@ -61,6 +61,18 @@ class PurchaseOrderModel(Base):
         String(32),
         nullable=False,
         default=OrderDeliveryStatus.CONFIRMED.value,
+    )
+    subtotal_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, default=Decimal("0.00")
+    )
+    global_discount_percent: Mapped[Decimal] = mapped_column(
+        Numeric(6, 2), nullable=False, default=Decimal("0.00")
+    )
+    global_discount_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, default=Decimal("0.00")
+    )
+    discount_amount: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, default=Decimal("0.00")
     )
     total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     paid_amount: Mapped[Decimal] = mapped_column(
@@ -94,6 +106,8 @@ class PurchaseOrderModel(Base):
             supplier_id=self.supplier_id,
             lines=[line.to_entity() for line in self.lines],
             created_by_id=self.created_by_id,
+            global_discount_percent=Decimal(self.global_discount_percent),
+            global_discount_amount=Decimal(self.global_discount_amount),
             delivery_status=OrderDeliveryStatus(self.delivery_status),
             paid_amount=Decimal(self.paid_amount),
             notes=self.notes,
@@ -103,7 +117,7 @@ class PurchaseOrderModel(Base):
 
 
 class PurchaseOrderLineModel(Base):
-    """Tabla purchase_order_lines para los renglones de cada Pedido de Compra."""
+    """Tabla purchase_order_lines con costo unitario y % descuento por línea."""
 
     __tablename__ = "purchase_order_lines"
 
@@ -122,6 +136,9 @@ class PurchaseOrderLineModel(Base):
     )
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    discount_percent: Mapped[Decimal] = mapped_column(
+        Numeric(6, 2), nullable=False, default=Decimal("0.00")
+    )
 
     order: Mapped[PurchaseOrderModel] = relationship(back_populates="lines")
 
@@ -131,4 +148,5 @@ class PurchaseOrderLineModel(Base):
             product_id=self.product_id,
             quantity=self.quantity,
             unit_cost=Decimal(self.unit_cost),
+            discount_percent=Decimal(self.discount_percent),
         )

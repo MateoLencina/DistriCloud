@@ -1,4 +1,4 @@
-"""Entidades de Dominio para Proveedores y Pedidos de Compra (HU-02, HU-03, RN-02)."""
+"""Entidades de Dominio para Proveedores y Pedidos de Compra con descuentos (HU-02)."""
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -8,6 +8,25 @@ from uuid import UUID, uuid4
 from app.domain.entities.catalog import quantize_money
 from app.domain.enums import OrderDeliveryStatus, PaymentStatus
 from app.domain.exceptions import BusinessRuleViolationError
+
+
+def validate_discount_percent(percent: Decimal, label: str = "descuento") -> Decimal:
+    """Valida que un porcentaje de descuento esté entre 0% y 100%."""
+    clean = quantize_money(Decimal(percent))
+    if clean < Decimal("0.00") or clean > Decimal("100.00"):
+        raise BusinessRuleViolationError(
+            f"El porcentaje de {label} debe estar entre 0 y 100."
+        )
+    return clean
+
+
+def calculate_net_line_total(
+    unit_amount: Decimal, quantity: int, discount_percent: Decimal
+) -> Decimal:
+    """Calcula Cantidad * PrecioUnitario * (1 - %Descuento / 100)."""
+    gross = Decimal(unit_amount) * Decimal(quantity)
+    factor = Decimal("1") - (Decimal(discount_percent) / Decimal("100"))
+    return quantize_money(gross * factor)
 
 
 @dataclass
@@ -36,11 +55,12 @@ class Supplier:
 
 @dataclass
 class PurchaseOrderLine:
-    """Renglón de un Pedido de Compra con cantidad y costo unitario pactado."""
+    """Renglón de un Pedido de Compra con cantidad, costo editable y % descuento opcional."""
 
     product_id: UUID
     quantity: int
     unit_cost: Decimal
+    discount_percent: Decimal = Decimal("0.00")
     id: UUID = field(default_factory=uuid4)
 
     def __post_init__(self) -> None:
@@ -51,19 +71,24 @@ class PurchaseOrderLine:
         self.unit_cost = quantize_money(Decimal(self.unit_cost))
         if self.unit_cost < Decimal("0.00"):
             raise BusinessRuleViolationError("El costo unitario no puede ser negativo.")
+        self.discount_percent = validate_discount_percent(
+            self.discount_percent, "descuento de línea"
+        )
 
     @property
     def line_total(self) -> Decimal:
-        return quantize_money(self.unit_cost * Decimal(self.quantity))
+        return calculate_net_line_total(self.unit_cost, self.quantity, self.discount_percent)
 
 
 @dataclass
 class PurchaseOrder:
-    """Agregado raíz de Pedido de Compra (independencia Entrega/+Stock vs Pago/-Caja, RN-02)."""
+    """Agregado raíz de Pedido de Compra con soporte de descuentos por línea y globales."""
 
     supplier_id: UUID
     lines: list[PurchaseOrderLine]
     created_by_id: UUID
+    global_discount_percent: Decimal = Decimal("0.00")
+    global_discount_amount: Decimal = Decimal("0.00")
     delivery_status: OrderDeliveryStatus = OrderDeliveryStatus.CONFIRMED
     paid_amount: Decimal = Decimal("0.00")
     notes: str | None = None
@@ -76,6 +101,19 @@ class PurchaseOrder:
             raise BusinessRuleViolationError(
                 "Un pedido de compra debe contener al menos un producto."
             )
+        self.global_discount_percent = validate_discount_percent(
+            self.global_discount_percent, "descuento global"
+        )
+        self.global_discount_amount = quantize_money(Decimal(self.global_discount_amount))
+        if self.global_discount_amount < Decimal("0.00"):
+            raise BusinessRuleViolationError(
+                "El monto fijo de descuento no puede ser negativo."
+            )
+        if self.discount_amount > self.subtotal_amount:
+            raise BusinessRuleViolationError(
+                "El descuento global no puede superar el subtotal del pedido."
+            )
+
         self.paid_amount = quantize_money(Decimal(self.paid_amount))
         if self.paid_amount < Decimal("0.00"):
             raise BusinessRuleViolationError("El monto pagado no puede ser negativo.")
@@ -87,9 +125,18 @@ class PurchaseOrder:
             self.notes = self.notes.strip() or None
 
     @property
+    def subtotal_amount(self) -> Decimal:
+        subtotal = sum((line.line_total for line in self.lines), Decimal("0.00"))
+        return quantize_money(subtotal)
+
+    @property
+    def discount_amount(self) -> Decimal:
+        pct_disc = self.subtotal_amount * (self.global_discount_percent / Decimal("100"))
+        return quantize_money(pct_disc + self.global_discount_amount)
+
+    @property
     def total_amount(self) -> Decimal:
-        total = sum((line.line_total for line in self.lines), Decimal("0.00"))
-        return quantize_money(total)
+        return quantize_money(self.subtotal_amount - self.discount_amount)
 
     @property
     def remaining_amount(self) -> Decimal:
@@ -102,7 +149,6 @@ class PurchaseOrder:
         return PaymentStatus.from_amounts(self.total_amount, self.paid_amount)
 
     def mark_delivered(self) -> None:
-        """Transiciona de CONFIRMED a DELIVERED habilitando el ingreso de stock (RN-02)."""
         if not self.delivery_status.can_transition_to(OrderDeliveryStatus.DELIVERED):
             raise BusinessRuleViolationError(
                 f"No se puede marcar como entregado un pedido en estado '{self.delivery_status}'."
@@ -111,7 +157,6 @@ class PurchaseOrder:
         self.delivered_at = datetime.now(UTC)
 
     def cancel(self) -> None:
-        """Cancela un pedido aún no entregado y sin pagos registrados."""
         if not self.delivery_status.can_transition_to(OrderDeliveryStatus.CANCELLED):
             raise BusinessRuleViolationError(
                 f"No se puede cancelar un pedido en estado '{self.delivery_status}'."
@@ -123,7 +168,6 @@ class PurchaseOrder:
         self.delivery_status = OrderDeliveryStatus.CANCELLED
 
     def register_payment(self, amount: Decimal) -> Decimal:
-        """Registra un pago parcial o total hacia el proveedor validando el saldo pendiente."""
         if self.delivery_status == OrderDeliveryStatus.CANCELLED:
             raise BusinessRuleViolationError(
                 "No se pueden registrar pagos sobre un pedido cancelado."

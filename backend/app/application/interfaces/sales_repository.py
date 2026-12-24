@@ -1,0 +1,29 @@
+"""Contratos de persistencia para Clientes (Kioscos) y Pedidos de Venta."""
+
+from typing import Protocol
+from uuid import UUID
+
+from app.domain.entities.sales import Customer, SaleOrder
+from app.domain.enums import OrderDeliveryStatus
+
+
+class CustomerRepository(Protocol):
+    def get_by_id(self, customer_id: UUID) -> Customer | None: ...
+
+    def get_by_name(self, name: str) -> Customer | None: ...
+
+    def list_all(self) -> list[Customer]: ...
+
+    def save(self, customer: Customer) -> Customer: ...
+
+
+class SaleOrderRepository(Protocol):
+    def get_by_id(self, order_id: UUID) -> SaleOrder | None: ...
+
+    def list_all(
+        self,
+        customer_id: UUID | None = None,
+        delivery_status: OrderDeliveryStatus | None = None,
+    ) -> list[SaleOrder]: ...
+
+    def save(self, order: SaleOrder, commit: bool = True) -> SaleOrder: ...

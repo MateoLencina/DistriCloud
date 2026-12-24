@@ -75,6 +75,10 @@ class SqlAlchemyPurchaseOrderRepository:
                 id=order.id,
                 supplier_id=order.supplier_id,
                 delivery_status=order.delivery_status.value,
+                subtotal_amount=order.subtotal_amount,
+                global_discount_percent=order.global_discount_percent,
+                global_discount_amount=order.global_discount_amount,
+                discount_amount=order.discount_amount,
                 total_amount=order.total_amount,
                 paid_amount=order.paid_amount,
                 notes=order.notes,
@@ -88,6 +92,7 @@ class SqlAlchemyPurchaseOrderRepository:
                         product_id=line.product_id,
                         quantity=line.quantity,
                         unit_cost=line.unit_cost,
+                        discount_percent=line.discount_percent,
                     )
                     for line in order.lines
                 ],
@@ -95,6 +100,10 @@ class SqlAlchemyPurchaseOrderRepository:
             self._session.add(model)
         else:
             existing.delivery_status = order.delivery_status.value
+            existing.subtotal_amount = order.subtotal_amount
+            existing.global_discount_percent = order.global_discount_percent
+            existing.global_discount_amount = order.global_discount_amount
+            existing.discount_amount = order.discount_amount
             existing.total_amount = order.total_amount
             existing.paid_amount = order.paid_amount
             existing.notes = order.notes

@@ -87,6 +87,7 @@ class PurchaseService:
                     product_id=product.id,
                     quantity=line_dto.quantity,
                     unit_cost=line_dto.unit_cost,
+                    discount_percent=line_dto.discount_percent,
                 )
             )
 
@@ -94,6 +95,8 @@ class PurchaseService:
             supplier_id=supplier.id,
             lines=order_lines,
             created_by_id=actor_id,
+            global_discount_percent=dto.global_discount_percent,
+            global_discount_amount=dto.global_discount_amount,
             notes=dto.notes,
         )
 
