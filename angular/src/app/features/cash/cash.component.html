@@ -1,0 +1,307 @@
+<div class="cash-page">
+  <header class="action-bar">
+    <div>
+      <h1>Cajas, Cuentas y Gastos</h1>
+      <p class="subtitle">
+        Control de efectivo y cuentas de Mercado Pago (nombres editables), categorías de gastos y
+        libro diario.
+      </p>
+    </div>
+
+    <div class="total-box" [class.negative]="isNegative(totalBalance())">
+      <span class="total-label">Saldo Total Consolidado</span>
+      <strong>{{ totalBalance() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+    </div>
+  </header>
+
+  @if (feedback(); as msg) {
+    <div class="feedback-banner" [class.error]="msg.isError" role="status">
+      <span>{{ msg.text }}</span>
+      <button type="button" class="btn-link" (click)="feedback.set(null)">✕</button>
+    </div>
+  }
+
+  <section class="accounts-grid" aria-label="Cuentas de dinero">
+    @for (acc of accounts(); track acc.id) {
+      <article class="account-card" [class.negative-card]="isNegative(acc.current_balance)">
+        <div class="account-top">
+          @if (editingAccountId() === acc.id) {
+            <div class="rename-row">
+              <input
+                type="text"
+                [(ngModel)]="renameDraft"
+                aria-label="Nuevo nombre de cuenta"
+                (keyup.enter)="saveRename(acc.id)"
+              />
+              <button type="button" class="btn-mini primary" (click)="saveRename(acc.id)">
+                Guardar
+              </button>
+              <button type="button" class="btn-mini" (click)="cancelRename()">✕</button>
+            </div>
+          } @else {
+            <div>
+              <span class="acc-type">
+                {{ acc.account_type === 'CASH' ? 'Efectivo físico' : 'Cuenta Digital / MP' }}
+              </span>
+              <h2>{{ acc.name }}</h2>
+            </div>
+            <button type="button" class="btn-mini" (click)="startRename(acc)">Renombrar</button>
+          }
+        </div>
+
+        <div class="account-balance" [class.negative]="isNegative(acc.current_balance)">
+          {{ acc.current_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+          @if (isNegative(acc.current_balance)) {
+            <span class="debt-tag">Saldo negativo / A cubrir</span>
+          }
+        </div>
+      </article>
+    }
+  </section>
+
+  <section class="panel-card">
+    <div class="tabs-header">
+      <div class="tabs">
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeTab() === 'expense'"
+          (click)="activeTab.set('expense')"
+        >
+          Registrar Gasto
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeTab() === 'income'"
+          (click)="activeTab.set('income')"
+        >
+          Ingreso / Saldo Inicial
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeTab() === 'transfer'"
+          (click)="activeTab.set('transfer')"
+        >
+          Transferir entre Cuentas
+        </button>
+      </div>
+
+      <button
+        type="button"
+        class="btn-secondary"
+        (click)="showNewCategoryForm.set(!showNewCategoryForm())"
+      >
+        + Categoría de Gasto
+      </button>
+    </div>
+
+    @if (showNewCategoryForm()) {
+      <form class="inline-cat-form" (ngSubmit)="onCreateExpenseCategory()">
+        <input
+          type="text"
+          [(ngModel)]="newExpenseCategoryName"
+          name="newExpenseCategoryName"
+          placeholder="Nueva categoría (ej. Combustible, Bolsas, Peajes...)"
+        />
+        <button
+          type="submit"
+          class="btn-primary"
+          [disabled]="newExpenseCategoryName.trim().length < 2"
+        >
+          Guardar categoría
+        </button>
+      </form>
+    }
+
+    @switch (activeTab()) {
+      @case ('expense') {
+        <form [formGroup]="expenseForm" (ngSubmit)="onSubmitExpense()" class="op-grid">
+          <div class="field">
+            <label for="exp_acc">Sale de la cuenta</label>
+            <select id="exp_acc" formControlName="cash_account_id">
+              @for (acc of accounts(); track acc.id) {
+                <option [value]="acc.id">{{ acc.name }}</option>
+              }
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="exp_cat">Categoría de gasto</label>
+            <select id="exp_cat" formControlName="expense_category_id">
+              @for (cat of expenseCategories(); track cat.id) {
+                <option [value]="cat.id">{{ cat.name }}</option>
+              }
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="exp_amount">Importe ($)</label>
+            <input id="exp_amount" type="number" min="0.01" step="0.01" formControlName="amount" />
+          </div>
+
+          <div class="field">
+            <label for="exp_desc">Detalle (opcional)</label>
+            <input
+              id="exp_desc"
+              type="text"
+              formControlName="description"
+              placeholder="Ej. Carga nafta reparto"
+            />
+          </div>
+
+          <div class="form-end">
+            <button
+              type="submit"
+              class="btn-primary"
+              [disabled]="expenseForm.invalid || isSubmitting()"
+            >
+              Registrar Gasto
+            </button>
+          </div>
+        </form>
+      }
+
+      @case ('income') {
+        <form [formGroup]="incomeForm" (ngSubmit)="onSubmitIncome()" class="op-grid">
+          <div class="field">
+            <label for="inc_acc">Ingresa en la cuenta</label>
+            <select id="inc_acc" formControlName="cash_account_id">
+              @for (acc of accounts(); track acc.id) {
+                <option [value]="acc.id">{{ acc.name }}</option>
+              }
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="inc_amount">Importe ($)</label>
+            <input id="inc_amount" type="number" min="0.01" step="0.01" formControlName="amount" />
+          </div>
+
+          <div class="field">
+            <label for="inc_desc">Concepto (opcional)</label>
+            <input
+              id="inc_desc"
+              type="text"
+              formControlName="description"
+              placeholder="Ej. Saldo inicial de caja"
+            />
+          </div>
+
+          <div class="form-end">
+            <button
+              type="submit"
+              class="btn-primary"
+              [disabled]="incomeForm.invalid || isSubmitting()"
+            >
+              Registrar Ingreso
+            </button>
+          </div>
+        </form>
+      }
+
+      @case ('transfer') {
+        <form [formGroup]="transferForm" (ngSubmit)="onSubmitTransfer()" class="op-grid">
+          <div class="field">
+            <label for="trf_from">Desde cuenta</label>
+            <select id="trf_from" formControlName="from_account_id">
+              @for (acc of accounts(); track acc.id) {
+                <option [value]="acc.id">{{ acc.name }}</option>
+              }
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="trf_to">Hacia cuenta</label>
+            <select id="trf_to" formControlName="to_account_id">
+              @for (acc of accounts(); track acc.id) {
+                <option [value]="acc.id">{{ acc.name }}</option>
+              }
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="trf_amount">Importe ($)</label>
+            <input id="trf_amount" type="number" min="0.01" step="0.01" formControlName="amount" />
+          </div>
+
+          <div class="field">
+            <label for="trf_desc">Nota (opcional)</label>
+            <input id="trf_desc" type="text" formControlName="description" />
+          </div>
+
+          <div class="form-end">
+            <button
+              type="submit"
+              class="btn-primary"
+              [disabled]="transferForm.invalid || isSubmitting()"
+            >
+              Confirmar Transferencia
+            </button>
+          </div>
+        </form>
+      }
+    }
+  </section>
+
+  <section class="panel-card">
+    <div class="ledger-header">
+      <h2>Libro Diario de Movimientos</h2>
+      <div class="filters">
+        <select [(ngModel)]="filterAccountId" (change)="loadMovements()">
+          <option value="">Todas las cuentas</option>
+          @for (acc of accounts(); track acc.id) {
+            <option [value]="acc.id">{{ acc.name }}</option>
+          }
+        </select>
+
+        <select [(ngModel)]="filterCategoryId" (change)="loadMovements()">
+          <option value="">Todas las categorías de gasto</option>
+          @for (cat of expenseCategories(); track cat.id) {
+            <option [value]="cat.id">{{ cat.name }}</option>
+          }
+        </select>
+      </div>
+    </div>
+
+    <div class="table-wrapper">
+      <table class="erp-table">
+        <thead>
+          <tr>
+            <th>Fecha y Hora</th>
+            <th>Cuenta</th>
+            <th>Operación</th>
+            <th>Categoría Gasto</th>
+            <th>Detalle</th>
+            <th class="num">Importe</th>
+            <th class="num">Saldo Cuenta</th>
+          </tr>
+        </thead>
+        <tbody>
+          @if (movements().length === 0) {
+            <tr>
+              <td colspan="7" class="empty-cell">Aún no hay movimientos registrados.</td>
+            </tr>
+          }
+          @for (mov of movements(); track mov.id) {
+            <tr>
+              <td>{{ mov.occurred_at | date: 'dd/MM/yyyy HH:mm' }}</td>
+              <td class="strong">{{ mov.cash_account_name }}</td>
+              <td>{{ movementLabel(mov.movement_type) }}</td>
+              <td>{{ mov.expense_category_name || '—' }}</td>
+              <td>{{ mov.description || '—' }}</td>
+              <td class="num strong" [class.inflow]="mov.is_inflow" [class.outflow]="!mov.is_inflow">
+                {{ mov.is_inflow ? '+' : '-'
+                }}{{ mov.amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td class="num" [class.negative]="isNegative(mov.resulting_balance)">
+                {{ mov.resulting_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

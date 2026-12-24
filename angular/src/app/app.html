@@ -18,6 +18,9 @@
         <a routerLink="/catalogo" routerLinkActive="active" class="nav-item">
           Catálogo y Stock
         </a>
+        <a routerLink="/cajas" routerLinkActive="active" class="nav-item">
+          Cajas y Gastos
+        </a>
         @if (auth.isAdmin()) {
           <a routerLink="/usuarios" routerLinkActive="active" class="nav-item">
             Integrantes
@@ -26,9 +29,26 @@
       </nav>
 
       <div class="erp-status">
-        <span class="status-pill" [class.online]="apiConnected()">
-          {{ apiConnected() ? 'API Cloud Conectada' : 'API Offline' }}
-        </span>
+        <button
+          type="button"
+          class="status-pill"
+          [class.online]="apiState() === 'online'"
+          [class.waking]="apiState() === 'waking'"
+          (click)="checkApiConnection()"
+          title="Clic para verificar conexión con el servidor"
+        >
+          @switch (apiState()) {
+            @case ('online') {
+              API Cloud Conectada
+            }
+            @case ('waking') {
+              Despertando servidor Cloud...
+            }
+            @default {
+              API Offline (Reintentar)
+            }
+          }
+        </button>
         <span class="user-pill">
           {{ auth.currentUser()?.full_name }} ({{ auth.currentUser()?.role }})
         </span>

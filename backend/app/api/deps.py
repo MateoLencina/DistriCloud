@@ -7,11 +7,17 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.application.services.auth_service import AuthService
+from app.application.services.cash_service import CashService
 from app.application.services.catalog_service import CatalogService
 from app.core.config import Settings, get_settings
 from app.domain.entities.user import User
 from app.domain.exceptions import AuthenticationError
 from app.infrastructure.db.session import get_db_session
+from app.infrastructure.repositories.sqlalchemy_cash_repository import (
+    SqlAlchemyCashAccountRepository,
+    SqlAlchemyCashMovementRepository,
+    SqlAlchemyExpenseCategoryRepository,
+)
 from app.infrastructure.repositories.sqlalchemy_catalog_repository import (
     SqlAlchemyCategoryRepository,
     SqlAlchemyProductRepository,
@@ -67,3 +73,15 @@ def get_catalog_service(session: DbSessionDep) -> CatalogService:
 
 
 CatalogServiceDep = Annotated[CatalogService, Depends(get_catalog_service)]
+
+
+def get_cash_service(session: DbSessionDep) -> CashService:
+    """Construye CashService compartiendo la misma sesión transaccional SQLAlchemy."""
+    return CashService(
+        account_repo=SqlAlchemyCashAccountRepository(session),
+        expense_category_repo=SqlAlchemyExpenseCategoryRepository(session),
+        movement_repo=SqlAlchemyCashMovementRepository(session),
+    )
+
+
+CashServiceDep = Annotated[CashService, Depends(get_cash_service)]
