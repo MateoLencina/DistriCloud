@@ -83,8 +83,18 @@ class CashAccountType(StrEnum):
 class CashMovementType(StrEnum):
     """Tipos de movimientos monetarios auditables en Caja (RN-04)."""
 
+    MANUAL_INCOME = "MANUAL_INCOME"
     CUSTOMER_PAYMENT = "CUSTOMER_PAYMENT"
     SUPPLIER_PAYMENT = "SUPPLIER_PAYMENT"
     OPERATING_EXPENSE = "OPERATING_EXPENSE"
     INTERNAL_TRANSFER_IN = "INTERNAL_TRANSFER_IN"
     INTERNAL_TRANSFER_OUT = "INTERNAL_TRANSFER_OUT"
+
+    @property
+    def is_inflow(self) -> bool:
+        """Indica si el movimiento suma saldo (+True) o resta saldo (-False) en la cuenta."""
+        return self in (
+            CashMovementType.MANUAL_INCOME,
+            CashMovementType.CUSTOMER_PAYMENT,
+            CashMovementType.INTERNAL_TRANSFER_IN,
+        )

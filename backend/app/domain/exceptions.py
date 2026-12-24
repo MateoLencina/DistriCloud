@@ -36,3 +36,16 @@ class InsufficientStockError(BusinessRuleViolationError):
             f"Stock insuficiente para '{product_name}': "
             f"solicitado {requested}, disponible {available}."
         )
+
+
+class InsufficientFundsError(BusinessRuleViolationError):
+    """Se lanza cuando un gasto, pago o transferencia supera el saldo disponible en la caja."""
+
+    def __init__(self, account_name: str, requested: object, available: object) -> None:
+        self.account_name = account_name
+        self.requested = requested
+        self.available = available
+        super().__init__(
+            f"Saldo insuficiente en '{account_name}': "
+            f"solicitado ${requested}, disponible ${available}."
+        )

@@ -1,0 +1,238 @@
+"""Casos de uso de Cuentas de Caja, Categorías de Gastos y Movimientos (HU-06, RN-04)."""
+
+from uuid import UUID
+
+from app.application.dtos.cash_dto import (
+    CashAccountResponseDto,
+    CashMovementResponseDto,
+    CreateCashAccountDto,
+    CreateExpenseCategoryDto,
+    ExpenseCategoryResponseDto,
+    RegisterExpenseDto,
+    RegisterIncomeDto,
+    RenameCashAccountDto,
+    TransferBetweenAccountsDto,
+)
+from app.application.interfaces.cash_repository import (
+    CashAccountRepository,
+    CashMovementRepository,
+    ExpenseCategoryRepository,
+)
+from app.domain.entities.cash import CashAccount, CashMovement, ExpenseCategory
+from app.domain.enums import CashAccountType, CashMovementType
+from app.domain.exceptions import (
+    BusinessRuleViolationError,
+    DuplicateEntityError,
+    NotFoundError,
+)
+
+DEFAULT_ACCOUNTS: tuple[tuple[str, CashAccountType], ...] = (
+    ("Caja (Efectivo)", CashAccountType.CASH),
+    ("Cuenta 1", CashAccountType.DIGITAL_WALLET),
+    ("Cuenta 2", CashAccountType.DIGITAL_WALLET),
+)
+
+DEFAULT_EXPENSE_CATEGORIES: tuple[str, ...] = (
+    "Combustible",
+    "Fletes",
+    "Insumos",
+    "Varios",
+)
+
+
+class CashService:
+    """Orquesta las 3 cajas del negocio, categorías de gastos y libro diario auditable."""
+
+    def __init__(
+        self,
+        account_repo: CashAccountRepository,
+        expense_category_repo: ExpenseCategoryRepository,
+        movement_repo: CashMovementRepository,
+    ) -> None:
+        self._account_repo = account_repo
+        self._expense_category_repo = expense_category_repo
+        self._movement_repo = movement_repo
+
+    def ensure_defaults(self) -> None:
+        """Crea las 3 cuentas iniciales y categorías base solo si aún no existen."""
+        if self._account_repo.count_all() == 0:
+            for name, acc_type in DEFAULT_ACCOUNTS:
+                self._account_repo.save(
+                    CashAccount(name=name, account_type=acc_type),
+                    commit=True,
+                )
+
+        if self._expense_category_repo.count_all() == 0:
+            for cat_name in DEFAULT_EXPENSE_CATEGORIES:
+                self._expense_category_repo.save(ExpenseCategory(name=cat_name))
+
+    def list_accounts(self) -> list[CashAccountResponseDto]:
+        self.ensure_defaults()
+        return [CashAccountResponseDto.from_entity(a) for a in self._account_repo.list_all()]
+
+    def create_account(self, dto: CreateCashAccountDto) -> CashAccountResponseDto:
+        clean_name = dto.name.strip()
+        if self._account_repo.get_by_name(clean_name) is not None:
+            raise DuplicateEntityError(f"Ya existe una caja o cuenta llamada '{clean_name}'.")
+        saved = self._account_repo.save(
+            CashAccount(name=clean_name, account_type=dto.account_type),
+            commit=True,
+        )
+        return CashAccountResponseDto.from_entity(saved)
+
+    def rename_account(
+        self, account_id: UUID, dto: RenameCashAccountDto
+    ) -> CashAccountResponseDto:
+        account = self._require_account(account_id)
+        clean_name = dto.name.strip()
+        by_name = self._account_repo.get_by_name(clean_name)
+        if by_name is not None and by_name.id != account.id:
+            raise DuplicateEntityError(f"Ya existe otra cuenta llamada '{clean_name}'.")
+
+        account.rename(clean_name)
+        saved = self._account_repo.save(account, commit=True)
+        return CashAccountResponseDto.from_entity(saved)
+
+    def list_expense_categories(self) -> list[ExpenseCategoryResponseDto]:
+        self.ensure_defaults()
+        return [
+            ExpenseCategoryResponseDto.from_entity(c)
+            for c in self._expense_category_repo.list_all()
+        ]
+
+    def create_expense_category(
+        self, dto: CreateExpenseCategoryDto
+    ) -> ExpenseCategoryResponseDto:
+        clean_name = dto.name.strip()
+        if self._expense_category_repo.get_by_name(clean_name) is not None:
+            raise DuplicateEntityError(
+                f"Ya existe una categoría de gasto llamada '{clean_name}'."
+            )
+        saved = self._expense_category_repo.save(ExpenseCategory(name=clean_name))
+        return ExpenseCategoryResponseDto.from_entity(saved)
+
+    def register_income(
+        self, dto: RegisterIncomeDto, actor_id: UUID
+    ) -> CashMovementResponseDto:
+        account = self._require_account(dto.cash_account_id)
+        resulting = account.credit(dto.amount)
+        self._account_repo.save(account, commit=False)
+
+        movement = CashMovement(
+            cash_account_id=account.id,
+            movement_type=CashMovementType.MANUAL_INCOME,
+            amount=dto.amount,
+            resulting_balance=resulting,
+            created_by_id=actor_id,
+            description=dto.description or "Ingreso / Carga de saldo",
+        )
+        saved_mov = self._movement_repo.save(movement, commit=True)
+        return CashMovementResponseDto.from_entity(saved_mov, cash_account_name=account.name)
+
+    def register_expense(
+        self, dto: RegisterExpenseDto, actor_id: UUID
+    ) -> CashMovementResponseDto:
+        account = self._require_account(dto.cash_account_id)
+        expense_cat = self._require_expense_category(dto.expense_category_id)
+
+        resulting = account.debit(dto.amount)
+        self._account_repo.save(account, commit=False)
+
+        movement = CashMovement(
+            cash_account_id=account.id,
+            movement_type=CashMovementType.OPERATING_EXPENSE,
+            amount=dto.amount,
+            resulting_balance=resulting,
+            created_by_id=actor_id,
+            expense_category_id=expense_cat.id,
+            description=dto.description,
+        )
+        saved_mov = self._movement_repo.save(movement, commit=True)
+        return CashMovementResponseDto.from_entity(
+            saved_mov,
+            cash_account_name=account.name,
+            expense_category_name=expense_cat.name,
+        )
+
+    def transfer_between_accounts(
+        self, dto: TransferBetweenAccountsDto, actor_id: UUID
+    ) -> list[CashMovementResponseDto]:
+        if dto.from_account_id == dto.to_account_id:
+            raise BusinessRuleViolationError(
+                "La cuenta de origen y la cuenta de destino deben ser distintas."
+            )
+
+        origin = self._require_account(dto.from_account_id)
+        destination = self._require_account(dto.to_account_id)
+
+        origin_resulting = origin.debit(dto.amount)
+        dest_resulting = destination.credit(dto.amount)
+
+        self._account_repo.save(origin, commit=False)
+        self._account_repo.save(destination, commit=False)
+
+        clean_desc = dto.description.strip() if dto.description else ""
+        note_suffix = f" ({clean_desc})" if clean_desc else ""
+        out_mov = self._movement_repo.save(
+            CashMovement(
+                cash_account_id=origin.id,
+                movement_type=CashMovementType.INTERNAL_TRANSFER_OUT,
+                amount=dto.amount,
+                resulting_balance=origin_resulting,
+                created_by_id=actor_id,
+                description=f"Transferencia hacia {destination.name}{note_suffix}",
+            ),
+            commit=False,
+        )
+        in_mov = self._movement_repo.save(
+            CashMovement(
+                cash_account_id=destination.id,
+                movement_type=CashMovementType.INTERNAL_TRANSFER_IN,
+                amount=dto.amount,
+                resulting_balance=dest_resulting,
+                created_by_id=actor_id,
+                description=f"Transferencia desde {origin.name}{note_suffix}",
+            ),
+            commit=True,
+        )
+
+        return [
+            CashMovementResponseDto.from_entity(out_mov, cash_account_name=origin.name),
+            CashMovementResponseDto.from_entity(in_mov, cash_account_name=destination.name),
+        ]
+
+    def list_movements(
+        self,
+        cash_account_id: UUID | None = None,
+        expense_category_id: UUID | None = None,
+    ) -> list[CashMovementResponseDto]:
+        accounts_map = {a.id: a.name for a in self._account_repo.list_all()}
+        cats_map = {c.id: c.name for c in self._expense_category_repo.list_all()}
+        movements = self._movement_repo.list_all(
+            cash_account_id=cash_account_id,
+            expense_category_id=expense_category_id,
+        )
+        return [
+            CashMovementResponseDto.from_entity(
+                m,
+                cash_account_name=accounts_map.get(m.cash_account_id, "Cuenta"),
+                expense_category_name=(
+                    cats_map.get(m.expense_category_id)
+                    if m.expense_category_id is not None
+                    else None
+                ),
+            )
+            for m in movements
+        ]
+
+    def _require_account(self, account_id: UUID) -> CashAccount:
+        account = self._account_repo.get_by_id(account_id)
+        if account is None:
+            raise NotFoundError("La caja o cuenta seleccionada no existe.")
+        return account
+
+    def _require_expense_category(self, category_id: UUID) -> ExpenseCategory:
+        category = self._expense_category_repo.get_by_id(category_id)
+        if category is None:
+            raise NotFoundError("La categoría de gasto seleccionada no existe.")
+        return category
