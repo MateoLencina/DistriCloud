@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from app.domain.entities.catalog import quantize_money
 from app.domain.enums import CashAccountType, CashMovementType
-from app.domain.exceptions import BusinessRuleViolationError, InsufficientFundsError
+from app.domain.exceptions import BusinessRuleViolationError
 
 
 @dataclass
@@ -44,8 +44,6 @@ class CashAccount:
                 "El nombre de la caja o cuenta debe tener al menos 2 caracteres."
             )
         self.current_balance = quantize_money(Decimal(self.current_balance))
-        if self.current_balance < Decimal("0.00"):
-            raise BusinessRuleViolationError("El saldo de una caja no puede ser negativo.")
 
     def rename(self, new_name: str) -> None:
         cleaned = new_name.strip()
@@ -64,16 +62,10 @@ class CashAccount:
         return self.current_balance
 
     def debit(self, amount: Decimal) -> Decimal:
-        """Debita (resta) dinero de la cuenta impidiendo saldos negativos (RN-04)."""
+        """Debita (resta) dinero permitiendo saldo negativo si un socio adelanta o queda deuda."""
         clean_amount = quantize_money(Decimal(amount))
         if clean_amount <= Decimal("0.00"):
             raise BusinessRuleViolationError("El monto a retirar debe ser mayor a cero.")
-        if clean_amount > self.current_balance:
-            raise InsufficientFundsError(
-                account_name=self.name,
-                requested=clean_amount,
-                available=self.current_balance,
-            )
         self.current_balance = quantize_money(self.current_balance - clean_amount)
         return self.current_balance
 
@@ -99,10 +91,6 @@ class CashMovement:
         if self.amount <= Decimal("0.00"):
             raise BusinessRuleViolationError(
                 "El importe del movimiento de caja debe ser mayor a cero."
-            )
-        if self.resulting_balance < Decimal("0.00"):
-            raise BusinessRuleViolationError(
-                "El saldo resultante del movimiento no puede ser negativo."
             )
         if self.description is not None:
             self.description = self.description.strip() or None

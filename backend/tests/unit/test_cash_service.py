@@ -19,7 +19,6 @@ from app.domain.enums import CashAccountType
 from app.domain.exceptions import (
     BusinessRuleViolationError,
     DuplicateEntityError,
-    InsufficientFundsError,
     NotFoundError,
 )
 
@@ -158,16 +157,17 @@ def test_income_expense_with_category_and_insufficient_funds() -> None:
     assert exp.expense_category_name == "Peajes"
     assert exp.resulting_balance == Decimal("37500.00")
 
-    # Gasto que excede saldo disponible -> InsufficientFundsError
-    with pytest.raises(InsufficientFundsError):
-        service.register_expense(
-            RegisterExpenseDto(
-                cash_account_id=caja.id,
-                expense_category_id=peajes.id,
-                amount=Decimal("40000.00"),
-            ),
-            actor_id=actor_id,
-        )
+    # Gasto mayor al saldo disponible: permitido, deja saldo negativo (-$2.500,00)
+    overdraft_exp = service.register_expense(
+        RegisterExpenseDto(
+            cash_account_id=caja.id,
+            expense_category_id=peajes.id,
+            amount=Decimal("40000.00"),
+            description="Adelanto puesto por socio",
+        ),
+        actor_id=actor_id,
+    )
+    assert overdraft_exp.resulting_balance == Decimal("-2500.00")
 
 
 def test_atomic_transfer_between_accounts_and_validations() -> None:
