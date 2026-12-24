@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.application.services.auth_service import AuthService
 from app.application.services.cash_service import CashService
 from app.application.services.catalog_service import CatalogService
+from app.application.services.purchase_service import PurchaseService
 from app.core.config import Settings, get_settings
 from app.domain.entities.user import User
 from app.domain.exceptions import AuthenticationError
@@ -22,6 +23,10 @@ from app.infrastructure.repositories.sqlalchemy_catalog_repository import (
     SqlAlchemyCategoryRepository,
     SqlAlchemyProductRepository,
     SqlAlchemyStockMovementRepository,
+)
+from app.infrastructure.repositories.sqlalchemy_purchase_repository import (
+    SqlAlchemyPurchaseOrderRepository,
+    SqlAlchemySupplierRepository,
 )
 from app.infrastructure.repositories.sqlalchemy_user_repository import SqlAlchemyUserRepository
 from app.infrastructure.security.argon2_hasher import Argon2PasswordHasher
@@ -85,3 +90,18 @@ def get_cash_service(session: DbSessionDep) -> CashService:
 
 
 CashServiceDep = Annotated[CashService, Depends(get_cash_service)]
+
+
+def get_purchase_service(session: DbSessionDep) -> PurchaseService:
+    """Construye PurchaseService unificando Stock y Cajas en la misma sesión SQLAlchemy."""
+    return PurchaseService(
+        supplier_repo=SqlAlchemySupplierRepository(session),
+        order_repo=SqlAlchemyPurchaseOrderRepository(session),
+        product_repo=SqlAlchemyProductRepository(session),
+        stock_movement_repo=SqlAlchemyStockMovementRepository(session),
+        cash_account_repo=SqlAlchemyCashAccountRepository(session),
+        cash_movement_repo=SqlAlchemyCashMovementRepository(session),
+    )
+
+
+PurchaseServiceDep = Annotated[PurchaseService, Depends(get_purchase_service)]

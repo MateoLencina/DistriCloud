@@ -1,0 +1,109 @@
+"""Implementación SQLAlchemy 2.0 de repositorios de Proveedores y Pedidos de Compra."""
+
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.domain.entities.purchases import PurchaseOrder, Supplier
+from app.domain.enums import OrderDeliveryStatus
+from app.infrastructure.db.models.purchase_models import (
+    PurchaseOrderLineModel,
+    PurchaseOrderModel,
+    SupplierModel,
+)
+
+
+class SqlAlchemySupplierRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def get_by_id(self, supplier_id: UUID) -> Supplier | None:
+        model = self._session.get(SupplierModel, supplier_id)
+        return model.to_entity() if model is not None else None
+
+    def get_by_name(self, name: str) -> Supplier | None:
+        stmt = select(SupplierModel).where(
+            func.lower(SupplierModel.name) == name.strip().lower()
+        )
+        model = self._session.scalar(stmt)
+        return model.to_entity() if model is not None else None
+
+    def list_all(self) -> list[Supplier]:
+        stmt = select(SupplierModel).order_by(SupplierModel.name.asc())
+        return [m.to_entity() for m in self._session.scalars(stmt).all()]
+
+    def save(self, supplier: Supplier) -> Supplier:
+        existing = self._session.get(SupplierModel, supplier.id)
+        if existing is None:
+            model = SupplierModel.from_entity(supplier)
+            self._session.add(model)
+        else:
+            existing.name = supplier.name
+            model = existing
+
+        self._session.commit()
+        self._session.refresh(model)
+        return model.to_entity()
+
+
+class SqlAlchemyPurchaseOrderRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def get_by_id(self, order_id: UUID) -> PurchaseOrder | None:
+        model = self._session.get(PurchaseOrderModel, order_id)
+        return model.to_entity() if model is not None else None
+
+    def list_all(
+        self,
+        supplier_id: UUID | None = None,
+        delivery_status: OrderDeliveryStatus | None = None,
+    ) -> list[PurchaseOrder]:
+        stmt = select(PurchaseOrderModel)
+        if supplier_id is not None:
+            stmt = stmt.where(PurchaseOrderModel.supplier_id == supplier_id)
+        if delivery_status is not None:
+            stmt = stmt.where(PurchaseOrderModel.delivery_status == delivery_status.value)
+        stmt = stmt.order_by(PurchaseOrderModel.created_at.desc())
+        return [m.to_entity() for m in self._session.scalars(stmt).all()]
+
+    def save(self, order: PurchaseOrder, commit: bool = True) -> PurchaseOrder:
+        existing = self._session.get(PurchaseOrderModel, order.id)
+        if existing is None:
+            model = PurchaseOrderModel(
+                id=order.id,
+                supplier_id=order.supplier_id,
+                delivery_status=order.delivery_status.value,
+                total_amount=order.total_amount,
+                paid_amount=order.paid_amount,
+                notes=order.notes,
+                created_by_id=order.created_by_id,
+                created_at=order.created_at,
+                delivered_at=order.delivered_at,
+                lines=[
+                    PurchaseOrderLineModel(
+                        id=line.id,
+                        purchase_order_id=order.id,
+                        product_id=line.product_id,
+                        quantity=line.quantity,
+                        unit_cost=line.unit_cost,
+                    )
+                    for line in order.lines
+                ],
+            )
+            self._session.add(model)
+        else:
+            existing.delivery_status = order.delivery_status.value
+            existing.total_amount = order.total_amount
+            existing.paid_amount = order.paid_amount
+            existing.notes = order.notes
+            existing.delivered_at = order.delivered_at
+            model = existing
+
+        if commit:
+            self._session.commit()
+            self._session.refresh(model)
+        else:
+            self._session.flush()
+        return model.to_entity()

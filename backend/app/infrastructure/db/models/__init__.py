@@ -10,6 +10,11 @@ from app.infrastructure.db.models.catalog_models import (
     ProductModel,
     StockMovementModel,
 )
+from app.infrastructure.db.models.purchase_models import (
+    PurchaseOrderLineModel,
+    PurchaseOrderModel,
+    SupplierModel,
+)
 from app.infrastructure.db.models.user_model import UserModel
 
 __all__ = [
@@ -18,6 +23,9 @@ __all__ = [
     "CategoryModel",
     "ExpenseCategoryModel",
     "ProductModel",
+    "PurchaseOrderLineModel",
+    "PurchaseOrderModel",
     "StockMovementModel",
+    "SupplierModel",
     "UserModel",
 ]

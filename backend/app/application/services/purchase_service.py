@@ -1,0 +1,267 @@
+"""Casos de uso de Proveedores y Pedidos de Compra conectados a Stock y Cajas (HU-02)."""
+
+from decimal import Decimal
+from uuid import UUID
+
+from app.application.dtos.purchase_dto import (
+    CreatePurchaseOrderDto,
+    CreateSupplierDto,
+    PurchaseOrderResponseDto,
+    RegisterPurchasePaymentDto,
+    RenameSupplierDto,
+    SupplierResponseDto,
+)
+from app.application.interfaces.cash_repository import (
+    CashAccountRepository,
+    CashMovementRepository,
+)
+from app.application.interfaces.catalog_repository import (
+    ProductRepository,
+    StockMovementRepository,
+)
+from app.application.interfaces.purchase_repository import (
+    PurchaseOrderRepository,
+    SupplierRepository,
+)
+from app.domain.entities.cash import CashMovement
+from app.domain.entities.catalog import Product, StockMovement
+from app.domain.entities.purchases import PurchaseOrder, PurchaseOrderLine, Supplier
+from app.domain.enums import CashMovementType, OrderDeliveryStatus, StockMovementType
+from app.domain.exceptions import DuplicateEntityError, NotFoundError
+
+
+class PurchaseService:
+    """Orquesta Proveedores, Pedidos de Compra, ingreso de Stock al entregar y pagos desde Caja."""
+
+    def __init__(
+        self,
+        supplier_repo: SupplierRepository,
+        order_repo: PurchaseOrderRepository,
+        product_repo: ProductRepository,
+        stock_movement_repo: StockMovementRepository,
+        cash_account_repo: CashAccountRepository,
+        cash_movement_repo: CashMovementRepository,
+    ) -> None:
+        self._supplier_repo = supplier_repo
+        self._order_repo = order_repo
+        self._product_repo = product_repo
+        self._stock_movement_repo = stock_movement_repo
+        self._cash_account_repo = cash_account_repo
+        self._cash_movement_repo = cash_movement_repo
+
+    def create_supplier(self, dto: CreateSupplierDto) -> SupplierResponseDto:
+        clean_name = dto.name.strip()
+        if self._supplier_repo.get_by_name(clean_name) is not None:
+            raise DuplicateEntityError(f"Ya existe un proveedor llamado '{clean_name}'.")
+        saved = self._supplier_repo.save(Supplier(name=clean_name))
+        return SupplierResponseDto.from_entity(saved)
+
+    def rename_supplier(
+        self, supplier_id: UUID, dto: RenameSupplierDto
+    ) -> SupplierResponseDto:
+        supplier = self._require_supplier(supplier_id)
+        clean_name = dto.name.strip()
+        existing = self._supplier_repo.get_by_name(clean_name)
+        if existing is not None and existing.id != supplier.id:
+            raise DuplicateEntityError(f"Ya existe otro proveedor llamado '{clean_name}'.")
+        supplier.rename(clean_name)
+        saved = self._supplier_repo.save(supplier)
+        return SupplierResponseDto.from_entity(saved)
+
+    def list_suppliers(self) -> list[SupplierResponseDto]:
+        return [SupplierResponseDto.from_entity(s) for s in self._supplier_repo.list_all()]
+
+    def create_purchase_order(
+        self, dto: CreatePurchaseOrderDto, actor_id: UUID
+    ) -> PurchaseOrderResponseDto:
+        supplier = self._require_supplier(dto.supplier_id)
+
+        products_by_id: dict[UUID, Product] = {}
+        order_lines: list[PurchaseOrderLine] = []
+
+        for line_dto in dto.lines:
+            product = self._require_product(line_dto.product_id)
+            products_by_id[product.id] = product
+            order_lines.append(
+                PurchaseOrderLine(
+                    product_id=product.id,
+                    quantity=line_dto.quantity,
+                    unit_cost=line_dto.unit_cost,
+                )
+            )
+
+        order = PurchaseOrder(
+            supplier_id=supplier.id,
+            lines=order_lines,
+            created_by_id=actor_id,
+            notes=dto.notes,
+        )
+
+        # RF-07: Actualización opcional de costo 1 y recálculo opcional de precio de venta
+        if dto.update_product_costs:
+            for line in order.lines:
+                prod = products_by_id[line.product_id]
+                if line.unit_cost > Decimal("0.00") and line.unit_cost != prod.cost_price_1:
+                    new_sale_price = (
+                        Product.calculate_suggested_sale_price(
+                            line.unit_cost, prod.margin_percent
+                        )
+                        if dto.recalculate_sale_prices
+                        else prod.sale_price
+                    )
+                    updated_prod = Product(
+                        id=prod.id,
+                        code=prod.code,
+                        name=prod.name,
+                        category_id=prod.category_id,
+                        cost_price_1=line.unit_cost,
+                        cost_price_2=prod.cost_price_2,
+                        margin_percent=prod.margin_percent,
+                        sale_price=new_sale_price,
+                        current_stock=prod.current_stock,
+                        is_active=prod.is_active,
+                        created_at=prod.created_at,
+                    )
+                    products_by_id[prod.id] = self._product_repo.save(
+                        updated_prod, commit=False
+                    )
+
+        saved_order = self._order_repo.save(order, commit=True)
+        products_info = {pid: (p.code, p.name) for pid, p in products_by_id.items()}
+        return PurchaseOrderResponseDto.from_entity(
+            saved_order,
+            supplier_name=supplier.name,
+            products_info=products_info,
+        )
+
+    def mark_order_delivered(
+        self, order_id: UUID, actor_id: UUID
+    ) -> PurchaseOrderResponseDto:
+        """Pasa el pedido a DELIVERED y suma todas sus unidades al Stock + Kardex (ACID)."""
+        order = self._require_order(order_id)
+        supplier = self._require_supplier(order.supplier_id)
+
+        order.mark_delivered()
+        products_info: dict[UUID, tuple[str, str]] = {}
+
+        for line in order.lines:
+            product = self._require_product(line.product_id)
+            resulting_stock = product.apply_stock_delta(line.quantity)
+            self._product_repo.save(product, commit=False)
+            self._stock_movement_repo.save(
+                StockMovement(
+                    product_id=product.id,
+                    movement_type=StockMovementType.PURCHASE_DELIVERY,
+                    quantity_delta=line.quantity,
+                    resulting_stock=resulting_stock,
+                    created_by_id=actor_id,
+                    notes=f"Recepción Pedido de Compra ({supplier.name})",
+                ),
+                commit=False,
+            )
+            products_info[product.id] = (product.code, product.name)
+
+        saved_order = self._order_repo.save(order, commit=True)
+        return PurchaseOrderResponseDto.from_entity(
+            saved_order,
+            supplier_name=supplier.name,
+            products_info=products_info,
+        )
+
+    def cancel_order(self, order_id: UUID) -> PurchaseOrderResponseDto:
+        order = self._require_order(order_id)
+        supplier = self._require_supplier(order.supplier_id)
+        order.cancel()
+        saved_order = self._order_repo.save(order, commit=True)
+        return self._to_response_dto(saved_order, supplier_name=supplier.name)
+
+    def register_order_payment(
+        self,
+        order_id: UUID,
+        dto: RegisterPurchasePaymentDto,
+        actor_id: UUID,
+    ) -> PurchaseOrderResponseDto:
+        """Registra un pago parcial o total restando dinero de la cuenta de Caja elegida (ACID)."""
+        order = self._require_order(order_id)
+        supplier = self._require_supplier(order.supplier_id)
+        account = self._cash_account_repo.get_by_id(dto.cash_account_id)
+        if account is None:
+            raise NotFoundError("La caja o cuenta seleccionada no existe.")
+
+        order.register_payment(dto.amount)
+        resulting_balance = account.debit(dto.amount)
+
+        self._cash_account_repo.save(account, commit=False)
+        clean_desc = dto.description.strip() if dto.description else ""
+        note_detail = f" - {clean_desc}" if clean_desc else ""
+        self._cash_movement_repo.save(
+            CashMovement(
+                cash_account_id=account.id,
+                movement_type=CashMovementType.SUPPLIER_PAYMENT,
+                amount=dto.amount,
+                resulting_balance=resulting_balance,
+                created_by_id=actor_id,
+                purchase_order_id=order.id,
+                description=f"Pago compra a {supplier.name}{note_detail}",
+            ),
+            commit=False,
+        )
+        saved_order = self._order_repo.save(order, commit=True)
+        return self._to_response_dto(saved_order, supplier_name=supplier.name)
+
+    def get_purchase_order(self, order_id: UUID) -> PurchaseOrderResponseDto:
+        order = self._require_order(order_id)
+        supplier = self._require_supplier(order.supplier_id)
+        return self._to_response_dto(order, supplier_name=supplier.name)
+
+    def list_purchase_orders(
+        self,
+        supplier_id: UUID | None = None,
+        delivery_status: OrderDeliveryStatus | None = None,
+    ) -> list[PurchaseOrderResponseDto]:
+        suppliers_map = {s.id: s.name for s in self._supplier_repo.list_all()}
+        products_info = {p.id: (p.code, p.name) for p in self._product_repo.list_all()}
+        orders = self._order_repo.list_all(
+            supplier_id=supplier_id,
+            delivery_status=delivery_status,
+        )
+        return [
+            PurchaseOrderResponseDto.from_entity(
+                o,
+                supplier_name=suppliers_map.get(o.supplier_id, "Proveedor"),
+                products_info=products_info,
+            )
+            for o in orders
+        ]
+
+    def _to_response_dto(
+        self, order: PurchaseOrder, supplier_name: str
+    ) -> PurchaseOrderResponseDto:
+        products_info: dict[UUID, tuple[str, str]] = {}
+        for line in order.lines:
+            prod = self._product_repo.get_by_id(line.product_id)
+            if prod is not None:
+                products_info[prod.id] = (prod.code, prod.name)
+        return PurchaseOrderResponseDto.from_entity(
+            order,
+            supplier_name=supplier_name,
+            products_info=products_info,
+        )
+
+    def _require_supplier(self, supplier_id: UUID) -> Supplier:
+        supplier = self._supplier_repo.get_by_id(supplier_id)
+        if supplier is None:
+            raise NotFoundError("El proveedor seleccionado no existe.")
+        return supplier
+
+    def _require_product(self, product_id: UUID) -> Product:
+        product = self._product_repo.get_by_id(product_id)
+        if product is None:
+            raise NotFoundError("Uno de los productos del pedido no existe.")
+        return product
+
+    def _require_order(self, order_id: UUID) -> PurchaseOrder:
+        order = self._order_repo.get_by_id(order_id)
+        if order is None:
+            raise NotFoundError("El pedido de compra solicitado no existe.")
+        return order

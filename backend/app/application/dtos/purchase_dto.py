@@ -1,0 +1,122 @@
+"""DTOs de entrada y salida para Proveedores y Pedidos de Compra (HU-02, HU-03)."""
+
+from datetime import datetime
+from decimal import Decimal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.domain.entities.purchases import PurchaseOrder, PurchaseOrderLine, Supplier
+from app.domain.enums import OrderDeliveryStatus, PaymentStatus
+
+
+class CreateSupplierDto(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+
+
+class RenameSupplierDto(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+
+
+class SupplierResponseDto(BaseModel):
+    id: UUID
+    name: str
+    created_at: datetime
+
+    @classmethod
+    def from_entity(cls, supplier: Supplier) -> "SupplierResponseDto":
+        return cls(id=supplier.id, name=supplier.name, created_at=supplier.created_at)
+
+
+class CreatePurchaseOrderLineDto(BaseModel):
+    product_id: UUID
+    quantity: int = Field(gt=0)
+    unit_cost: Decimal = Field(ge=Decimal("0"))
+
+
+class CreatePurchaseOrderDto(BaseModel):
+    supplier_id: UUID
+    lines: list[CreatePurchaseOrderLineDto] = Field(min_length=1)
+    notes: str | None = Field(default=None, max_length=255)
+    update_product_costs: bool = True
+    recalculate_sale_prices: bool = False
+
+
+class RegisterPurchasePaymentDto(BaseModel):
+    cash_account_id: UUID
+    amount: Decimal = Field(gt=Decimal("0"))
+    description: str | None = Field(default=None, max_length=255)
+
+
+class PurchaseOrderLineResponseDto(BaseModel):
+    id: UUID
+    product_id: UUID
+    product_code: str
+    product_name: str
+    quantity: int
+    unit_cost: Decimal
+    line_total: Decimal
+
+    @classmethod
+    def from_entity(
+        cls,
+        line: PurchaseOrderLine,
+        product_code: str,
+        product_name: str,
+    ) -> "PurchaseOrderLineResponseDto":
+        return cls(
+            id=line.id,
+            product_id=line.product_id,
+            product_code=product_code,
+            product_name=product_name,
+            quantity=line.quantity,
+            unit_cost=line.unit_cost,
+            line_total=line.line_total,
+        )
+
+
+class PurchaseOrderResponseDto(BaseModel):
+    id: UUID
+    supplier_id: UUID
+    supplier_name: str
+    delivery_status: OrderDeliveryStatus
+    payment_status: PaymentStatus
+    total_amount: Decimal
+    paid_amount: Decimal
+    remaining_amount: Decimal
+    notes: str | None
+    created_by_id: UUID
+    created_at: datetime
+    delivered_at: datetime | None
+    lines: list[PurchaseOrderLineResponseDto]
+
+    @classmethod
+    def from_entity(
+        cls,
+        order: PurchaseOrder,
+        supplier_name: str,
+        products_info: dict[UUID, tuple[str, str]],
+    ) -> "PurchaseOrderResponseDto":
+        line_dtos = [
+            PurchaseOrderLineResponseDto.from_entity(
+                line,
+                product_code=products_info.get(line.product_id, ("?", "Producto"))[0],
+                product_name=products_info.get(line.product_id, ("?", "Producto"))[1],
+            )
+            for line in order.lines
+        ]
+        return cls(
+            id=order.id,
+            supplier_id=order.supplier_id,
+            supplier_name=supplier_name,
+            delivery_status=order.delivery_status,
+            payment_status=order.payment_status,
+            total_amount=order.total_amount,
+            paid_amount=order.paid_amount,
+            remaining_amount=order.remaining_amount,
+            notes=order.notes,
+            created_by_id=order.created_by_id,
+            created_at=order.created_at,
+            delivered_at=order.delivered_at,
+            lines=line_dtos,
+        )
