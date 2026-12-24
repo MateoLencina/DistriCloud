@@ -4,7 +4,7 @@
       <span class="module-tag">Módulo Proveedores</span>
       <h1>Pedidos de Compra</h1>
       <p class="subtitle">
-        Recepción de mercadería que suma Stock y pagos independientes desde tus Cajas.
+        Recepción de mercadería (+Stock), descuentos configurables y pagos desde tus Cajas.
       </p>
     </div>
 
@@ -52,6 +52,14 @@
     </section>
   }
 
+  @if (selectedInvoice(); as inv) {
+    <app-order-invoice-viewer
+      mode="purchase"
+      [invoice]="inv"
+      (closed)="selectedInvoice.set(null)"
+    />
+  }
+
   @if (showOrderForm()) {
     <section class="panel-card purchase-border">
       <div class="panel-top">
@@ -77,12 +85,37 @@
         </div>
 
         <div class="field">
+          <label for="g_pct">% Descuento Global</label>
+          <input
+            id="g_pct"
+            type="number"
+            min="0"
+            max="100"
+            step="0.5"
+            [ngModel]="globalDiscountPercent()"
+            (ngModelChange)="globalDiscountPercent.set($event)"
+          />
+        </div>
+
+        <div class="field">
+          <label for="g_amt">Descuento Monto Fijo ($)</label>
+          <input
+            id="g_amt"
+            type="number"
+            min="0"
+            step="0.01"
+            [ngModel]="globalDiscountAmount()"
+            (ngModelChange)="globalDiscountAmount.set($event)"
+          />
+        </div>
+
+        <div class="field">
           <label for="order_notes">Nota / Factura (opcional)</label>
           <input
             id="order_notes"
             type="text"
             [(ngModel)]="orderNotes"
-            placeholder="Ej. Factura #1042 o encargue semanal"
+            placeholder="Ej. Factura #1042"
           />
         </div>
       </div>
@@ -91,9 +124,10 @@
         <thead>
           <tr>
             <th>Producto</th>
-            <th class="num">Cantidad</th>
+            <th class="num">Cantidad y Stock</th>
             <th class="num">Costo Unitario ($)</th>
-            <th class="num">Subtotal</th>
+            <th class="num">% Dto. Línea</th>
+            <th class="num">Subtotal Neto</th>
             <th></th>
           </tr>
         </thead>
@@ -111,12 +145,18 @@
                 </select>
               </td>
               <td class="num">
-                <input
-                  type="number"
-                  min="1"
-                  [ngModel]="line.quantity"
-                  (ngModelChange)="updateLineField($index, 'quantity', $event)"
-                />
+                <div class="qty-cell">
+                  <input
+                    type="number"
+                    min="1"
+                    [ngModel]="line.quantity"
+                    (ngModelChange)="updateLineField($index, 'quantity', $event)"
+                  />
+                  <app-stock-availability-badge
+                    [availableStock]="productStock(line.product_id)"
+                    [requiredQuantity]="1"
+                  />
+                </div>
               </td>
               <td class="num">
                 <input
@@ -127,8 +167,18 @@
                   (ngModelChange)="updateLineField($index, 'unit_cost', $event)"
                 />
               </td>
+              <td class="num">
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  [ngModel]="line.discount_percent"
+                  (ngModelChange)="updateLineField($index, 'discount_percent', $event)"
+                />
+              </td>
               <td class="num strong">
-                {{ line.quantity * line.unit_cost | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                {{ lineNetSubtotal(line) | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
               </td>
               <td class="num">
                 @if (draftLines().length > 1) {
@@ -157,13 +207,15 @@
               [(ngModel)]="recalculateSalePrices"
               [disabled]="!updateProductCosts"
             />
-            Recalcular Precio de Venta por % margen
+            Recalcular Precio de Venta
           </label>
         </div>
 
         <div class="submit-zone">
           <span class="total-preview">
-            Total: <strong>{{ draftTotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+            Subtotal: {{ draftSubtotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Dto:
+            -{{ draftGlobalDiscount() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Total:
+            <strong>{{ draftTotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
           </span>
           <button
             type="button"
@@ -210,7 +262,7 @@
           type="text"
           [(ngModel)]="paymentNotes"
           name="paymentNotes"
-          placeholder="Nota opcional (ej. Comprobante MP)"
+          placeholder="Nota opcional"
         />
 
         <button type="submit" class="btn-primary" [disabled]="paymentAmount <= 0 || isSubmitting()">
@@ -302,6 +354,9 @@
                 {{ ord.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
               </td>
               <td class="actions-cell">
+                <button type="button" class="btn-mini" (click)="openInvoiceViewer(ord)">
+                  Factura
+                </button>
                 @if (ord.delivery_status === 'CONFIRMED') {
                   <button type="button" class="btn-mini primary" (click)="onDeliverOrder(ord)">
                     Recibir (+Stock)

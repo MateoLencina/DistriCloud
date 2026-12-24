@@ -72,6 +72,10 @@ describe('PurchasesComponent', () => {
       supplier_name: 'Arcor',
       delivery_status: 'CONFIRMED' as const,
       payment_status: 'PENDING' as const,
+      subtotal_amount: '7000.00',
+      global_discount_percent: '0.00',
+      global_discount_amount: '0.00',
+      discount_amount: '0.00',
       total_amount: '7000.00',
       paid_amount: '0.00',
       remaining_amount: '7000.00',
@@ -87,6 +91,7 @@ describe('PurchasesComponent', () => {
           product_name: 'Alfajor Triple',
           quantity: 10,
           unit_cost: '700.00',
+          discount_percent: '0.00',
           line_total: '7000.00',
         },
       ],
@@ -106,5 +111,8 @@ describe('PurchasesComponent', () => {
     expect(delivReq.request.method).toBe('POST');
     delivReq.flush({ ...savedOrder, delivery_status: 'DELIVERED' });
     httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/suppliers').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
   });
 });

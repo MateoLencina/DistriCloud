@@ -13,16 +13,29 @@ import {
   PurchaseOrder,
   Supplier,
 } from '../../core/purchases/purchases.models';
+import { computeNetLineTotal } from '../../core/sales/sales.models';
+import {
+  InvoiceViewerData,
+  OrderInvoiceViewerComponent,
+} from '../../shared/order-invoice-viewer.component';
+import { StockAvailabilityBadgeComponent } from '../../shared/stock-availability-badge.component';
 
 export interface DraftPurchaseLine {
   product_id: string;
   quantity: number;
   unit_cost: number;
+  discount_percent: number;
 }
 
 @Component({
   selector: 'app-purchases',
-  imports: [FormsModule, CurrencyPipe, DatePipe],
+  imports: [
+    FormsModule,
+    CurrencyPipe,
+    DatePipe,
+    StockAvailabilityBadgeComponent,
+    OrderInvoiceViewerComponent,
+  ],
   templateUrl: './purchases.component.html',
   styleUrl: './purchases.component.css',
 })
@@ -39,27 +52,27 @@ export class PurchasesComponent implements OnInit {
   readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
   readonly isSubmitting = signal(false);
 
-  // Alta rapida de proveedor (solo nombre)
   readonly showSupplierForm = signal(false);
   newSupplierName = '';
 
-  // Filtros de pedidos
   filterSupplierId = '';
   filterDeliveryStatus: '' | OrderDeliveryStatus = '';
 
-  // Formulario de nuevo pedido de compra
   readonly showOrderForm = signal(false);
   selectedSupplierId = '';
   orderNotes = '';
+  readonly globalDiscountPercent = signal<number>(0);
+  readonly globalDiscountAmount = signal<number>(0);
   updateProductCosts = true;
   recalculateSalePrices = false;
   readonly draftLines = signal<DraftPurchaseLine[]>([]);
 
-  // Panel de registro de pago sobre un pedido
   readonly payingOrder = signal<PurchaseOrder | null>(null);
   paymentAccountId = '';
   paymentAmount = 0;
   paymentNotes = '';
+
+  readonly selectedInvoice = signal<InvoiceViewerData | null>(null);
 
   readonly totalSupplierDebt = computed(() =>
     this.orders()
@@ -67,11 +80,22 @@ export class PurchasesComponent implements OnInit {
       .reduce((acc, o) => acc + Number(o.remaining_amount), 0),
   );
 
-  readonly draftTotal = computed(() =>
+  readonly draftSubtotal = computed(() =>
     this.draftLines().reduce(
-      (acc, line) => acc + Math.max(0, Number(line.quantity) || 0) * Math.max(0, Number(line.unit_cost) || 0),
+      (acc, line) => acc + computeNetLineTotal(line.unit_cost, line.quantity, line.discount_percent),
       0,
     ),
+  );
+
+  readonly draftGlobalDiscount = computed(() => {
+    const sub = this.draftSubtotal();
+    const pct = Math.min(100, Math.max(0, Number(this.globalDiscountPercent()) || 0));
+    const fixed = Math.max(0, Number(this.globalDiscountAmount()) || 0);
+    return Math.round(((sub * pct) / 100 + fixed + Number.EPSILON) * 100) / 100;
+  });
+
+  readonly draftTotal = computed(() =>
+    Math.max(0, Math.round((this.draftSubtotal() - this.draftGlobalDiscount() + Number.EPSILON) * 100) / 100),
   );
 
   ngOnInit(): void {
@@ -144,9 +168,12 @@ export class PurchasesComponent implements OnInit {
         product_id: firstProd?.id ?? '',
         quantity: 1,
         unit_cost: firstProd ? Number(firstProd.cost_price_1) : 0,
+        discount_percent: 0,
       },
     ]);
     this.orderNotes = '';
+    this.globalDiscountPercent.set(0);
+    this.globalDiscountAmount.set(0);
     this.updateProductCosts = true;
     this.recalculateSalePrices = false;
     this.showOrderForm.set(true);
@@ -160,6 +187,7 @@ export class PurchasesComponent implements OnInit {
         product_id: firstProd?.id ?? '',
         quantity: 1,
         unit_cost: firstProd ? Number(firstProd.cost_price_1) : 0,
+        discount_percent: 0,
       },
     ]);
   }
@@ -183,18 +211,38 @@ export class PurchasesComponent implements OnInit {
     );
   }
 
-  updateLineField(index: number, field: 'quantity' | 'unit_cost', rawValue: number): void {
+  updateLineField(
+    index: number,
+    field: 'quantity' | 'unit_cost' | 'discount_percent',
+    rawValue: number,
+  ): void {
     this.draftLines.update((lines) =>
       lines.map((line, idx) => (idx === index ? { ...line, [field]: Number(rawValue) } : line)),
     );
+  }
+
+  lineNetSubtotal(line: DraftPurchaseLine): number {
+    return computeNetLineTotal(line.unit_cost, line.quantity, line.discount_percent);
+  }
+
+  productStock(productId: string): number {
+    return this.products().find((p) => p.id === productId)?.current_stock ?? 0;
   }
 
   canSaveOrder(): boolean {
     if (!this.selectedSupplierId || this.draftLines().length === 0 || this.isSubmitting()) {
       return false;
     }
+    if (this.draftGlobalDiscount() > this.draftSubtotal()) {
+      return false;
+    }
     return this.draftLines().every(
-      (l) => Boolean(l.product_id) && Number(l.quantity) > 0 && Number(l.unit_cost) >= 0,
+      (l) =>
+        Boolean(l.product_id) &&
+        Number(l.quantity) > 0 &&
+        Number(l.unit_cost) >= 0 &&
+        Number(l.discount_percent) >= 0 &&
+        Number(l.discount_percent) <= 100,
     );
   }
 
@@ -210,7 +258,10 @@ export class PurchasesComponent implements OnInit {
           product_id: l.product_id,
           quantity: Math.trunc(Number(l.quantity)),
           unit_cost: Number(l.unit_cost),
+          discount_percent: Number(l.discount_percent) || 0,
         })),
+        global_discount_percent: Number(this.globalDiscountPercent()) || 0,
+        global_discount_amount: Number(this.globalDiscountAmount()) || 0,
         notes: this.orderNotes.trim() || null,
         update_product_costs: this.updateProductCosts,
         recalculate_sale_prices: this.recalculateSalePrices,
@@ -221,10 +272,7 @@ export class PurchasesComponent implements OnInit {
           this.showOrderForm.set(false);
           this.loadOrders();
           this.loadReferenceData();
-          this.setFeedback(
-            `Pedido de compra a '${created.supplier_name}' confirmado.`,
-            false,
-          );
+          this.setFeedback(`Pedido de compra a '${created.supplier_name}' confirmado.`, false);
         },
         error: (err: unknown) => {
           this.isSubmitting.set(false);
@@ -237,6 +285,7 @@ export class PurchasesComponent implements OnInit {
     this.purchasesApi.deliverOrder(order.id).subscribe({
       next: () => {
         this.loadOrders();
+        this.loadReferenceData();
         this.setFeedback(
           `Mercadería de '${order.supplier_name}' marcada como ENTREGADA (+Stock sumado).`,
           false,
@@ -289,6 +338,33 @@ export class PurchasesComponent implements OnInit {
           this.handleHttpError(err, 'No se pudo registrar el pago.');
         },
       });
+  }
+
+  openInvoiceViewer(order: PurchaseOrder): void {
+    this.selectedInvoice.set({
+      id: order.id,
+      counterparty_name: order.supplier_name,
+      created_at: order.created_at,
+      delivery_status: order.delivery_status,
+      payment_status: order.payment_status,
+      subtotal_amount: order.subtotal_amount,
+      global_discount_percent: order.global_discount_percent,
+      global_discount_amount: order.global_discount_amount,
+      discount_amount: order.discount_amount,
+      total_amount: order.total_amount,
+      paid_amount: order.paid_amount,
+      remaining_amount: order.remaining_amount,
+      notes: order.notes,
+      lines: order.lines.map((l) => ({
+        id: l.id,
+        product_code: l.product_code,
+        product_name: l.product_name,
+        quantity: l.quantity,
+        unit_amount: l.unit_cost,
+        discount_percent: l.discount_percent,
+        line_total: l.line_total,
+      })),
+    });
   }
 
   deliveryLabel(status: OrderDeliveryStatus): string {

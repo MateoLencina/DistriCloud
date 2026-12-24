@@ -116,8 +116,15 @@ select {
 }
 
 .lines-table input[type='number'] {
-  width: 110px;
+  width: 96px;
   text-align: right;
+}
+
+.qty-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.3rem;
 }
 
 .order-footer {
