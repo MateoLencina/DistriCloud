@@ -1,0 +1,275 @@
+.cash-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.action-bar,
+.tabs-header,
+.ledger-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.action-bar h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.4rem;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--dc-muted);
+  font-size: 0.9rem;
+}
+
+.total-box {
+  background: var(--dc-surface);
+  border: 1px solid var(--dc-border);
+  border-radius: 10px;
+  padding: 0.7rem 1.1rem;
+  text-align: right;
+}
+
+.total-label {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--dc-muted);
+}
+
+.total-box strong {
+  font-size: 1.25rem;
+}
+
+.accounts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+}
+
+.account-card,
+.panel-card {
+  background: var(--dc-surface);
+  border: 1px solid var(--dc-border);
+  border-radius: 10px;
+  padding: 1.2rem;
+}
+
+.account-card {
+  border-top: 4px solid var(--dc-accent);
+}
+
+.account-card.negative-card {
+  border-top-color: #dc2626;
+}
+
+.account-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.acc-type {
+  font-size: 0.73rem;
+  text-transform: uppercase;
+  color: var(--dc-muted);
+  font-weight: 600;
+}
+
+.account-top h2,
+.ledger-header h2 {
+  margin: 0.15rem 0 0;
+  font-size: 1.1rem;
+}
+
+.account-balance {
+  margin-top: 0.85rem;
+  font-size: 1.45rem;
+  font-weight: 700;
+}
+
+.debt-tag {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #b91c1c;
+  margin-top: 0.2rem;
+}
+
+.rename-row,
+.inline-cat-form,
+.filters {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.inline-cat-form {
+  margin-top: 0.9rem;
+}
+
+.inline-cat-form input {
+  flex: 1;
+  min-width: 220px;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.tab-btn {
+  padding: 0.5rem 0.9rem;
+  border-radius: 7px;
+  border: 1px solid var(--dc-border);
+  background: #f8fafc;
+  font-weight: 600;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.tab-btn.active {
+  background: var(--dc-topbar-bg);
+  color: #fff;
+  border-color: var(--dc-topbar-bg);
+}
+
+.op-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.9rem;
+  margin-top: 1rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.field label {
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+input,
+select {
+  padding: 0.52rem 0.7rem;
+  border: 1px solid var(--dc-border);
+  border-radius: 7px;
+  font-size: 0.89rem;
+}
+
+.form-end {
+  display: flex;
+  align-items: flex-end;
+}
+
+.btn-primary,
+.btn-secondary {
+  padding: 0.55rem 0.95rem;
+  border-radius: 7px;
+  font-weight: 600;
+  font-size: 0.86rem;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.btn-primary {
+  background: var(--dc-topbar-bg);
+  color: #fff;
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  background: #fff;
+  border-color: var(--dc-border);
+}
+
+.btn-mini {
+  padding: 0.25rem 0.55rem;
+  font-size: 0.76rem;
+  border-radius: 6px;
+  border: 1px solid var(--dc-border);
+  background: #fff;
+  cursor: pointer;
+}
+
+.btn-mini.primary {
+  background: var(--dc-accent);
+  color: #fff;
+  border-color: var(--dc-accent);
+}
+
+.feedback-banner {
+  display: flex;
+  justify-content: space-between;
+  padding: 0.7rem 1rem;
+  border-radius: 8px;
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+  font-size: 0.89rem;
+}
+
+.feedback-banner.error {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.btn-link {
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.table-wrapper {
+  overflow-x: auto;
+  margin-top: 0.9rem;
+}
+
+.erp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.erp-table th,
+.erp-table td {
+  padding: 0.6rem 0.5rem;
+  border-bottom: 1px solid var(--dc-border);
+  text-align: left;
+}
+
+.erp-table .num {
+  text-align: right;
+}
+
+.strong {
+  font-weight: 600;
+}
+
+.inflow {
+  color: #059669;
+}
+
+.outflow,
+.negative {
+  color: #dc2626;
+}
+
+.empty-cell {
+  text-align: center;
+  color: var(--dc-muted);
+  padding: 1.1rem;
+}

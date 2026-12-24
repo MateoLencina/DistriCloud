@@ -66,10 +66,21 @@
   padding: 0.25rem 0.65rem;
   border-radius: 999px;
   background-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border: none;
+}
+
+button.status-pill {
+  cursor: pointer;
 }
 
 .status-pill.online {
   background-color: #059669;
+  color: #ffffff;
+}
+
+.status-pill.waking {
+  background-color: #d97706;
   color: #ffffff;
 }
 
