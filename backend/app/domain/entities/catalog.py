@@ -6,7 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from uuid import UUID, uuid4
 
 from app.domain.enums import StockMovementType
-from app.domain.exceptions import BusinessRuleViolationError, InsufficientStockError
+from app.domain.exceptions import BusinessRuleViolationError
 
 TWO_DECIMALS = Decimal("0.01")
 
@@ -58,8 +58,6 @@ class Product:
             raise BusinessRuleViolationError(
                 "El nombre del producto debe tener al menos 2 caracteres."
             )
-        if self.current_stock < 0:
-            raise BusinessRuleViolationError("El stock disponible no puede ser negativo.")
 
         self.cost_price_1 = quantize_money(Decimal(self.cost_price_1))
         if self.cost_price_1 < Decimal("0.00"):
@@ -93,19 +91,12 @@ class Product:
         return self.calculate_suggested_sale_price(self.cost_price_1, self.margin_percent)
 
     def apply_stock_delta(self, quantity_delta: int) -> int:
-        """Aplica una variación auditable de stock validando que nunca quede negativo (RN-03)."""
+        """Aplica variación auditable de stock permitiendo negativo para no frenar ventas."""
         if quantity_delta == 0:
             raise BusinessRuleViolationError(
                 "La variación de stock debe ser distinta de cero."
             )
-        new_stock = self.current_stock + quantity_delta
-        if new_stock < 0:
-            raise InsufficientStockError(
-                product_name=self.name,
-                requested=abs(quantity_delta),
-                available=self.current_stock,
-            )
-        self.current_stock = new_stock
+        self.current_stock = self.current_stock + quantity_delta
         return self.current_stock
 
 
@@ -126,10 +117,6 @@ class StockMovement:
         if self.quantity_delta == 0:
             raise BusinessRuleViolationError(
                 "El movimiento de stock no puede tener cantidad cero."
-            )
-        if self.resulting_stock < 0:
-            raise BusinessRuleViolationError(
-                "El stock resultante del movimiento no puede ser negativo."
             )
         if self.notes is not None:
             self.notes = self.notes.strip() or None

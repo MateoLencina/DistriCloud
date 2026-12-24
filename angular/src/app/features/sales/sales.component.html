@@ -1,0 +1,453 @@
+<div class="sales-page">
+  <header class="action-bar">
+    <div>
+      <span class="module-tag">Módulo Clientes / Kioscos</span>
+      <h1>Pedidos de Venta y Cuenta Corriente</h1>
+      <p class="subtitle">
+        Preventa, entrega con descuento de Stock, cobros parciales/totales y facturas
+        personalizables.
+      </p>
+    </div>
+
+    <div class="header-right">
+      <button
+        type="button"
+        class="receivable-box"
+        (click)="showAccountsReceivable.set(!showAccountsReceivable())"
+        title="Clic para ver el detalle de saldos por cliente"
+      >
+        <span class="rec-label">Total a Cobrar (Cta. Cte.)</span>
+        <strong>{{ totalReceivable() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+      </button>
+
+      <button
+        type="button"
+        class="btn-secondary"
+        (click)="showCustomerForm.set(!showCustomerForm())"
+      >
+        + Nuevo Cliente
+      </button>
+      <button type="button" class="btn-primary" (click)="openNewOrderForm()">
+        + Nuevo Pedido de Venta
+      </button>
+    </div>
+  </header>
+
+  @if (feedback(); as msg) {
+    <div class="feedback-banner" [class.error]="msg.isError" role="status">
+      <span>{{ msg.text }}</span>
+      <button type="button" class="btn-link" (click)="feedback.set(null)">✕</button>
+    </div>
+  }
+
+  @if (showCustomerForm()) {
+    <section class="panel-card">
+      <div class="panel-top">
+        <h2>Registrar Cliente / Kiosco</h2>
+        <button type="button" class="btn-link" (click)="showCustomerForm.set(false)">Cerrar</button>
+      </div>
+      <form class="top-fields" (ngSubmit)="onCreateCustomer()">
+        <div class="field">
+          <label for="cust_name">Nombre del negocio / cliente *</label>
+          <input
+            id="cust_name"
+            type="text"
+            [(ngModel)]="customerName"
+            name="customerName"
+            placeholder="Ej. Kiosco El Sol"
+          />
+        </div>
+        <div class="field">
+          <label for="cust_addr">Dirección (opcional)</label>
+          <input
+            id="cust_addr"
+            type="text"
+            [(ngModel)]="customerAddress"
+            name="customerAddress"
+            placeholder="Ej. San Martín 450"
+          />
+        </div>
+        <div class="field">
+          <label for="cust_phone">Teléfono (opcional)</label>
+          <input
+            id="cust_phone"
+            type="text"
+            [(ngModel)]="customerPhone"
+            name="customerPhone"
+            placeholder="Ej. 3442-555111"
+          />
+        </div>
+        <div class="field">
+          <label for="cust_email">Email (opcional)</label>
+          <input
+            id="cust_email"
+            type="email"
+            [(ngModel)]="customerEmail"
+            name="customerEmail"
+            placeholder="cliente@correo.com"
+          />
+        </div>
+        <div class="form-end">
+          <button type="submit" class="btn-primary" [disabled]="customerName.trim().length < 2">
+            Guardar cliente
+          </button>
+        </div>
+      </form>
+    </section>
+  }
+
+  @if (showAccountsReceivable()) {
+    <section class="panel-card">
+      <div class="panel-top">
+        <h2>Estado de Cuentas Corrientes por Cliente</h2>
+        <button type="button" class="btn-link" (click)="showAccountsReceivable.set(false)">
+          Cerrar
+        </button>
+      </div>
+      <table class="erp-table">
+        <thead>
+          <tr>
+            <th>Cliente / Kiosco</th>
+            <th>Dirección</th>
+            <th>Teléfono</th>
+            <th>Email</th>
+            <th class="num">Saldo Deudor</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (cust of customers(); track cust.id) {
+            <tr>
+              <td class="strong">{{ cust.name }}</td>
+              <td>{{ cust.address || '—' }}</td>
+              <td>{{ cust.phone || '—' }}</td>
+              <td>{{ cust.email || '—' }}</td>
+              <td class="num strong" [class.debt-text]="cust.pending_balance !== '0.00'">
+                {{ cust.pending_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  }
+
+  @if (selectedInvoice(); as inv) {
+    <app-order-invoice-viewer
+      mode="sale"
+      [invoice]="inv"
+      (closed)="selectedInvoice.set(null)"
+    />
+  }
+
+  @if (showOrderForm()) {
+    <section class="panel-card sale-border">
+      <div class="panel-top">
+        <h2>Nuevo Pedido de Venta</h2>
+        <button type="button" class="btn-link" (click)="showOrderForm.set(false)">Cancelar</button>
+      </div>
+
+      @if (customers().length === 0 || products().length === 0) {
+        <p class="empty-hint">
+          Asegurate de tener al menos un <strong>Cliente</strong> (botón arriba) y un
+          <strong>Producto</strong> en Catálogo.
+        </p>
+      }
+
+      <div class="top-fields">
+        <div class="field">
+          <label for="sale_cust">Cliente (Kiosco)</label>
+          <select id="sale_cust" [(ngModel)]="selectedCustomerId">
+            @for (cust of customers(); track cust.id) {
+              <option [value]="cust.id">{{ cust.name }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="sg_pct">% Descuento Global</label>
+          <input
+            id="sg_pct"
+            type="number"
+            min="0"
+            max="100"
+            step="0.5"
+            [ngModel]="globalDiscountPercent()"
+            (ngModelChange)="globalDiscountPercent.set($event)"
+          />
+        </div>
+
+        <div class="field">
+          <label for="sg_amt">Descuento Monto Fijo ($)</label>
+          <input
+            id="sg_amt"
+            type="number"
+            min="0"
+            step="0.01"
+            [ngModel]="globalDiscountAmount()"
+            (ngModelChange)="globalDiscountAmount.set($event)"
+          />
+        </div>
+
+        <div class="field">
+          <label for="sale_notes">Nota / Reparto (opcional)</label>
+          <input
+            id="sale_notes"
+            type="text"
+            [(ngModel)]="orderNotes"
+            placeholder="Ej. Entregar por la tarde"
+          />
+        </div>
+      </div>
+
+      <table class="erp-table lines-table">
+        <thead>
+          <tr>
+            <th>Producto</th>
+            <th class="num">Cantidad y Stock</th>
+            <th class="num">Precio Venta ($)</th>
+            <th class="num">% Dto. Línea</th>
+            <th class="num">Subtotal Neto</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (line of draftLines(); track $index) {
+            <tr>
+              <td>
+                <select
+                  [ngModel]="line.product_id"
+                  (ngModelChange)="onLineProductChange($index, $event)"
+                >
+                  @for (prod of products(); track prod.id) {
+                    <option [value]="prod.id">{{ prod.code }} - {{ prod.name }}</option>
+                  }
+                </select>
+              </td>
+              <td class="num">
+                <div class="qty-cell">
+                  <input
+                    type="number"
+                    min="1"
+                    [ngModel]="line.quantity"
+                    (ngModelChange)="updateLineField($index, 'quantity', $event)"
+                  />
+                  <app-stock-availability-badge
+                    [availableStock]="productStock(line.product_id)"
+                    [requiredQuantity]="line.quantity"
+                  />
+                </div>
+              </td>
+              <td class="num">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  [ngModel]="line.unit_price"
+                  (ngModelChange)="updateLineField($index, 'unit_price', $event)"
+                />
+              </td>
+              <td class="num">
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.5"
+                  [ngModel]="line.discount_percent"
+                  (ngModelChange)="updateLineField($index, 'discount_percent', $event)"
+                />
+              </td>
+              <td class="num strong">
+                {{ lineNetSubtotal(line) | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td class="num">
+                @if (draftLines().length > 1) {
+                  <button type="button" class="btn-mini" (click)="removeDraftLine($index)">
+                    Quitar
+                  </button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+
+      <div class="order-footer">
+        <button type="button" class="btn-secondary" (click)="addDraftLine()">
+          + Agregar renglón
+        </button>
+
+        <div class="submit-zone">
+          <span class="total-preview">
+            Subtotal: {{ draftSubtotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Dto:
+            -{{ draftGlobalDiscount() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Total:
+            <strong>{{ draftTotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+          </span>
+          <button
+            type="button"
+            class="btn-primary"
+            [disabled]="!canSaveOrder()"
+            (click)="onSubmitOrder()"
+          >
+            Confirmar Pedido de Venta
+          </button>
+        </div>
+      </div>
+    </section>
+  }
+
+  @if (collectingOrder(); as targetOrder) {
+    <section class="panel-card payment-border">
+      <div class="panel-top">
+        <h2>
+          Registrar Cobro de {{ targetOrder.customer_name }} (Saldo Factura:
+          {{ targetOrder.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }})
+        </h2>
+        <button type="button" class="btn-link" (click)="collectingOrder.set(null)">Cerrar</button>
+      </div>
+
+      <form class="inline-row" (ngSubmit)="onSubmitCollection()">
+        <label for="col_acc">Ingresa en:</label>
+        <select id="col_acc" [(ngModel)]="collectionAccountId" name="collectionAccountId">
+          @for (acc of cashAccounts(); track acc.id) {
+            <option [value]="acc.id">{{ acc.name }}</option>
+          }
+        </select>
+
+        <label for="col_amt">Monto cobrado ($):</label>
+        <input
+          id="col_amt"
+          type="number"
+          min="0.01"
+          step="0.01"
+          [(ngModel)]="collectionAmount"
+          name="collectionAmount"
+        />
+
+        <input
+          type="text"
+          [(ngModel)]="collectionNotes"
+          name="collectionNotes"
+          placeholder="Nota opcional (ej. Pago parcial efectivo)"
+        />
+
+        <button
+          type="submit"
+          class="btn-primary"
+          [disabled]="collectionAmount <= 0 || isSubmitting()"
+        >
+          Confirmar Cobro (+Caja)
+        </button>
+      </form>
+    </section>
+  }
+
+  <section class="panel-card">
+    <div class="panel-top">
+      <h2>
+        Pedidos de Venta ({{ customersWithDebt().length }} clientes con saldo en Cuenta Corriente)
+      </h2>
+      <div class="inline-row">
+        <select [(ngModel)]="filterCustomerId" (change)="loadOrders()">
+          <option value="">Todos los clientes</option>
+          @for (cust of customers(); track cust.id) {
+            <option [value]="cust.id">{{ cust.name }}</option>
+          }
+        </select>
+
+        <select [(ngModel)]="filterDeliveryStatus" (change)="loadOrders()">
+          <option value="">Todos los estados</option>
+          <option value="CONFIRMED">Confirmados (Para entregar)</option>
+          <option value="DELIVERED">Entregados</option>
+          <option value="CANCELLED">Cancelados</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="table-wrapper">
+      <table class="erp-table">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Cliente</th>
+            <th>Productos</th>
+            <th>Entrega</th>
+            <th>Cobro / Cta. Cte.</th>
+            <th class="num">Total</th>
+            <th class="num">Cobrado</th>
+            <th class="num">Debe</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @if (orders().length === 0) {
+            <tr>
+              <td colspan="9" class="empty-hint">No hay pedidos de venta registrados.</td>
+            </tr>
+          }
+          @for (ord of orders(); track ord.id) {
+            <tr>
+              <td>{{ ord.created_at | date: 'dd/MM/yyyy HH:mm' }}</td>
+              <td class="strong">{{ ord.customer_name }}</td>
+              <td>
+                @for (line of ord.lines; track line.id) {
+                  <div class="line-pill">
+                    {{ line.quantity }}x {{ line.product_name }} ({{
+                      line.unit_price | currency: 'ARS' : 'symbol-narrow' : '1.0-2'
+                    }})
+                  </div>
+                }
+              </td>
+              <td>
+                <span
+                  class="badge"
+                  [class.delivered]="ord.delivery_status === 'DELIVERED'"
+                  [class.cancelled]="ord.delivery_status === 'CANCELLED'"
+                >
+                  {{ deliveryLabel(ord.delivery_status) }}
+                </span>
+              </td>
+              <td>
+                <span
+                  class="badge"
+                  [class.delivered]="ord.payment_status === 'PAID'"
+                  [class.partial]="ord.payment_status === 'PARTIAL'"
+                >
+                  {{ paymentLabel(ord.payment_status) }}
+                </span>
+              </td>
+              <td class="num strong">
+                {{ ord.total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td class="num">
+                {{ ord.paid_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td class="num strong" [class.debt-text]="ord.remaining_amount !== '0.00'">
+                {{ ord.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td class="actions-cell">
+                <button type="button" class="btn-mini" (click)="openInvoiceViewer(ord)">
+                  Factura
+                </button>
+                @if (ord.delivery_status === 'CONFIRMED') {
+                  <button type="button" class="btn-mini sale-btn" (click)="onDeliverOrder(ord)">
+                    Entregar (-Stock)
+                  </button>
+                }
+                @if (ord.delivery_status !== 'CANCELLED' && ord.payment_status !== 'PAID') {
+                  <button type="button" class="btn-mini" (click)="openCollectionPanel(ord)">
+                    Cobrar (+Caja)
+                  </button>
+                }
+                @if (ord.delivery_status === 'CONFIRMED' && ord.paid_amount === '0.00') {
+                  <button type="button" class="btn-mini danger" (click)="onCancelOrder(ord)">
+                    Cancelar
+                  </button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

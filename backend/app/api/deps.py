@@ -10,6 +10,7 @@ from app.application.services.auth_service import AuthService
 from app.application.services.cash_service import CashService
 from app.application.services.catalog_service import CatalogService
 from app.application.services.purchase_service import PurchaseService
+from app.application.services.sales_service import SalesService
 from app.core.config import Settings, get_settings
 from app.domain.entities.user import User
 from app.domain.exceptions import AuthenticationError
@@ -27,6 +28,10 @@ from app.infrastructure.repositories.sqlalchemy_catalog_repository import (
 from app.infrastructure.repositories.sqlalchemy_purchase_repository import (
     SqlAlchemyPurchaseOrderRepository,
     SqlAlchemySupplierRepository,
+)
+from app.infrastructure.repositories.sqlalchemy_sales_repository import (
+    SqlAlchemyCustomerRepository,
+    SqlAlchemySaleOrderRepository,
 )
 from app.infrastructure.repositories.sqlalchemy_user_repository import SqlAlchemyUserRepository
 from app.infrastructure.security.argon2_hasher import Argon2PasswordHasher
@@ -105,3 +110,18 @@ def get_purchase_service(session: DbSessionDep) -> PurchaseService:
 
 
 PurchaseServiceDep = Annotated[PurchaseService, Depends(get_purchase_service)]
+
+
+def get_sales_service(session: DbSessionDep) -> SalesService:
+    """Construye SalesService unificando Clientes, Stock y Cajas en una sesión SQLAlchemy."""
+    return SalesService(
+        customer_repo=SqlAlchemyCustomerRepository(session),
+        order_repo=SqlAlchemySaleOrderRepository(session),
+        product_repo=SqlAlchemyProductRepository(session),
+        stock_movement_repo=SqlAlchemyStockMovementRepository(session),
+        cash_account_repo=SqlAlchemyCashAccountRepository(session),
+        cash_movement_repo=SqlAlchemyCashMovementRepository(session),
+    )
+
+
+SalesServiceDep = Annotated[SalesService, Depends(get_sales_service)]

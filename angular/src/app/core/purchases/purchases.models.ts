@@ -14,6 +14,7 @@ export interface PurchaseOrderLine {
   product_name: string;
   quantity: number;
   unit_cost: string;
+  discount_percent: string;
   line_total: string;
 }
 
@@ -23,6 +24,10 @@ export interface PurchaseOrder {
   supplier_name: string;
   delivery_status: OrderDeliveryStatus;
   payment_status: PaymentStatus;
+  subtotal_amount: string;
+  global_discount_percent: string;
+  global_discount_amount: string;
+  discount_amount: string;
   total_amount: string;
   paid_amount: string;
   remaining_amount: string;
@@ -37,11 +42,14 @@ export interface CreatePurchaseOrderLineRequest {
   product_id: string;
   quantity: number;
   unit_cost: number;
+  discount_percent: number;
 }
 
 export interface CreatePurchaseOrderRequest {
   supplier_id: string;
   lines: CreatePurchaseOrderLineRequest[];
+  global_discount_percent: number;
+  global_discount_amount: number;
   notes: string | null;
   update_product_costs: boolean;
   recalculate_sale_prices: boolean;

@@ -16,7 +16,6 @@ from app.domain.entities.catalog import Category, Product, StockMovement
 from app.domain.exceptions import (
     BusinessRuleViolationError,
     DuplicateEntityError,
-    InsufficientStockError,
     NotFoundError,
 )
 
@@ -196,13 +195,13 @@ def test_catalog_service_creates_product_records_kardex_and_prevents_negative_st
     assert adjusted.current_stock == 20
     assert len(service.list_stock_movements(prod.id)) == 2
 
-    # Ajuste que superaria el stock disponible -> InsufficientStockError
-    with pytest.raises(InsufficientStockError):
-        service.adjust_stock(
-            prod.id,
-            AdjustStockRequestDto(quantity_delta=-25, notes="Exceso"),
-            actor_id=actor_id,
-        )
+    # Ajuste que supera el stock en sistema: permitido, deja stock negativo (-5) para recuento
+    negative_adj = service.adjust_stock(
+        prod.id,
+        AdjustStockRequestDto(quantity_delta=-25, notes="Diferencia a recontar"),
+        actor_id=actor_id,
+    )
+    assert negative_adj.current_stock == -5
 
 
 def test_catalog_service_update_and_error_paths() -> None:

@@ -1,4 +1,4 @@
-"""DTOs de entrada y salida para Proveedores y Pedidos de Compra (HU-02, HU-03)."""
+"""DTOs de entrada y salida para Proveedores y Pedidos de Compra con descuentos (HU-02)."""
 
 from datetime import datetime
 from decimal import Decimal
@@ -32,11 +32,16 @@ class CreatePurchaseOrderLineDto(BaseModel):
     product_id: UUID
     quantity: int = Field(gt=0)
     unit_cost: Decimal = Field(ge=Decimal("0"))
+    discount_percent: Decimal = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("100"))
 
 
 class CreatePurchaseOrderDto(BaseModel):
     supplier_id: UUID
     lines: list[CreatePurchaseOrderLineDto] = Field(min_length=1)
+    global_discount_percent: Decimal = Field(
+        default=Decimal("0"), ge=Decimal("0"), le=Decimal("100")
+    )
+    global_discount_amount: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     notes: str | None = Field(default=None, max_length=255)
     update_product_costs: bool = True
     recalculate_sale_prices: bool = False
@@ -55,6 +60,7 @@ class PurchaseOrderLineResponseDto(BaseModel):
     product_name: str
     quantity: int
     unit_cost: Decimal
+    discount_percent: Decimal
     line_total: Decimal
 
     @classmethod
@@ -71,6 +77,7 @@ class PurchaseOrderLineResponseDto(BaseModel):
             product_name=product_name,
             quantity=line.quantity,
             unit_cost=line.unit_cost,
+            discount_percent=line.discount_percent,
             line_total=line.line_total,
         )
 
@@ -81,6 +88,10 @@ class PurchaseOrderResponseDto(BaseModel):
     supplier_name: str
     delivery_status: OrderDeliveryStatus
     payment_status: PaymentStatus
+    subtotal_amount: Decimal
+    global_discount_percent: Decimal
+    global_discount_amount: Decimal
+    discount_amount: Decimal
     total_amount: Decimal
     paid_amount: Decimal
     remaining_amount: Decimal
@@ -111,6 +122,10 @@ class PurchaseOrderResponseDto(BaseModel):
             supplier_name=supplier_name,
             delivery_status=order.delivery_status,
             payment_status=order.payment_status,
+            subtotal_amount=order.subtotal_amount,
+            global_discount_percent=order.global_discount_percent,
+            global_discount_amount=order.global_discount_amount,
+            discount_amount=order.discount_amount,
             total_amount=order.total_amount,
             paid_amount=order.paid_amount,
             remaining_amount=order.remaining_amount,

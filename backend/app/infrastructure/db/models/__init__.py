@@ -15,16 +15,24 @@ from app.infrastructure.db.models.purchase_models import (
     PurchaseOrderModel,
     SupplierModel,
 )
+from app.infrastructure.db.models.sales_models import (
+    CustomerModel,
+    SaleOrderLineModel,
+    SaleOrderModel,
+)
 from app.infrastructure.db.models.user_model import UserModel
 
 __all__ = [
     "CashAccountModel",
     "CashMovementModel",
     "CategoryModel",
+    "CustomerModel",
     "ExpenseCategoryModel",
     "ProductModel",
     "PurchaseOrderLineModel",
     "PurchaseOrderModel",
+    "SaleOrderLineModel",
+    "SaleOrderModel",
     "StockMovementModel",
     "SupplierModel",
     "UserModel",

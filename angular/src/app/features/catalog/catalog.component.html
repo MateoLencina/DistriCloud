@@ -208,7 +208,7 @@
               <td class="strong">{{ prod.name }}</td>
               <td>{{ prod.category_name }}</td>
               <td class="num">
-                <span class="stock-pill" [class.zero]="prod.current_stock === 0">
+                <span class="stock-pill" [class.zero]="prod.current_stock <= 0">
                   {{ prod.current_stock }} u.
                 </span>
               </td>

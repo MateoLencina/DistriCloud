@@ -1,0 +1,157 @@
+"""DTOs de entrada y salida para Clientes (Kioscos) y Pedidos de Venta (HU-04, HU-05)."""
+
+from datetime import datetime
+from decimal import Decimal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.domain.entities.sales import Customer, SaleOrder, SaleOrderLine
+from app.domain.enums import OrderDeliveryStatus, PaymentStatus
+
+
+class CreateCustomerDto(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    address: str | None = Field(default=None, max_length=200)
+    phone: str | None = Field(default=None, max_length=60)
+    email: str | None = Field(default=None, max_length=255)
+
+
+class UpdateCustomerDto(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    address: str | None = Field(default=None, max_length=200)
+    phone: str | None = Field(default=None, max_length=60)
+    email: str | None = Field(default=None, max_length=255)
+
+
+class CustomerResponseDto(BaseModel):
+    id: UUID
+    name: str
+    address: str | None
+    phone: str | None
+    email: str | None
+    pending_balance: Decimal
+    created_at: datetime
+
+    @classmethod
+    def from_entity(
+        cls, customer: Customer, pending_balance: Decimal = Decimal("0.00")
+    ) -> "CustomerResponseDto":
+        return cls(
+            id=customer.id,
+            name=customer.name,
+            address=customer.address,
+            phone=customer.phone,
+            email=customer.email,
+            pending_balance=pending_balance,
+            created_at=customer.created_at,
+        )
+
+
+class CreateSaleOrderLineDto(BaseModel):
+    product_id: UUID
+    quantity: int = Field(gt=0)
+    unit_price: Decimal = Field(ge=Decimal("0"))
+    discount_percent: Decimal = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("100"))
+
+
+class CreateSaleOrderDto(BaseModel):
+    customer_id: UUID
+    lines: list[CreateSaleOrderLineDto] = Field(min_length=1)
+    global_discount_percent: Decimal = Field(
+        default=Decimal("0"), ge=Decimal("0"), le=Decimal("100")
+    )
+    global_discount_amount: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    notes: str | None = Field(default=None, max_length=255)
+
+
+class RegisterSalePaymentDto(BaseModel):
+    cash_account_id: UUID
+    amount: Decimal = Field(gt=Decimal("0"))
+    description: str | None = Field(default=None, max_length=255)
+
+
+class SaleOrderLineResponseDto(BaseModel):
+    id: UUID
+    product_id: UUID
+    product_code: str
+    product_name: str
+    quantity: int
+    unit_price: Decimal
+    discount_percent: Decimal
+    unit_cost_snapshot: Decimal
+    line_total: Decimal
+
+    @classmethod
+    def from_entity(
+        cls,
+        line: SaleOrderLine,
+        product_code: str,
+        product_name: str,
+    ) -> "SaleOrderLineResponseDto":
+        return cls(
+            id=line.id,
+            product_id=line.product_id,
+            product_code=product_code,
+            product_name=product_name,
+            quantity=line.quantity,
+            unit_price=line.unit_price,
+            discount_percent=line.discount_percent,
+            unit_cost_snapshot=line.unit_cost_snapshot,
+            line_total=line.line_total,
+        )
+
+
+class SaleOrderResponseDto(BaseModel):
+    id: UUID
+    customer_id: UUID
+    customer_name: str
+    delivery_status: OrderDeliveryStatus
+    payment_status: PaymentStatus
+    subtotal_amount: Decimal
+    global_discount_percent: Decimal
+    global_discount_amount: Decimal
+    discount_amount: Decimal
+    total_amount: Decimal
+    paid_amount: Decimal
+    remaining_amount: Decimal
+    notes: str | None
+    created_by_id: UUID
+    created_at: datetime
+    delivered_at: datetime | None
+    lines: list[SaleOrderLineResponseDto]
+
+    @classmethod
+    def from_entity(
+        cls,
+        order: SaleOrder,
+        customer_name: str,
+        products_info: dict[UUID, tuple[str, str]],
+    ) -> "SaleOrderResponseDto":
+        line_dtos = [
+            SaleOrderLineResponseDto.from_entity(
+                line,
+                product_code=products_info.get(line.product_id, ("?", "Producto"))[0],
+                product_name=products_info.get(line.product_id, ("?", "Producto"))[1],
+            )
+            for line in order.lines
+        ]
+        return cls(
+            id=order.id,
+            customer_id=order.customer_id,
+            customer_name=customer_name,
+            delivery_status=order.delivery_status,
+            payment_status=order.payment_status,
+            subtotal_amount=order.subtotal_amount,
+            global_discount_percent=order.global_discount_percent,
+            global_discount_amount=order.global_discount_amount,
+            discount_amount=order.discount_amount,
+            total_amount=order.total_amount,
+            paid_amount=order.paid_amount,
+            remaining_amount=order.remaining_amount,
+            notes=order.notes,
+            created_by_id=order.created_by_id,
+            created_at=order.created_at,
+            delivered_at=order.delivered_at,
+            lines=line_dtos,
+        )
