@@ -4,6 +4,7 @@ import { LoginComponent } from './features/auth/login.component';
 import { CashComponent } from './features/cash/cash.component';
 import { CatalogComponent } from './features/catalog/catalog.component';
 import { DashboardComponent } from './features/dashboard/dashboard.component';
+import { PurchasesComponent } from './features/purchases/purchases.component';
 import { UsersComponent } from './features/users/users.component';
 
 export const routes: Routes = [
@@ -20,6 +21,11 @@ export const routes: Routes = [
   {
     path: 'catalogo',
     component: CatalogComponent,
+    canActivate: [authGuard],
+  },
+  {
+    path: 'compras',
+    component: PurchasesComponent,
     canActivate: [authGuard],
   },
   {

@@ -1,0 +1,54 @@
+export type OrderDeliveryStatus = 'CONFIRMED' | 'DELIVERED' | 'CANCELLED';
+export type PaymentStatus = 'PENDING' | 'PARTIAL' | 'PAID';
+
+export interface Supplier {
+  id: string;
+  name: string;
+  created_at: string;
+}
+
+export interface PurchaseOrderLine {
+  id: string;
+  product_id: string;
+  product_code: string;
+  product_name: string;
+  quantity: number;
+  unit_cost: string;
+  line_total: string;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  supplier_id: string;
+  supplier_name: string;
+  delivery_status: OrderDeliveryStatus;
+  payment_status: PaymentStatus;
+  total_amount: string;
+  paid_amount: string;
+  remaining_amount: string;
+  notes: string | null;
+  created_by_id: string;
+  created_at: string;
+  delivered_at: string | null;
+  lines: PurchaseOrderLine[];
+}
+
+export interface CreatePurchaseOrderLineRequest {
+  product_id: string;
+  quantity: number;
+  unit_cost: number;
+}
+
+export interface CreatePurchaseOrderRequest {
+  supplier_id: string;
+  lines: CreatePurchaseOrderLineRequest[];
+  notes: string | null;
+  update_product_costs: boolean;
+  recalculate_sale_prices: boolean;
+}
+
+export interface RegisterPurchasePaymentRequest {
+  cash_account_id: string;
+  amount: number;
+  description: string | null;
+}
