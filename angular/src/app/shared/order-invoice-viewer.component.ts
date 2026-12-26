@@ -14,6 +14,7 @@ export interface InvoiceViewerLine {
 
 export interface InvoiceViewerData {
   id: string;
+  order_number: string;
   counterparty_name: string;
   created_at: string;
   delivery_status: string;
@@ -42,10 +43,14 @@ export interface InvoiceVisibleColumns {
   selector: 'app-order-invoice-viewer',
   imports: [FormsModule, CurrencyPipe, DatePipe],
   template: `
-    <section class="invoice-card" [class.sale-mode]="mode() === 'sale'">
+    <section class="invoice-wrapper" [class.sale-mode]="mode() === 'sale'">
       <div class="invoice-toolbar no-print">
         <div class="col-toggles">
-          <span class="toggles-title">Campos visibles en factura:</span>
+          <span class="toggles-title">
+            Campos visibles ({{ invoices().length }} comprobante{{
+              invoices().length === 1 ? '' : 's'
+            }}):
+          </span>
           <label><input type="checkbox" [(ngModel)]="cols.code" (change)="savePrefs()" /> ID</label>
           <label>
             <input type="checkbox" [(ngModel)]="cols.name" (change)="savePrefs()" /> Nombre
@@ -68,116 +73,133 @@ export interface InvoiceVisibleColumns {
 
         <div class="toolbar-actions">
           <button type="button" class="btn-print" (click)="printInvoice()">
-            Imprimir / PDF
+            Imprimir / PDF ({{ invoices().length }})
           </button>
           <button type="button" class="btn-close" (click)="closed.emit()">Cerrar</button>
         </div>
       </div>
 
-      <div class="invoice-body">
-        <header class="inv-header">
-          <div>
-            <span class="inv-type">
-              {{ mode() === 'sale' ? 'FACTURA / REMITO DE VENTA' : 'FACTURA DE COMPRA' }}
-            </span>
-            <h3>
-              {{ mode() === 'sale' ? 'Cliente:' : 'Proveedor:' }} {{ invoice().counterparty_name }}
-            </h3>
-            @if (invoice().notes) {
-              <p class="inv-note">Nota: {{ invoice().notes }}</p>
-            }
-          </div>
-          <div class="inv-meta">
-            <div><strong>Fecha:</strong> {{ invoice().created_at | date: 'dd/MM/yyyy HH:mm' }}</div>
-            <div><strong>Comprobante:</strong> #{{ invoice().id.slice(0, 8).toUpperCase() }}</div>
-          </div>
-        </header>
+      @for (inv of invoices(); track inv.id; let isLast = $last) {
+        <article class="invoice-sheet" [class.page-break]="!isLast">
+          <header class="inv-header">
+            <div>
+              <span class="inv-type">
+                {{ mode() === 'sale' ? 'FACTURA / REMITO DE VENTA' : 'FACTURA DE COMPRA' }}
+              </span>
+              <h3>{{ mode() === 'sale' ? 'Cliente:' : 'Proveedor:' }} {{ inv.counterparty_name }}</h3>
+              @if (inv.notes) {
+                <p class="inv-note">Nota: {{ inv.notes }}</p>
+              }
+            </div>
+            <div class="inv-meta">
+              <div><strong>Pedido:</strong> {{ inv.order_number }}</div>
+              <div><strong>Fecha:</strong> {{ inv.created_at | date: 'dd/MM/yyyy HH:mm' }}</div>
+            </div>
+          </header>
 
-        <table class="inv-table">
-          <thead>
-            <tr>
-              @if (cols.code) {
-                <th>ID</th>
-              }
-              @if (cols.name) {
-                <th>Producto</th>
-              }
-              @if (cols.quantity) {
-                <th class="num">
-                  {{ mode() === 'sale' ? 'Cantidad Vendida' : 'Cantidad Comprada' }}
-                </th>
-              }
-              @if (cols.unitAmount) {
-                <th class="num">
-                  {{ mode() === 'sale' ? 'Precio Venta' : 'Precio Costo' }}
-                </th>
-              }
-              @if (cols.lineDiscount) {
-                <th class="num">% Dto.</th>
-              }
-              @if (cols.lineTotal) {
-                <th class="num">Subtotal</th>
-              }
-            </tr>
-          </thead>
-          <tbody>
-            @for (line of invoice().lines; track line.id) {
+          <table class="inv-table">
+            <thead>
               <tr>
                 @if (cols.code) {
-                  <td><code>{{ line.product_code }}</code></td>
+                  <th>ID</th>
                 }
                 @if (cols.name) {
-                  <td>{{ line.product_name }}</td>
+                  <th>Producto</th>
                 }
                 @if (cols.quantity) {
-                  <td class="num">{{ line.quantity }}</td>
+                  <th class="num">
+                    {{ mode() === 'sale' ? 'Cantidad Vendida' : 'Cantidad Comprada' }}
+                  </th>
                 }
                 @if (cols.unitAmount) {
-                  <td class="num">
-                    {{ line.unit_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
-                  </td>
+                  <th class="num">
+                    {{ mode() === 'sale' ? 'Precio Venta' : 'Precio Costo' }}
+                  </th>
                 }
                 @if (cols.lineDiscount) {
-                  <td class="num">{{ line.discount_percent }}%</td>
+                  <th class="num">% Dto.</th>
                 }
                 @if (cols.lineTotal) {
-                  <td class="num strong">
-                    {{ line.line_total | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
-                  </td>
+                  <th class="num">Subtotal</th>
                 }
               </tr>
-            }
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              @for (line of inv.lines; track line.id) {
+                <tr>
+                  @if (cols.code) {
+                    <td><code>{{ line.product_code }}</code></td>
+                  }
+                  @if (cols.name) {
+                    <td>{{ line.product_name }}</td>
+                  }
+                  @if (cols.quantity) {
+                    <td class="num">{{ line.quantity }}</td>
+                  }
+                  @if (cols.unitAmount) {
+                    <td class="num">
+                      {{ line.unit_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                    </td>
+                  }
+                  @if (cols.lineDiscount) {
+                    <td class="num">{{ line.discount_percent }}%</td>
+                  }
+                  @if (cols.lineTotal) {
+                    <td class="num strong">
+                      {{ line.line_total | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
 
-        <footer class="inv-totals">
-          <div>
-            Subtotal líneas:
-            <strong>{{ invoice().subtotal_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
-          </div>
-          @if (invoice().discount_amount !== '0.00') {
-            <div class="disc-line">
-              Descuento global ({{ invoice().global_discount_percent }}% +
-              {{ invoice().global_discount_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}):
-              <strong>-{{ invoice().discount_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+          <footer class="inv-totals">
+            <div>
+              Subtotal líneas:
+              <strong>{{ inv.subtotal_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
             </div>
-          }
-          <div class="grand-total">
-            Total Factura:
-            <strong>{{ invoice().total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
-          </div>
-          <div class="payment-summary">
-            Abonado:
-            {{ invoice().paid_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Saldo
-            pendiente:
-            <strong>{{ invoice().remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
-          </div>
-        </footer>
-      </div>
+            @if (inv.discount_amount !== '0.00') {
+              <div class="disc-line">
+                Descuento global ({{ inv.global_discount_percent }}% +
+                {{ inv.global_discount_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}):
+                <strong>-{{ inv.discount_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+              </div>
+            }
+            <div class="grand-total">
+              Total Factura:
+              <strong>{{ inv.total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+            </div>
+            <div class="payment-summary">
+              Abonado: {{ inv.paid_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Saldo
+              pendiente:
+              <strong>{{ inv.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+            </div>
+          </footer>
+        </article>
+      }
     </section>
   `,
   styles: `
-    .invoice-card {
+    .invoice-wrapper {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    .invoice-toolbar {
+      background: var(--dc-surface);
+      border: 1px solid var(--dc-border);
+      border-radius: 10px;
+      padding: 0.9rem 1.15rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .invoice-sheet {
       background: var(--dc-surface);
       border: 1px solid var(--dc-border);
       border-top: 4px solid var(--dc-purchase);
@@ -185,24 +207,16 @@ export interface InvoiceVisibleColumns {
       padding: 1.25rem;
     }
 
-    .invoice-card.sale-mode {
+    .sale-mode .invoice-sheet {
       border-top-color: var(--dc-sale);
     }
 
-    .invoice-toolbar,
     .inv-header {
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
       gap: 1rem;
       flex-wrap: wrap;
-    }
-
-    .invoice-toolbar {
-      padding-bottom: 0.9rem;
-      margin-bottom: 1rem;
-      border-bottom: 1px dashed var(--dc-border);
-      align-items: center;
     }
 
     .col-toggles,
@@ -304,11 +318,24 @@ export interface InvoiceVisibleColumns {
       color: #fff;
       border-color: var(--dc-topbar-bg);
     }
+
+    @media print {
+      .invoice-sheet {
+        border: 1px solid #cbd5e1;
+        border-radius: 0;
+        box-shadow: none;
+      }
+
+      .invoice-sheet.page-break {
+        break-after: page;
+        page-break-after: always;
+      }
+    }
   `,
 })
 export class OrderInvoiceViewerComponent implements OnInit {
   readonly mode = input.required<'sale' | 'purchase'>();
-  readonly invoice = input.required<InvoiceViewerData>();
+  readonly invoices = input.required<InvoiceViewerData[]>();
   readonly closed = output<void>();
 
   readonly ready = signal(false);

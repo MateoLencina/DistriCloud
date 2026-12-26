@@ -21,7 +21,7 @@ describe('SalesComponent', () => {
     localStorage.clear();
   });
 
-  it('shows red Odoo stock badge when selling 8 with 6 in system, applies 3-tier discounts, and toggles invoice columns', () => {
+  it('supports Odoo stock badge, 3-tier discounts, multi-selection batch actions, grouping and multi-invoice print', () => {
     const fixture = TestBed.createComponent(SalesComponent);
     const component = fixture.componentInstance;
     fixture.detectChanges();
@@ -67,33 +67,29 @@ describe('SalesComponent', () => {
     httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([]);
 
     component.openNewOrderForm();
-    // Vender 8 cuando en sistema hay 6: no bloquea, pero el badge pasa a rojo (.insufficient)
     component.updateLineField(0, 'quantity', 8);
     component.updateLineField(0, 'discount_percent', 10);
     component.globalDiscountPercent.set(5);
     component.globalDiscountAmount.set(60);
     fixture.detectChanges();
 
-    // 8 * 1000 * 0.90 = 7200 subtotal; 5% de 7200 (360) + 60 = 420 dto -> Total 6780
     expect(component.draftSubtotal()).toBe(7200);
     expect(component.draftGlobalDiscount()).toBe(420);
     expect(component.draftTotal()).toBe(6780);
-    expect(component.canSaveOrder()).toBe(true);
 
     const badge = (fixture.nativeElement as HTMLElement).querySelector('.stock-icon');
     expect(badge?.classList.contains('insufficient')).toBe(true);
 
-    component.onSubmitOrder();
+    component.onSubmitOrder('DRAFT');
     const createReq = httpMock.expectOne('http://localhost:8000/api/v1/sale-orders');
-    expect(createReq.request.body.total_amount).toBeUndefined();
-    expect(createReq.request.body.global_discount_percent).toBe(5);
-    expect(createReq.request.body.global_discount_amount).toBe(60);
+    expect(createReq.request.body.initial_status).toBe('DRAFT');
 
-    const savedOrder = {
-      id: 'so12345678',
+    const order1 = {
+      id: 'so1',
+      order_number: 'S00001',
       customer_id: 'c1',
       customer_name: 'Kiosco El Sol',
-      delivery_status: 'CONFIRMED' as const,
+      delivery_status: 'DRAFT' as const,
       payment_status: 'PENDING' as const,
       subtotal_amount: '7200.00',
       global_discount_percent: '5.00',
@@ -104,7 +100,7 @@ describe('SalesComponent', () => {
       remaining_amount: '6780.00',
       notes: null,
       created_by_id: 'u1',
-      created_at: '2026-12-24T12:00:00Z',
+      created_at: '2026-12-26T12:00:00Z',
       delivered_at: null,
       lines: [
         {
@@ -120,19 +116,43 @@ describe('SalesComponent', () => {
         },
       ],
     };
-    createReq.flush(savedOrder);
+    const order2 = {
+      ...order1,
+      id: 'so2',
+      order_number: 'S00002',
+      customer_name: 'Kiosco Plaza',
+    };
+    createReq.flush(order1);
 
-    httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([savedOrder]);
+    httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([order1, order2]);
     httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
 
-    // Abrir factura y verificar columnas seleccionables
-    component.openInvoiceViewer(savedOrder);
+    // Probar agrupación por cliente
+    component.groupBy.set('COUNTERPARTY');
+    expect(component.orderGroups().length).toBe(2);
+
+    // Seleccionar ambos pedidos e imprimir múltiples facturas a la vez
+    component.toggleSelectAll();
+    component.onBatchPrint();
     fixture.detectChanges();
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
-      'FACTURA / REMITO DE VENTA',
-    );
-    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Cantidad Vendida');
+
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Imprimir / PDF (2)');
+    expect(text).toContain('S00001');
+    expect(text).toContain('S00002');
+
+    // Cobro masivo de ambos pedidos
+    component.batchCashAccountId = 'a1';
+    component.onBatchPay();
+    const batchPay = httpMock.expectOne('http://localhost:8000/api/v1/sale-orders/batch/payments');
+    expect(batchPay.request.body.order_ids).toEqual(['so1', 'so2']);
+    expect(batchPay.request.body.cash_account_id).toBe('a1');
+    batchPay.flush({ processed_count: 2, orders: [] });
+    httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
   });
 });

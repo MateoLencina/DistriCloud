@@ -2,13 +2,14 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { OrderDeliveryStatus } from '../purchases/purchases.models';
 import {
+  BatchSaleOperationResult,
   CreateCustomerRequest,
   CreateSaleOrderRequest,
   Customer,
   RegisterSalePaymentRequest,
   SaleOrder,
+  SaleOrderFilters,
 } from './sales.models';
 
 @Injectable({ providedIn: 'root' })
@@ -28,10 +29,7 @@ export class SalesApiService {
     return this.http.put<Customer>(`${this.baseUrl}/customers/${customerId}`, payload);
   }
 
-  listOrders(filters?: {
-    customerId?: string;
-    deliveryStatus?: OrderDeliveryStatus;
-  }): Observable<SaleOrder[]> {
+  listOrders(filters?: SaleOrderFilters): Observable<SaleOrder[]> {
     let params = new HttpParams();
     if (filters?.customerId) {
       params = params.set('customer_id', filters.customerId);
@@ -39,11 +37,30 @@ export class SalesApiService {
     if (filters?.deliveryStatus) {
       params = params.set('delivery_status', filters.deliveryStatus);
     }
+    if (filters?.excludeCancelled) {
+      params = params.set('exclude_cancelled', 'true');
+    }
+    if (filters?.paymentStatus) {
+      params = params.set('payment_status', filters.paymentStatus);
+    }
+    if (filters?.startDate) {
+      params = params.set('start_date', filters.startDate);
+    }
+    if (filters?.endDate) {
+      params = params.set('end_date', filters.endDate);
+    }
+    if (filters?.search?.trim()) {
+      params = params.set('search', filters.search.trim());
+    }
     return this.http.get<SaleOrder[]>(`${this.baseUrl}/sale-orders`, { params });
   }
 
   createOrder(payload: CreateSaleOrderRequest): Observable<SaleOrder> {
     return this.http.post<SaleOrder>(`${this.baseUrl}/sale-orders`, payload);
+  }
+
+  confirmOrder(orderId: string): Observable<SaleOrder> {
+    return this.http.post<SaleOrder>(`${this.baseUrl}/sale-orders/${orderId}/confirm`, {});
   }
 
   deliverOrder(orderId: string): Observable<SaleOrder> {
@@ -56,5 +73,34 @@ export class SalesApiService {
 
   registerPayment(orderId: string, payload: RegisterSalePaymentRequest): Observable<SaleOrder> {
     return this.http.post<SaleOrder>(`${this.baseUrl}/sale-orders/${orderId}/payments`, payload);
+  }
+
+  batchConfirmOrders(orderIds: string[]): Observable<BatchSaleOperationResult> {
+    return this.http.post<BatchSaleOperationResult>(
+      `${this.baseUrl}/sale-orders/batch/confirm`,
+      { order_ids: orderIds },
+    );
+  }
+
+  batchDeliverOrders(orderIds: string[]): Observable<BatchSaleOperationResult> {
+    return this.http.post<BatchSaleOperationResult>(
+      `${this.baseUrl}/sale-orders/batch/deliver`,
+      { order_ids: orderIds },
+    );
+  }
+
+  batchPayOrders(
+    orderIds: string[],
+    cashAccountId: string,
+    description?: string | null,
+  ): Observable<BatchSaleOperationResult> {
+    return this.http.post<BatchSaleOperationResult>(
+      `${this.baseUrl}/sale-orders/batch/payments`,
+      {
+        order_ids: orderIds,
+        cash_account_id: cashAccountId,
+        description: description ?? null,
+      },
+    );
   }
 }

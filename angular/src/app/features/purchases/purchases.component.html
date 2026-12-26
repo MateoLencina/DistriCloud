@@ -1,10 +1,11 @@
 <div class="purchases-page">
-  <header class="action-bar">
+  <header class="action-bar no-print">
     <div>
       <span class="module-tag">Módulo Proveedores</span>
       <h1>Pedidos de Compra</h1>
       <p class="subtitle">
-        Recepción de mercadería (+Stock), descuentos configurables y pagos desde tus Cajas.
+        Numeración correlativa, selección masiva estilo Odoo, filtros y recepción (+Stock al
+        entregar).
       </p>
     </div>
 
@@ -28,14 +29,14 @@
   </header>
 
   @if (feedback(); as msg) {
-    <div class="feedback-banner" [class.error]="msg.isError" role="status">
+    <div class="feedback-banner no-print" [class.error]="msg.isError" role="status">
       <span>{{ msg.text }}</span>
       <button type="button" class="btn-link" (click)="feedback.set(null)">✕</button>
     </div>
   }
 
   @if (showSupplierForm()) {
-    <section class="panel-card">
+    <section class="panel-card no-print">
       <form class="inline-row" (ngSubmit)="onCreateSupplier()">
         <label for="sup_name">Nombre del proveedor:</label>
         <input
@@ -52,16 +53,16 @@
     </section>
   }
 
-  @if (selectedInvoice(); as inv) {
+  @if (selectedInvoices().length > 0) {
     <app-order-invoice-viewer
       mode="purchase"
-      [invoice]="inv"
-      (closed)="selectedInvoice.set(null)"
+      [invoices]="selectedInvoices()"
+      (closed)="selectedInvoices.set([])"
     />
   }
 
   @if (showOrderForm()) {
-    <section class="panel-card purchase-border">
+    <section class="panel-card purchase-border no-print">
       <div class="panel-top">
         <h2>Nuevo Pedido de Compra</h2>
         <button type="button" class="btn-link" (click)="showOrderForm.set(false)">Cancelar</button>
@@ -219,11 +220,19 @@
           </span>
           <button
             type="button"
+            class="btn-secondary"
+            [disabled]="!canSaveOrder()"
+            (click)="onSubmitOrder('DRAFT')"
+          >
+            Guardar por Confirmar
+          </button>
+          <button
+            type="button"
             class="btn-primary"
             [disabled]="!canSaveOrder()"
-            (click)="onSubmitOrder()"
+            (click)="onSubmitOrder('CONFIRMED')"
           >
-            Confirmar Pedido de Compra
+            Guardar Confirmado
           </button>
         </div>
       </div>
@@ -231,10 +240,10 @@
   }
 
   @if (payingOrder(); as targetOrder) {
-    <section class="panel-card payment-border">
+    <section class="panel-card payment-border no-print">
       <div class="panel-top">
         <h2>
-          Registrar Pago a {{ targetOrder.supplier_name }} (Pendiente:
+          Registrar Pago {{ targetOrder.order_number }} — {{ targetOrder.supplier_name }} (Pendiente:
           {{ targetOrder.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }})
         </h2>
         <button type="button" class="btn-link" (click)="payingOrder.set(null)">Cerrar</button>
@@ -272,108 +281,273 @@
     </section>
   }
 
-  <section class="panel-card">
+  <section class="panel-card no-print">
     <div class="panel-top">
-      <h2>Historial de Pedidos de Compra ({{ suppliers().length }} proveedores)</h2>
-      <div class="inline-row">
+      <h2>Listado de Pedidos de Compra ({{ orders().length }} pedidos)</h2>
+      <button type="button" class="btn-link" (click)="resetFilters()">Limpiar filtros</button>
+    </div>
+
+    <div class="odoo-filter-shell">
+      <div class="odoo-search-row">
+        <input
+          type="text"
+          class="odoo-search-input"
+          [(ngModel)]="filterSearch"
+          (keyup.enter)="loadOrders()"
+          placeholder="Buscar por número (ej. P00001), proveedor, producto o nota..."
+        />
+        <button type="button" class="btn-secondary" (click)="loadOrders()">Buscar</button>
+
+        <div class="preset-chips">
+          <button
+            type="button"
+            class="chip-btn"
+            [class.active]="datePreset === 'ALL'"
+            (click)="applyDatePreset('ALL')"
+          >
+            Todo
+          </button>
+          <button
+            type="button"
+            class="chip-btn"
+            [class.active]="datePreset === 'TODAY'"
+            (click)="applyDatePreset('TODAY')"
+          >
+            Hoy
+          </button>
+          <button
+            type="button"
+            class="chip-btn"
+            [class.active]="datePreset === 'MONTH'"
+            (click)="applyDatePreset('MONTH')"
+          >
+            Este mes
+          </button>
+        </div>
+
+        <div class="date-filter-group">
+          <span>Desde:</span>
+          <input type="date" [(ngModel)]="filterStartDate" (change)="onCustomDateChange()" />
+          <span>Hasta:</span>
+          <input type="date" [(ngModel)]="filterEndDate" (change)="onCustomDateChange()" />
+        </div>
+      </div>
+
+      <div class="odoo-filters-row">
         <select [(ngModel)]="filterSupplierId" (change)="loadOrders()">
-          <option value="">Todos los proveedores</option>
+          <option value="">Proveedor: Todos</option>
           @for (sup of suppliers(); track sup.id) {
             <option [value]="sup.id">{{ sup.name }}</option>
           }
         </select>
 
-        <select [(ngModel)]="filterDeliveryStatus" (change)="loadOrders()">
-          <option value="">Todos los estados</option>
-          <option value="CONFIRMED">Confirmados (Pendientes de recibir)</option>
+        <select [(ngModel)]="filterStatusOption" (change)="loadOrders()">
+          <option value="ALL">Filtros Estado: Todos</option>
+          <option value="NOT_CANCELLED">No cancelados</option>
+          <option value="DRAFT">Por confirmar (Presupuestos)</option>
+          <option value="CONFIRMED">Confirmados (Por recibir)</option>
           <option value="DELIVERED">Entregados</option>
           <option value="CANCELLED">Cancelados</option>
         </select>
+
+        <select [(ngModel)]="filterPaymentStatus" (change)="loadOrders()">
+          <option value="">Estado Pago: Todos</option>
+          <option value="PENDING">Pendientes de pago</option>
+          <option value="PARTIAL">Pago parcial</option>
+          <option value="PAID">Completamente pagados</option>
+        </select>
+
+        <select [ngModel]="groupBy()" (ngModelChange)="groupBy.set($event)">
+          <option value="NONE">Agrupar por: Sin agrupar</option>
+          <option value="COUNTERPARTY">Agrupar por: Proveedor</option>
+          <option value="DATE">Agrupar por: Fecha de pedido</option>
+          <option value="DELIVERY_STATUS">Agrupar por: Estado</option>
+          <option value="PAYMENT_STATUS">Agrupar por: Estado de pago</option>
+        </select>
       </div>
     </div>
+
+    @if (selectedIds().length > 0) {
+      <div class="odoo-batch-bar">
+        <div class="batch-count">
+          <span>{{ selectedIds().length }} pedido(s) seleccionado(s)</span>
+          <button type="button" class="btn-link" (click)="clearSelection()">Quitar selección</button>
+        </div>
+
+        <div class="batch-actions">
+          <button
+            type="button"
+            class="btn-secondary"
+            [disabled]="!canBatchConfirm() || isSubmitting()"
+            (click)="onBatchConfirm()"
+          >
+            Confirmar seleccionados
+          </button>
+
+          <button
+            type="button"
+            class="btn-primary"
+            [disabled]="!canBatchDeliver() || isSubmitting()"
+            (click)="onBatchDeliver()"
+          >
+            Marcar Entregados (+Stock)
+          </button>
+
+          <button type="button" class="btn-secondary" (click)="onBatchPrint()">
+            Imprimir seleccionados ({{ selectedIds().length }})
+          </button>
+
+          @if (canBatchPay()) {
+            <div class="batch-pay-box">
+              <select [(ngModel)]="batchCashAccountId">
+                @for (acc of cashAccounts(); track acc.id) {
+                  <option [value]="acc.id">{{ acc.name }}</option>
+                }
+              </select>
+              <button
+                type="button"
+                class="btn-primary"
+                [disabled]="isSubmitting()"
+                (click)="onBatchPay()"
+              >
+                Pagar seleccionados ({{
+                  selectedPendingTotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2'
+                }})
+              </button>
+            </div>
+          }
+        </div>
+      </div>
+    }
 
     <div class="table-wrapper">
       <table class="erp-table">
         <thead>
           <tr>
-            <th>Fecha</th>
+            <th class="col-check">
+              <input
+                type="checkbox"
+                [checked]="allVisibleSelected()"
+                (change)="toggleSelectAll()"
+                title="Seleccionar todos los pedidos visibles"
+              />
+            </th>
+            <th>Número</th>
+            <th>Fecha de pedido</th>
             <th>Proveedor</th>
             <th>Productos</th>
-            <th>Recepción</th>
-            <th>Pago</th>
+            <th>Estado</th>
+            <th>Estado Pago</th>
             <th class="num">Total</th>
             <th class="num">Pagado</th>
-            <th class="num">Saldo a Pagar</th>
+            <th class="num">Saldo</th>
             <th>Acciones</th>
           </tr>
         </thead>
         <tbody>
           @if (orders().length === 0) {
             <tr>
-              <td colspan="9" class="empty-hint">No hay pedidos de compra registrados.</td>
+              <td colspan="11" class="empty-hint">
+                No hay pedidos de compra para los filtros seleccionados.
+              </td>
             </tr>
           }
-          @for (ord of orders(); track ord.id) {
-            <tr>
-              <td>{{ ord.created_at | date: 'dd/MM/yyyy HH:mm' }}</td>
-              <td class="strong">{{ ord.supplier_name }}</td>
-              <td>
-                @for (line of ord.lines; track line.id) {
-                  <div class="line-pill">
-                    {{ line.quantity }}x {{ line.product_name }} ({{
-                      line.unit_cost | currency: 'ARS' : 'symbol-narrow' : '1.0-2'
-                    }})
-                  </div>
-                }
-              </td>
-              <td>
-                <span
-                  class="badge"
-                  [class.delivered]="ord.delivery_status === 'DELIVERED'"
-                  [class.cancelled]="ord.delivery_status === 'CANCELLED'"
-                >
-                  {{ deliveryLabel(ord.delivery_status) }}
-                </span>
-              </td>
-              <td>
-                <span
-                  class="badge"
-                  [class.delivered]="ord.payment_status === 'PAID'"
-                  [class.partial]="ord.payment_status === 'PARTIAL'"
-                >
-                  {{ paymentLabel(ord.payment_status) }}
-                </span>
-              </td>
-              <td class="num strong">
-                {{ ord.total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
-              </td>
-              <td class="num">
-                {{ ord.paid_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
-              </td>
-              <td class="num strong" [class.debt-text]="ord.remaining_amount !== '0.00'">
-                {{ ord.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
-              </td>
-              <td class="actions-cell">
-                <button type="button" class="btn-mini" (click)="openInvoiceViewer(ord)">
-                  Factura
-                </button>
-                @if (ord.delivery_status === 'CONFIRMED') {
-                  <button type="button" class="btn-mini primary" (click)="onDeliverOrder(ord)">
-                    Recibir (+Stock)
+          @for (grp of orderGroups(); track grp.key) {
+            @if (groupBy() !== 'NONE' && grp.orders.length > 0) {
+              <tr class="odoo-group-row">
+                <td colspan="11">
+                  {{ grp.label }}
+                  <span class="group-summary-meta">
+                    ({{ grp.orders.length }} pedidos • Total:
+                    {{ grp.totalAmount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} • Saldo:
+                    {{ grp.remainingAmount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }})
+                  </span>
+                </td>
+              </tr>
+            }
+            @for (ord of grp.orders; track ord.id) {
+              <tr [class.row-selected]="isSelected(ord.id)">
+                <td class="col-check">
+                  <input
+                    type="checkbox"
+                    [checked]="isSelected(ord.id)"
+                    (change)="toggleSelection(ord.id)"
+                  />
+                </td>
+                <td>
+                  <span class="order-num-code">{{ ord.order_number }}</span>
+                </td>
+                <td>{{ ord.created_at | date: 'dd/MM/yyyy HH:mm' }}</td>
+                <td class="strong">{{ ord.supplier_name }}</td>
+                <td>
+                  @for (line of ord.lines; track line.id) {
+                    <div class="line-pill">
+                      {{ line.quantity }}x {{ line.product_name }} ({{
+                        line.unit_cost | currency: 'ARS' : 'symbol-narrow' : '1.0-2'
+                      }})
+                    </div>
+                  }
+                </td>
+                <td>
+                  <span
+                    class="badge"
+                    [class.draft]="ord.delivery_status === 'DRAFT'"
+                    [class.delivered]="ord.delivery_status === 'DELIVERED'"
+                    [class.cancelled]="ord.delivery_status === 'CANCELLED'"
+                  >
+                    {{ deliveryLabel(ord.delivery_status) }}
+                  </span>
+                </td>
+                <td>
+                  <span
+                    class="badge"
+                    [class.delivered]="ord.payment_status === 'PAID'"
+                    [class.partial]="ord.payment_status === 'PARTIAL'"
+                  >
+                    {{ paymentLabel(ord.payment_status) }}
+                  </span>
+                </td>
+                <td class="num strong">
+                  {{ ord.total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </td>
+                <td class="num">
+                  {{ ord.paid_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </td>
+                <td class="num strong" [class.debt-text]="ord.remaining_amount !== '0.00'">
+                  {{ ord.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </td>
+                <td class="actions-cell">
+                  <button type="button" class="btn-mini" (click)="openInvoiceViewer(ord)">
+                    Imprimir
                   </button>
-                }
-                @if (ord.delivery_status !== 'CANCELLED' && ord.payment_status !== 'PAID') {
-                  <button type="button" class="btn-mini" (click)="openPaymentPanel(ord)">
-                    Pagar (-Caja)
-                  </button>
-                }
-                @if (ord.delivery_status === 'CONFIRMED' && ord.paid_amount === '0.00') {
-                  <button type="button" class="btn-mini danger" (click)="onCancelOrder(ord)">
-                    Cancelar
-                  </button>
-                }
-              </td>
-            </tr>
+                  @if (ord.delivery_status === 'DRAFT') {
+                    <button type="button" class="btn-mini" (click)="onConfirmOrder(ord)">
+                      Confirmar
+                    </button>
+                  }
+                  @if (
+                    ord.delivery_status === 'DRAFT' || ord.delivery_status === 'CONFIRMED'
+                  ) {
+                    <button type="button" class="btn-mini primary" (click)="onDeliverOrder(ord)">
+                      Entregar (+Stock)
+                    </button>
+                  }
+                  @if (ord.delivery_status !== 'CANCELLED' && ord.payment_status !== 'PAID') {
+                    <button type="button" class="btn-mini" (click)="openPaymentPanel(ord)">
+                      Pagar (-Caja)
+                    </button>
+                  }
+                  @if (
+                    (ord.delivery_status === 'DRAFT' || ord.delivery_status === 'CONFIRMED') &&
+                    ord.paid_amount === '0.00'
+                  ) {
+                    <button type="button" class="btn-mini danger" (click)="onCancelOrder(ord)">
+                      Cancelar
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
           }
         </tbody>
       </table>

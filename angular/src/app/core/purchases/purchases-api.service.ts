@@ -3,9 +3,10 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
+  BatchPurchaseOperationResult,
   CreatePurchaseOrderRequest,
-  OrderDeliveryStatus,
   PurchaseOrder,
+  PurchaseOrderFilters,
   RegisterPurchasePaymentRequest,
   Supplier,
 } from './purchases.models';
@@ -27,16 +28,28 @@ export class PurchasesApiService {
     return this.http.put<Supplier>(`${this.baseUrl}/suppliers/${supplierId}`, { name });
   }
 
-  listOrders(filters?: {
-    supplierId?: string;
-    deliveryStatus?: OrderDeliveryStatus;
-  }): Observable<PurchaseOrder[]> {
+  listOrders(filters?: PurchaseOrderFilters): Observable<PurchaseOrder[]> {
     let params = new HttpParams();
     if (filters?.supplierId) {
       params = params.set('supplier_id', filters.supplierId);
     }
     if (filters?.deliveryStatus) {
       params = params.set('delivery_status', filters.deliveryStatus);
+    }
+    if (filters?.excludeCancelled) {
+      params = params.set('exclude_cancelled', 'true');
+    }
+    if (filters?.paymentStatus) {
+      params = params.set('payment_status', filters.paymentStatus);
+    }
+    if (filters?.startDate) {
+      params = params.set('start_date', filters.startDate);
+    }
+    if (filters?.endDate) {
+      params = params.set('end_date', filters.endDate);
+    }
+    if (filters?.search?.trim()) {
+      params = params.set('search', filters.search.trim());
     }
     return this.http.get<PurchaseOrder[]>(`${this.baseUrl}/purchase-orders`, { params });
   }
@@ -45,8 +58,18 @@ export class PurchasesApiService {
     return this.http.post<PurchaseOrder>(`${this.baseUrl}/purchase-orders`, payload);
   }
 
+  confirmOrder(orderId: string): Observable<PurchaseOrder> {
+    return this.http.post<PurchaseOrder>(
+      `${this.baseUrl}/purchase-orders/${orderId}/confirm`,
+      {},
+    );
+  }
+
   deliverOrder(orderId: string): Observable<PurchaseOrder> {
-    return this.http.post<PurchaseOrder>(`${this.baseUrl}/purchase-orders/${orderId}/deliver`, {});
+    return this.http.post<PurchaseOrder>(
+      `${this.baseUrl}/purchase-orders/${orderId}/deliver`,
+      {},
+    );
   }
 
   cancelOrder(orderId: string): Observable<PurchaseOrder> {
@@ -60,6 +83,35 @@ export class PurchasesApiService {
     return this.http.post<PurchaseOrder>(
       `${this.baseUrl}/purchase-orders/${orderId}/payments`,
       payload,
+    );
+  }
+
+  batchConfirmOrders(orderIds: string[]): Observable<BatchPurchaseOperationResult> {
+    return this.http.post<BatchPurchaseOperationResult>(
+      `${this.baseUrl}/purchase-orders/batch/confirm`,
+      { order_ids: orderIds },
+    );
+  }
+
+  batchDeliverOrders(orderIds: string[]): Observable<BatchPurchaseOperationResult> {
+    return this.http.post<BatchPurchaseOperationResult>(
+      `${this.baseUrl}/purchase-orders/batch/deliver`,
+      { order_ids: orderIds },
+    );
+  }
+
+  batchPayOrders(
+    orderIds: string[],
+    cashAccountId: string,
+    description?: string | null,
+  ): Observable<BatchPurchaseOperationResult> {
+    return this.http.post<BatchPurchaseOperationResult>(
+      `${this.baseUrl}/purchase-orders/batch/payments`,
+      {
+        order_ids: orderIds,
+        cash_account_id: cashAccountId,
+        description: description ?? null,
+      },
     );
   }
 }

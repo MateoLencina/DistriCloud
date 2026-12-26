@@ -1,5 +1,6 @@
-export type OrderDeliveryStatus = 'CONFIRMED' | 'DELIVERED' | 'CANCELLED';
+export type OrderDeliveryStatus = 'DRAFT' | 'CONFIRMED' | 'DELIVERED' | 'CANCELLED';
 export type PaymentStatus = 'PENDING' | 'PARTIAL' | 'PAID';
+export type OrderGroupBy = 'NONE' | 'COUNTERPARTY' | 'DATE' | 'DELIVERY_STATUS' | 'PAYMENT_STATUS';
 
 export interface Supplier {
   id: string;
@@ -20,6 +21,7 @@ export interface PurchaseOrderLine {
 
 export interface PurchaseOrder {
   id: string;
+  order_number: string;
   supplier_id: string;
   supplier_name: string;
   delivery_status: OrderDeliveryStatus;
@@ -48,6 +50,7 @@ export interface CreatePurchaseOrderLineRequest {
 export interface CreatePurchaseOrderRequest {
   supplier_id: string;
   lines: CreatePurchaseOrderLineRequest[];
+  initial_status?: OrderDeliveryStatus;
   global_discount_percent: number;
   global_discount_amount: number;
   notes: string | null;
@@ -59,4 +62,19 @@ export interface RegisterPurchasePaymentRequest {
   cash_account_id: string;
   amount: number;
   description: string | null;
+}
+
+export interface PurchaseOrderFilters {
+  supplierId?: string;
+  deliveryStatus?: OrderDeliveryStatus;
+  excludeCancelled?: boolean;
+  paymentStatus?: PaymentStatus;
+  startDate?: string;
+  endDate?: string;
+  search?: string;
+}
+
+export interface BatchPurchaseOperationResult {
+  processed_count: number;
+  orders: PurchaseOrder[];
 }

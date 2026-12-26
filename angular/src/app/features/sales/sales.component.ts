@@ -6,20 +6,45 @@ import { CashApiService } from '../../core/cash/cash-api.service';
 import { CashAccount } from '../../core/cash/cash.models';
 import { CatalogApiService } from '../../core/catalog/catalog-api.service';
 import { Product } from '../../core/catalog/catalog.models';
-import { OrderDeliveryStatus, PaymentStatus } from '../../core/purchases/purchases.models';
+import {
+  OrderDeliveryStatus,
+  OrderGroupBy,
+  PaymentStatus,
+} from '../../core/purchases/purchases.models';
 import { SalesApiService } from '../../core/sales/sales-api.service';
-import { Customer, SaleOrder, computeNetLineTotal } from '../../core/sales/sales.models';
+import {
+  Customer,
+  SaleOrder,
+  SaleOrderFilters,
+  computeNetLineTotal,
+} from '../../core/sales/sales.models';
 import {
   InvoiceViewerData,
   OrderInvoiceViewerComponent,
 } from '../../shared/order-invoice-viewer.component';
 import { StockAvailabilityBadgeComponent } from '../../shared/stock-availability-badge.component';
+import { OrderStatusFilterOption } from '../purchases/purchases.component';
 
 export interface DraftSaleLine {
   product_id: string;
   quantity: number;
   unit_price: number;
   discount_percent: number;
+}
+
+export interface SaleOrderGroup {
+  key: string;
+  label: string;
+  orders: SaleOrder[];
+  totalAmount: number;
+  remainingAmount: number;
+}
+
+function toIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 @Component({
@@ -47,19 +72,27 @@ export class SalesComponent implements OnInit {
   readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
   readonly isSubmitting = signal(false);
 
-  // Alta / edicion de cliente (solo nombre obligatorio; direccion, tel y email opcionales)
   readonly showCustomerForm = signal(false);
   customerName = '';
   customerAddress = '';
   customerPhone = '';
   customerEmail = '';
 
-  // Vista rapida de cartera de Cuentas Corrientes
   readonly showAccountsReceivable = signal(false);
 
-  // Filtros
+  // Filtros estilo Odoo y Agrupación
+  filterSearch = '';
   filterCustomerId = '';
-  filterDeliveryStatus: '' | OrderDeliveryStatus = '';
+  filterStatusOption: OrderStatusFilterOption = 'ALL';
+  filterPaymentStatus: '' | PaymentStatus = '';
+  filterStartDate = '';
+  filterEndDate = '';
+  datePreset: 'ALL' | 'TODAY' | 'MONTH' | 'CUSTOM' = 'ALL';
+  readonly groupBy = signal<OrderGroupBy>('NONE');
+
+  // Selección masiva con checkbox a la izquierda
+  readonly selectedIds = signal<string[]>([]);
+  batchCashAccountId = '';
 
   // Formulario de nuevo pedido de venta
   readonly showOrderForm = signal(false);
@@ -69,14 +102,14 @@ export class SalesComponent implements OnInit {
   readonly globalDiscountAmount = signal<number>(0);
   readonly draftLines = signal<DraftSaleLine[]>([]);
 
-  // Panel de cobro (+Caja / Cuenta Corriente)
+  // Panel de cobro individual (+Caja / Cuenta Corriente)
   readonly collectingOrder = signal<SaleOrder | null>(null);
   collectionAccountId = '';
   collectionAmount = 0;
   collectionNotes = '';
 
-  // Visor de factura configurable
-  readonly selectedInvoice = signal<InvoiceViewerData | null>(null);
+  // Visor de impresión (1 o N facturas seleccionadas)
+  readonly selectedInvoices = signal<InvoiceViewerData[]>([]);
 
   readonly totalReceivable = computed(() =>
     this.customers().reduce((acc, c) => acc + Number(c.pending_balance), 0),
@@ -85,6 +118,89 @@ export class SalesComponent implements OnInit {
   readonly customersWithDebt = computed(() =>
     this.customers().filter((c) => Number(c.pending_balance) > 0),
   );
+
+  readonly selectedOrders = computed(() => {
+    const ids = new Set(this.selectedIds());
+    return this.orders().filter((o) => ids.has(o.id));
+  });
+
+  readonly allVisibleSelected = computed(
+    () =>
+      this.orders().length > 0 &&
+      this.orders().every((o) => this.selectedIds().includes(o.id)),
+  );
+
+  readonly canBatchConfirm = computed(() => {
+    const sel = this.selectedOrders();
+    return (
+      sel.length > 0 &&
+      sel.some((o) => o.delivery_status === 'DRAFT') &&
+      sel.every((o) => o.delivery_status !== 'CANCELLED' && o.delivery_status !== 'DELIVERED')
+    );
+  });
+
+  readonly canBatchDeliver = computed(() => {
+    const sel = this.selectedOrders();
+    return (
+      sel.length > 0 &&
+      sel.some((o) => o.delivery_status === 'DRAFT' || o.delivery_status === 'CONFIRMED') &&
+      sel.every((o) => o.delivery_status !== 'CANCELLED')
+    );
+  });
+
+  readonly selectedPendingTotal = computed(() =>
+    this.selectedOrders()
+      .filter((o) => o.delivery_status !== 'CANCELLED')
+      .reduce((acc, o) => acc + Number(o.remaining_amount), 0),
+  );
+
+  readonly canBatchPay = computed(
+    () =>
+      this.selectedOrders().length > 0 &&
+      this.selectedPendingTotal() > 0 &&
+      this.selectedOrders().every((o) => o.delivery_status !== 'CANCELLED'),
+  );
+
+  readonly orderGroups = computed<SaleOrderGroup[]>(() => {
+    const list = this.orders();
+    const mode = this.groupBy();
+    if (mode === 'NONE') {
+      return [
+        {
+          key: 'ALL',
+          label: '',
+          orders: list,
+          totalAmount: list.reduce((a, o) => a + Number(o.total_amount), 0),
+          remainingAmount: list.reduce((a, o) => a + Number(o.remaining_amount), 0),
+        },
+      ];
+    }
+
+    const buckets = new Map<string, SaleOrder[]>();
+    for (const ord of list) {
+      let label = '';
+      if (mode === 'COUNTERPARTY') {
+        label = ord.customer_name;
+      } else if (mode === 'DATE') {
+        label = ord.created_at.slice(0, 10);
+      } else if (mode === 'DELIVERY_STATUS') {
+        label = this.deliveryLabel(ord.delivery_status);
+      } else {
+        label = this.paymentLabel(ord.payment_status);
+      }
+      const arr = buckets.get(label) ?? [];
+      arr.push(ord);
+      buckets.set(label, arr);
+    }
+
+    return Array.from(buckets.entries()).map(([label, items]) => ({
+      key: label,
+      label,
+      orders: items,
+      totalAmount: items.reduce((a, o) => a + Number(o.total_amount), 0),
+      remainingAmount: items.reduce((a, o) => a + Number(o.remaining_amount), 0),
+    }));
+  });
 
   readonly draftSubtotal = computed(() =>
     this.draftLines().reduce(
@@ -130,23 +246,186 @@ export class SalesComponent implements OnInit {
     this.cashApi.listAccounts().subscribe({
       next: (accs) => {
         this.cashAccounts.set(accs);
-        if (accs.length > 0 && !this.collectionAccountId) {
-          this.collectionAccountId = accs[0].id;
+        if (accs.length > 0) {
+          if (!this.collectionAccountId) {
+            this.collectionAccountId = accs[0].id;
+          }
+          if (!this.batchCashAccountId) {
+            this.batchCashAccountId = accs[0].id;
+          }
         }
       },
     });
   }
 
   loadOrders(): void {
-    this.salesApi
-      .listOrders({
-        customerId: this.filterCustomerId || undefined,
-        deliveryStatus: this.filterDeliveryStatus || undefined,
-      })
-      .subscribe({
-        next: (list) => this.orders.set(list),
-        error: () => this.setFeedback('No se pudieron cargar los pedidos de venta.', true),
-      });
+    const filters: SaleOrderFilters = {};
+    if (this.filterCustomerId) {
+      filters.customerId = this.filterCustomerId;
+    }
+    if (this.filterStatusOption === 'NOT_CANCELLED') {
+      filters.excludeCancelled = true;
+    } else if (this.filterStatusOption !== 'ALL') {
+      filters.deliveryStatus = this.filterStatusOption;
+    }
+    if (this.filterPaymentStatus) {
+      filters.paymentStatus = this.filterPaymentStatus;
+    }
+    if (this.filterStartDate) {
+      filters.startDate = this.filterStartDate;
+    }
+    if (this.filterEndDate) {
+      filters.endDate = this.filterEndDate;
+    }
+    if (this.filterSearch.trim()) {
+      filters.search = this.filterSearch.trim();
+    }
+
+    this.salesApi.listOrders(filters).subscribe({
+      next: (list) => {
+        this.orders.set(list);
+        const visibleIds = new Set(list.map((o) => o.id));
+        this.selectedIds.update((prev) => prev.filter((id) => visibleIds.has(id)));
+      },
+      error: (err: unknown) =>
+        this.handleHttpError(err, 'No se pudieron cargar los pedidos de venta.'),
+    });
+  }
+
+  applyDatePreset(preset: 'ALL' | 'TODAY' | 'MONTH'): void {
+    this.datePreset = preset;
+    const now = new Date();
+    if (preset === 'ALL') {
+      this.filterStartDate = '';
+      this.filterEndDate = '';
+    } else if (preset === 'TODAY') {
+      const today = toIsoDate(now);
+      this.filterStartDate = today;
+      this.filterEndDate = today;
+    } else {
+      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+      this.filterStartDate = toIsoDate(firstDay);
+      this.filterEndDate = toIsoDate(now);
+    }
+    this.loadOrders();
+  }
+
+  onCustomDateChange(): void {
+    this.datePreset = 'CUSTOM';
+    this.loadOrders();
+  }
+
+  resetFilters(): void {
+    this.filterSearch = '';
+    this.filterCustomerId = '';
+    this.filterStatusOption = 'ALL';
+    this.filterPaymentStatus = '';
+    this.filterStartDate = '';
+    this.filterEndDate = '';
+    this.datePreset = 'ALL';
+    this.groupBy.set('NONE');
+    this.loadOrders();
+  }
+
+  isSelected(orderId: string): boolean {
+    return this.selectedIds().includes(orderId);
+  }
+
+  toggleSelection(orderId: string): void {
+    this.selectedIds.update((prev) =>
+      prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId],
+    );
+  }
+
+  toggleSelectAll(): void {
+    if (this.allVisibleSelected()) {
+      this.selectedIds.set([]);
+    } else {
+      this.selectedIds.set(this.orders().map((o) => o.id));
+    }
+  }
+
+  clearSelection(): void {
+    this.selectedIds.set([]);
+  }
+
+  onBatchConfirm(): void {
+    const ids = this.selectedIds();
+    if (ids.length === 0 || this.isSubmitting()) {
+      return;
+    }
+    this.isSubmitting.set(true);
+    this.salesApi.batchConfirmOrders(ids).subscribe({
+      next: (res) => {
+        this.isSubmitting.set(false);
+        this.clearSelection();
+        this.loadOrders();
+        this.setFeedback(
+          `${res.processed_count} pedido(s) de venta marcados como CONFIRMADOS.`,
+          false,
+        );
+      },
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        this.handleHttpError(err, 'No se pudieron confirmar los pedidos seleccionados.');
+      },
+    });
+  }
+
+  onBatchDeliver(): void {
+    const ids = this.selectedIds();
+    if (ids.length === 0 || this.isSubmitting()) {
+      return;
+    }
+    this.isSubmitting.set(true);
+    this.salesApi.batchDeliverOrders(ids).subscribe({
+      next: (res) => {
+        this.isSubmitting.set(false);
+        this.clearSelection();
+        this.loadOrders();
+        this.loadReferenceData();
+        this.setFeedback(
+          `${res.processed_count} pedido(s) marcados como ENTREGADOS (-Stock descontado).`,
+          false,
+        );
+      },
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        this.handleHttpError(err, 'No se pudieron marcar como entregados.');
+      },
+    });
+  }
+
+  onBatchPay(): void {
+    const ids = this.selectedIds();
+    if (ids.length === 0 || !this.batchCashAccountId || this.isSubmitting()) {
+      return;
+    }
+    this.isSubmitting.set(true);
+    this.salesApi.batchPayOrders(ids, this.batchCashAccountId).subscribe({
+      next: (res) => {
+        this.isSubmitting.set(false);
+        this.clearSelection();
+        this.loadOrders();
+        this.loadReferenceData();
+        this.setFeedback(
+          `Cobro masivo registrado para ${res.processed_count} pedido(s) en la caja elegida.`,
+          false,
+        );
+      },
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        this.handleHttpError(err, 'No se pudo registrar el cobro masivo.');
+      },
+    });
+  }
+
+  onBatchPrint(): void {
+    const targets = this.selectedOrders();
+    if (targets.length === 0) {
+      return;
+    }
+    this.selectedInvoices.set(targets.map((o) => this.mapOrderToInvoice(o)));
   }
 
   onCreateCustomer(): void {
@@ -264,7 +543,7 @@ export class SalesComponent implements OnInit {
     );
   }
 
-  onSubmitOrder(): void {
+  onSubmitOrder(initialStatus: OrderDeliveryStatus = 'DRAFT'): void {
     if (!this.canSaveOrder()) {
       return;
     }
@@ -272,6 +551,7 @@ export class SalesComponent implements OnInit {
     this.salesApi
       .createOrder({
         customer_id: this.selectedCustomerId,
+        initial_status: initialStatus,
         lines: this.draftLines().map((l) => ({
           product_id: l.product_id,
           quantity: Math.trunc(Number(l.quantity)),
@@ -288,7 +568,10 @@ export class SalesComponent implements OnInit {
           this.showOrderForm.set(false);
           this.loadOrders();
           this.loadReferenceData();
-          this.setFeedback(`Pedido de venta para '${created.customer_name}' confirmado.`, false);
+          this.setFeedback(
+            `Pedido ${created.order_number} para '${created.customer_name}' registrado.`,
+            false,
+          );
         },
         error: (err: unknown) => {
           this.isSubmitting.set(false);
@@ -297,13 +580,23 @@ export class SalesComponent implements OnInit {
       });
   }
 
+  onConfirmOrder(order: SaleOrder): void {
+    this.salesApi.confirmOrder(order.id).subscribe({
+      next: () => {
+        this.loadOrders();
+        this.setFeedback(`Pedido ${order.order_number} marcado como CONFIRMADO.`, false);
+      },
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudo confirmar el pedido.'),
+    });
+  }
+
   onDeliverOrder(order: SaleOrder): void {
     this.salesApi.deliverOrder(order.id).subscribe({
       next: () => {
         this.loadOrders();
         this.loadReferenceData();
         this.setFeedback(
-          `Pedido entregado a '${order.customer_name}' (-Stock descontado).`,
+          `Pedido ${order.order_number} entregado a '${order.customer_name}' (-Stock descontado).`,
           false,
         );
       },
@@ -316,7 +609,7 @@ export class SalesComponent implements OnInit {
       next: () => {
         this.loadOrders();
         this.loadReferenceData();
-        this.setFeedback('Pedido de venta cancelado.', false);
+        this.setFeedback(`Pedido ${order.order_number} cancelado.`, false);
       },
       error: (err: unknown) => this.handleHttpError(err, 'No se pudo cancelar el pedido.'),
     });
@@ -364,8 +657,32 @@ export class SalesComponent implements OnInit {
   }
 
   openInvoiceViewer(order: SaleOrder): void {
-    this.selectedInvoice.set({
+    this.selectedInvoices.set([this.mapOrderToInvoice(order)]);
+  }
+
+  deliveryLabel(status: OrderDeliveryStatus): string {
+    const map: Record<OrderDeliveryStatus, string> = {
+      DRAFT: 'Por confirmar',
+      CONFIRMED: 'Confirmado (Por entregar)',
+      DELIVERED: 'Entregado (-Stock)',
+      CANCELLED: 'Cancelado',
+    };
+    return map[status];
+  }
+
+  paymentLabel(status: PaymentStatus): string {
+    const map: Record<PaymentStatus, string> = {
+      PENDING: 'En Cta. Cte. (Debe)',
+      PARTIAL: 'Pago Parcial',
+      PAID: 'Cobrado',
+    };
+    return map[status];
+  }
+
+  private mapOrderToInvoice(order: SaleOrder): InvoiceViewerData {
+    return {
       id: order.id,
+      order_number: order.order_number,
       counterparty_name: order.customer_name,
       created_at: order.created_at,
       delivery_status: order.delivery_status,
@@ -387,25 +704,7 @@ export class SalesComponent implements OnInit {
         discount_percent: l.discount_percent,
         line_total: l.line_total,
       })),
-    });
-  }
-
-  deliveryLabel(status: OrderDeliveryStatus): string {
-    const map: Record<OrderDeliveryStatus, string> = {
-      CONFIRMED: 'Confirmado (Para repartir)',
-      DELIVERED: 'Entregado (-Stock)',
-      CANCELLED: 'Cancelado',
     };
-    return map[status];
-  }
-
-  paymentLabel(status: PaymentStatus): string {
-    const map: Record<PaymentStatus, string> = {
-      PENDING: 'En Cta. Cte. (Debe)',
-      PARTIAL: 'Pago Parcial',
-      PAID: 'Cobrado',
-    };
-    return map[status];
   }
 
   private handleHttpError(err: unknown, fallback: string): void {
