@@ -1,14 +1,15 @@
-"""DTOs de la capa de Aplicación para estado y módulos del sistema."""
+"""DTOs de la capa de Aplicación para estado y navegación modular del sistema."""
 
 from pydantic import BaseModel
 
 
 class ModuleSummaryDto(BaseModel):
-    """Resumen de un módulo funcional del ERP."""
+    """Resumen navegable de un módulo funcional del ERP."""
 
     key: str
     name: str
     description: str
+    route: str
     status: str
 
 

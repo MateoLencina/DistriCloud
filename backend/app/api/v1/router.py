@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from app.api.v1.endpoints import auth, cash, catalog, health, purchases, sales
+from app.api.v1.endpoints import auth, cash, catalog, health, purchases, reports, sales
 
 api_v1_router = APIRouter(prefix="/api/v1")
 api_v1_router.include_router(health.router)
@@ -11,3 +11,4 @@ api_v1_router.include_router(catalog.router)
 api_v1_router.include_router(cash.router)
 api_v1_router.include_router(purchases.router)
 api_v1_router.include_router(sales.router)
+api_v1_router.include_router(reports.router)

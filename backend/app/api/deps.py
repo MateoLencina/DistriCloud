@@ -10,6 +10,7 @@ from app.application.services.auth_service import AuthService
 from app.application.services.cash_service import CashService
 from app.application.services.catalog_service import CatalogService
 from app.application.services.purchase_service import PurchaseService
+from app.application.services.reports_service import ReportsService
 from app.application.services.sales_service import SalesService
 from app.core.config import Settings, get_settings
 from app.domain.entities.user import User
@@ -125,3 +126,20 @@ def get_sales_service(session: DbSessionDep) -> SalesService:
 
 
 SalesServiceDep = Annotated[SalesService, Depends(get_sales_service)]
+
+
+def get_reports_service(session: DbSessionDep) -> ReportsService:
+    """Construye ReportsService leyendo sobre la sesión SQLAlchemy actual."""
+    return ReportsService(
+        product_repo=SqlAlchemyProductRepository(session),
+        customer_repo=SqlAlchemyCustomerRepository(session),
+        sale_order_repo=SqlAlchemySaleOrderRepository(session),
+        supplier_repo=SqlAlchemySupplierRepository(session),
+        purchase_order_repo=SqlAlchemyPurchaseOrderRepository(session),
+        cash_account_repo=SqlAlchemyCashAccountRepository(session),
+        expense_category_repo=SqlAlchemyExpenseCategoryRepository(session),
+        cash_movement_repo=SqlAlchemyCashMovementRepository(session),
+    )
+
+
+ReportsServiceDep = Annotated[ReportsService, Depends(get_reports_service)]
