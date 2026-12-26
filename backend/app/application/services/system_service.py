@@ -1,10 +1,10 @@
-"""Caso de uso / Servicio de Aplicación para consulta de estado y arquitectura modular."""
+"""Caso de uso / Servicio de Aplicación para consulta de estado y navegación modular."""
 
 from app.application.dtos.system_dto import ModuleSummaryDto, SystemOverviewDto
 
 
 class SystemStatusService:
-    """Provee metadatos del sistema y el catálogo de módulos diferenciados del ERP."""
+    """Provee metadatos del sistema y el catálogo de módulos interactivos del ERP."""
 
     def __init__(self, app_name: str, version: str, environment: str) -> None:
         self._app_name = app_name
@@ -17,9 +17,10 @@ class SystemStatusService:
                 key="catalog-stock",
                 name="Catálogo y Stock",
                 description=(
-                    "Productos con costo, margen, precio de venta, promos por bulto y Kardex."
+                    "Productos con doble costo comparativo, margen automático, redondeo y Kardex."
                 ),
-                status="planned-iteration-1",
+                route="/catalogo",
+                status="Activo",
             ),
             ModuleSummaryDto(
                 key="purchases",
@@ -27,7 +28,8 @@ class SystemStatusService:
                 description=(
                     "Compras a proveedores: Confirmado -> Entregado suma stock, pagos restan Caja."
                 ),
-                status="planned-iteration-2",
+                route="/compras",
+                status="Activo",
             ),
             ModuleSummaryDto(
                 key="sales",
@@ -35,23 +37,26 @@ class SystemStatusService:
                 description=(
                     "Ventas a kioscos: Confirmado -> Entregado resta stock, cobros y cta. cte."
                 ),
-                status="planned-iteration-2",
+                route="/ventas",
+                status="Activo",
             ),
             ModuleSummaryDto(
                 key="cash-expenses",
                 name="Cajas y Gastos",
                 description=(
-                    "Arqueo en efectivo y cuentas digitales, gastos operativos y transferencias."
+                    "Efectivo y cuentas MP renombrables, categorías de gastos y transferencias."
                 ),
-                status="planned-iteration-2-3",
+                route="/cajas",
+                status="Activo",
             ),
             ModuleSummaryDto(
                 key="reports",
                 name="Informes Gerenciales",
                 description=(
-                    "Deudas en cuenta corriente, ganancia neta real, valorización y rankings."
+                    "Ganancia neta real, cuentas corrientes, flujo de cajas, stock y rankings."
                 ),
-                status="planned-iteration-3",
+                route="/informes",
+                status="Activo",
             ),
         ]
         return SystemOverviewDto(

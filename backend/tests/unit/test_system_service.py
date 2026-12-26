@@ -20,3 +20,5 @@ def test_system_status_service_returns_differentiated_erp_modules() -> None:
     assert "catalog-stock" in keys
     assert "cash-expenses" in keys
     assert "reports" in keys
+    assert all(module.status == "Activo" for module in overview.modules)
+    assert all(module.route.startswith("/") for module in overview.modules)
