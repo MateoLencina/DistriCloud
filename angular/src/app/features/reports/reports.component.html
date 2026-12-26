@@ -1,0 +1,331 @@
+<div class="reports-page">
+  <header class="action-bar">
+    <div>
+      <h1>Informes Gerenciales y Resultados</h1>
+      <p class="subtitle">
+        Ganancia neta real (con costos históricos), cuentas corrientes, flujo de cajas, stock y
+        rankings.
+      </p>
+    </div>
+
+    <div class="date-filters">
+      <label>
+        Desde:
+        <input type="date" [(ngModel)]="startDate" />
+      </label>
+      <label>
+        Hasta:
+        <input type="date" [(ngModel)]="endDate" />
+      </label>
+      <button type="button" class="btn-primary" (click)="loadReport()">Filtrar</button>
+      <button type="button" class="btn-secondary" (click)="applyCurrentMonth()">Este mes</button>
+      <button type="button" class="btn-secondary" (click)="clearDates()">Todo</button>
+    </div>
+  </header>
+
+  @if (errorMessage()) {
+    <div class="error-banner" role="alert">{{ errorMessage() }}</div>
+  }
+
+  @if (report(); as r) {
+    <section class="kpi-grid" aria-label="Indicadores principales">
+      <article class="kpi-card" [class.neg-border]="isNegative(r.profit.net_profit)">
+        <span class="kpi-label">Ganancia Neta Real ({{ r.profit.delivered_orders_count }} entregas)</span>
+        <strong class="kpi-value" [class.neg]="isNegative(r.profit.net_profit)">
+          {{ r.profit.net_profit | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+        </strong>
+        <small>
+          Bruta: {{ r.profit.gross_profit | currency: 'ARS' : 'symbol-narrow' : '1.0-0' }} | Gastos:
+          -{{ r.profit.operating_expenses | currency: 'ARS' : 'symbol-narrow' : '1.0-0' }}
+        </small>
+      </article>
+
+      <article class="kpi-card">
+        <span class="kpi-label">A Cobrar en Cta. Cte. (Clientes)</span>
+        <strong class="kpi-value">
+          {{
+            r.credit_balances.total_receivable_from_customers
+              | currency: 'ARS' : 'symbol-narrow' : '1.2-2'
+          }}
+        </strong>
+        <small>
+          A pagar proveedores:
+          {{
+            r.credit_balances.total_payable_to_suppliers
+              | currency: 'ARS' : 'symbol-narrow' : '1.0-0'
+          }}
+        </small>
+      </article>
+
+      <article class="kpi-card" [class.neg-border]="isNegative(r.cash_flow.total_cash_balance)">
+        <span class="kpi-label">Saldo Total en Cajas</span>
+        <strong class="kpi-value" [class.neg]="isNegative(r.cash_flow.total_cash_balance)">
+          {{ r.cash_flow.total_cash_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+        </strong>
+        <small>
+          Entradas: +{{ r.cash_flow.period_inflows | currency: 'ARS' : 'symbol-narrow' : '1.0-0' }} |
+          Salidas: -{{ r.cash_flow.period_outflows | currency: 'ARS' : 'symbol-narrow' : '1.0-0' }}
+        </small>
+      </article>
+
+      <article class="kpi-card">
+        <span class="kpi-label">Capital en Mercadería ({{ r.stock_valuation.total_positive_units }} u.)</span>
+        <strong class="kpi-value">
+          {{ r.stock_valuation.valuation_at_cost | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+        </strong>
+        <small>
+          Valor de venta:
+          {{
+            r.stock_valuation.valuation_at_sale_price | currency: 'ARS' : 'symbol-narrow' : '1.0-0'
+          }}
+        </small>
+      </article>
+    </section>
+
+    <div class="two-cols">
+      <section class="panel-card">
+        <h2>1. Resultado Económico y Gastos por Categoría</h2>
+        <table class="erp-table">
+          <tbody>
+            <tr>
+              <td>Ventas Entregadas en el período</td>
+              <td class="num strong">
+                {{ r.profit.delivered_sales_revenue | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+            </tr>
+            <tr>
+              <td>(-) Costo Histórico de Mercadería Vendida</td>
+              <td class="num neg">
+                -{{ r.profit.cost_of_goods_sold | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+            </tr>
+            <tr>
+              <td class="strong">(=) Ganancia Bruta Comercial</td>
+              <td class="num strong">
+                {{ r.profit.gross_profit | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+            </tr>
+            <tr>
+              <td>(-) Gastos Operativos del período</td>
+              <td class="num neg">
+                -{{ r.profit.operating_expenses | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+            </tr>
+            <tr class="highlight-row">
+              <td class="strong">(=) GANANCIA NETA REAL</td>
+              <td
+                class="num strong"
+                [class.pos]="!isNegative(r.profit.net_profit)"
+                [class.neg]="isNegative(r.profit.net_profit)"
+              >
+                {{ r.profit.net_profit | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        @if (r.profit.expenses_by_category.length > 0) {
+          <h3>Desglose de Gastos Operativos</h3>
+          <table class="erp-table">
+            <thead>
+              <tr>
+                <th>Categoría de Gasto</th>
+                <th class="num">Total Gastado</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (exp of r.profit.expenses_by_category; track exp.category_name) {
+                <tr>
+                  <td>{{ exp.category_name }}</td>
+                  <td class="num">
+                    {{ exp.total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        }
+      </section>
+
+      <section class="panel-card">
+        <h2>2. Cuentas Corrientes (Deudas Activas)</h2>
+        <h3>Clientes que nos deben (<a routerLink="/ventas">Ir a Ventas</a>)</h3>
+        <table class="erp-table">
+          <thead>
+            <tr>
+              <th>Cliente / Kiosco</th>
+              <th class="num">Pedidos</th>
+              <th class="num">Saldo a Cobrar</th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (r.credit_balances.debtor_customers.length === 0) {
+              <tr>
+                <td colspan="3" class="empty">Ningún cliente registra deuda pendiente.</td>
+              </tr>
+            }
+            @for (c of r.credit_balances.debtor_customers; track c.customer_id) {
+              <tr>
+                <td class="strong">{{ c.customer_name }}</td>
+                <td class="num">{{ c.pending_orders_count }}</td>
+                <td class="num strong neg">
+                  {{ c.pending_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+
+        <h3>Deuda pendiente con Proveedores (<a routerLink="/compras">Ir a Compras</a>)</h3>
+        <table class="erp-table">
+          <thead>
+            <tr>
+              <th>Proveedor</th>
+              <th class="num">Pedidos</th>
+              <th class="num">Saldo a Pagar</th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (r.credit_balances.creditor_suppliers.length === 0) {
+              <tr>
+                <td colspan="3" class="empty">Sin facturas pendientes con proveedores.</td>
+              </tr>
+            }
+            @for (s of r.credit_balances.creditor_suppliers; track s.supplier_id) {
+              <tr>
+                <td class="strong">{{ s.supplier_name }}</td>
+                <td class="num">{{ s.pending_orders_count }}</td>
+                <td class="num strong">
+                  {{ s.pending_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </section>
+    </div>
+
+    <div class="two-cols">
+      <section class="panel-card">
+        <h2>3. Estado de Cajas y Flujo Monetario</h2>
+        <table class="erp-table">
+          <thead>
+            <tr>
+              <th>Cuenta / Caja</th>
+              <th class="num">Saldo Actual</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (acc of r.cash_flow.accounts; track acc.account_id) {
+              <tr>
+                <td class="strong">{{ acc.name }}</td>
+                <td class="num strong" [class.neg]="isNegative(acc.current_balance)">
+                  {{ acc.current_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="panel-card">
+        <h2>4. Alertas de Stock y Recuento (<a routerLink="/catalogo">Ir a Catálogo</a>)</h2>
+        <table class="erp-table">
+          <thead>
+            <tr>
+              <th>Código</th>
+              <th>Producto</th>
+              <th class="num">En Sistema</th>
+              <th>Situación</th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (r.stock_valuation.attention_products.length === 0) {
+              <tr>
+                <td colspan="4" class="empty">Todos los productos tienen stock positivo.</td>
+              </tr>
+            }
+            @for (item of r.stock_valuation.attention_products; track item.product_id) {
+              <tr>
+                <td><code>{{ item.code }}</code></td>
+                <td class="strong">{{ item.name }}</td>
+                <td class="num strong neg">{{ item.current_stock }} u.</td>
+                <td>
+                  {{
+                    item.alert_type === 'NEGATIVE_RECOUNT'
+                      ? 'Negativo (Recontar físico)'
+                      : 'Sin stock (0 u.)'
+                  }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </section>
+    </div>
+
+    <div class="two-cols">
+      <section class="panel-card">
+        <h2>5A. Ranking de Productos Más Rentables</h2>
+        <table class="erp-table">
+          <thead>
+            <tr>
+              <th>Producto</th>
+              <th class="num">Unid.</th>
+              <th class="num">Facturado</th>
+              <th class="num">Ganancia</th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (r.rankings.top_products.length === 0) {
+              <tr>
+                <td colspan="4" class="empty">Sin entregas registradas en este período.</td>
+              </tr>
+            }
+            @for (p of r.rankings.top_products; track p.product_id) {
+              <tr>
+                <td class="strong">{{ p.product_code }} - {{ p.product_name }}</td>
+                <td class="num">{{ p.units_sold }}</td>
+                <td class="num">
+                  {{ p.net_revenue | currency: 'ARS' : 'symbol-narrow' : '1.0-0' }}
+                </td>
+                <td class="num strong pos">
+                  {{ p.estimated_gross_profit | currency: 'ARS' : 'symbol-narrow' : '1.0-0' }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <section class="panel-card">
+        <h2>5B. Ranking de Mejores Clientes (Entregas)</h2>
+        <table class="erp-table">
+          <thead>
+            <tr>
+              <th>Cliente / Kiosco</th>
+              <th class="num">Entregas</th>
+              <th class="num">Total Comprado</th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (r.rankings.top_customers.length === 0) {
+              <tr>
+                <td colspan="3" class="empty">Sin entregas registradas en este período.</td>
+              </tr>
+            }
+            @for (cust of r.rankings.top_customers; track cust.customer_id) {
+              <tr>
+                <td class="strong">{{ cust.customer_name }}</td>
+                <td class="num">{{ cust.delivered_orders_count }}</td>
+                <td class="num strong">
+                  {{ cust.total_purchased | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </section>
+    </div>
+  }
+</div>

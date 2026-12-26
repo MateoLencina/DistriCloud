@@ -1,28 +1,41 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { ModuleSummary, SystemApiService } from '../../core/services/system-api.service';
 
+const ROUTE_BY_KEY: Record<string, string> = {
+  'catalog-stock': '/catalogo',
+  purchases: '/compras',
+  sales: '/ventas',
+  'cash-expenses': '/cajas',
+  reports: '/informes',
+};
+
 @Component({
   selector: 'app-dashboard',
+  imports: [RouterLink],
   template: `
     <section class="hero-card">
       <div>
         <h1>Hola, {{ auth.currentUser()?.full_name }} — Panel DistriCloud</h1>
         <p class="subtitle">
-          ERP modular en la nube estilo Odoo: acceso multiusuario desde cualquier ciudad, con
-          separación clara entre <strong>Pedidos de Compra</strong> (Proveedores) y
+          Seleccioná cualquier módulo para operar: acceso multiusuario en la nube con separación
+          clara entre <strong>Pedidos de Compra</strong> (Proveedores) y
           <strong>Pedidos de Venta</strong> (Clientes / Kioscos).
         </p>
       </div>
     </section>
 
-    <section class="flow-comparison" aria-label="Diferenciación Compras vs Ventas">
-      <article class="flow-card purchase-card">
-        <span class="flow-tag">Módulo Proveedores</span>
+    <section class="flow-comparison" aria-label="Accesos rápidos a Compras y Ventas">
+      <a routerLink="/compras" class="flow-card purchase-card interactive-card">
+        <div class="card-head">
+          <span class="flow-tag">Módulo Proveedores</span>
+          <span class="go-arrow">Abrir Compras →</span>
+        </div>
         <h2>Pedidos de Compra</h2>
         <ul>
           <li>
-            <strong>Precio:</strong> Costo unitario (permite actualizar margen y precio de venta).
+            <strong>Precio:</strong> Costo unitario editable + descuentos por línea o globales.
           </li>
           <li>
             <strong>Entrega:</strong> Pasa de <code>CONFIRMADO</code> a <code>ENTREGADO</code> y
@@ -32,14 +45,17 @@ import { ModuleSummary, SystemApiService } from '../../core/services/system-api.
             <strong>Caja:</strong> Cada pago registrado genera un <strong>egreso</strong> de dinero.
           </li>
         </ul>
-      </article>
+      </a>
 
-      <article class="flow-card sale-card">
-        <span class="flow-tag">Módulo Clientes / Kioscos</span>
+      <a routerLink="/ventas" class="flow-card sale-card interactive-card">
+        <div class="card-head">
+          <span class="flow-tag">Módulo Clientes / Kioscos</span>
+          <span class="go-arrow sale-arrow">Abrir Ventas →</span>
+        </div>
         <h2>Pedidos de Venta</h2>
         <ul>
           <li>
-            <strong>Precio:</strong> Precio de venta + promo por bulto (congela costo histórico).
+            <strong>Precio:</strong> Precio de venta editable + descuentos (congela costo histórico).
           </li>
           <li>
             <strong>Entrega:</strong> Pasa de <code>CONFIRMADO</code> a <code>ENTREGADO</code> y
@@ -50,18 +66,19 @@ import { ModuleSummary, SystemApiService } from '../../core/services/system-api.
             corriente.
           </li>
         </ul>
-      </article>
+      </a>
     </section>
 
-    <section class="modules-grid" aria-label="Módulos del sistema">
+    <section class="modules-grid" aria-label="Todos los módulos del sistema">
       @for (mod of modules(); track mod.key) {
-        <article class="module-card">
+        <a [routerLink]="resolveRoute(mod)" class="module-card interactive-card">
           <div class="module-header">
             <h3>{{ mod.name }}</h3>
-            <span class="module-badge">{{ mod.status }}</span>
+            <span class="module-badge">{{ normalizeStatus(mod.status) }}</span>
           </div>
           <p>{{ mod.description }}</p>
-        </article>
+          <span class="module-cta">Ingresar al módulo →</span>
+        </a>
       }
     </section>
   `,
@@ -96,7 +113,24 @@ import { ModuleSummary, SystemApiService } from '../../core/services/system-api.
       gap: 1rem;
     }
 
+    .interactive-card {
+      text-decoration: none;
+      color: inherit;
+      cursor: pointer;
+      transition:
+        transform 0.16s ease,
+        box-shadow 0.16s ease,
+        border-color 0.16s ease;
+    }
+
+    .interactive-card:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 10px 22px rgba(15, 23, 42, 0.08);
+      border-color: #cbd5e1;
+    }
+
     .flow-card {
+      display: block;
       background: var(--dc-surface);
       border: 1px solid var(--dc-border);
       border-radius: 10px;
@@ -112,12 +146,28 @@ import { ModuleSummary, SystemApiService } from '../../core/services/system-api.
       border-top-color: var(--dc-sale);
     }
 
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
     .flow-tag {
       font-size: 0.75rem;
-      font-weight: 600;
+      font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.04em;
       color: var(--dc-muted);
+    }
+
+    .go-arrow {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--dc-purchase);
+    }
+
+    .sale-arrow {
+      color: var(--dc-sale);
     }
 
     .flow-card h2 {
@@ -139,10 +189,14 @@ import { ModuleSummary, SystemApiService } from '../../core/services/system-api.
     }
 
     .module-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
       background: var(--dc-surface);
       border: 1px solid var(--dc-border);
       border-radius: 10px;
       padding: 1.15rem;
+      gap: 0.65rem;
     }
 
     .module-header {
@@ -150,7 +204,6 @@ import { ModuleSummary, SystemApiService } from '../../core/services/system-api.
       justify-content: space-between;
       align-items: center;
       gap: 0.5rem;
-      margin-bottom: 0.5rem;
     }
 
     .module-header h3 {
@@ -160,10 +213,11 @@ import { ModuleSummary, SystemApiService } from '../../core/services/system-api.
 
     .module-badge {
       font-size: 0.72rem;
-      background: #f1f5f9;
-      color: var(--dc-muted);
-      padding: 0.2rem 0.5rem;
-      border-radius: 6px;
+      font-weight: 600;
+      background: #ecfdf5;
+      color: #065f46;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
     }
 
     .module-card p {
@@ -171,6 +225,12 @@ import { ModuleSummary, SystemApiService } from '../../core/services/system-api.
       font-size: 0.88rem;
       color: var(--dc-muted);
       line-height: 1.45;
+    }
+
+    .module-cta {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--dc-topbar-bg);
     }
   `,
 })
@@ -182,32 +242,37 @@ export class DashboardComponent implements OnInit {
     {
       key: 'catalog-stock',
       name: 'Catálogo y Stock',
-      description: 'Productos con costo, margen, precio de venta, promos por bulto y Kardex.',
-      status: 'Iteración 1',
+      description: 'Productos con doble costo comparativo, margen automático, redondeo y Kardex.',
+      route: '/catalogo',
+      status: 'Activo',
     },
     {
       key: 'purchases',
       name: 'Pedidos de Compra',
       description: 'Compras a proveedores: Confirmado → Entregado (+Stock) y pagos (-Caja).',
-      status: 'Iteración 2',
+      route: '/compras',
+      status: 'Activo',
     },
     {
       key: 'sales',
-      name: 'Pedidos de Venta',
+      name: 'Pedidos de Venta y Cta. Cte.',
       description: 'Ventas a kioscos: Confirmado → Entregado (-Stock), cobros y cuenta corriente.',
-      status: 'Iteración 2',
+      route: '/ventas',
+      status: 'Activo',
     },
     {
       key: 'cash-expenses',
       name: 'Cajas y Gastos',
       description: 'Saldos reales en efectivo y cuentas digitales, gastos operativos y arqueo.',
-      status: 'Iteración 2-3',
+      route: '/cajas',
+      status: 'Activo',
     },
     {
       key: 'reports',
-      name: 'Informes',
-      description: 'Cuentas corrientes, ganancia neta real, valorización de stock y rankings.',
-      status: 'Iteración 3',
+      name: 'Informes Gerenciales',
+      description: 'Ganancia neta real, cuentas corrientes, flujo de cajas, stock y rankings.',
+      route: '/informes',
+      status: 'Activo',
     },
   ]);
 
@@ -219,5 +284,13 @@ export class DashboardComponent implements OnInit {
         }
       },
     });
+  }
+
+  resolveRoute(mod: ModuleSummary): string {
+    return mod.route || ROUTE_BY_KEY[mod.key] || '/';
+  }
+
+  normalizeStatus(raw: string): string {
+    return raw.startsWith('planned') ? 'Activo' : raw;
   }
 }

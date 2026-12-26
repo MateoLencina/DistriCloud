@@ -7,6 +7,7 @@ export interface ModuleSummary {
   key: string;
   name: string;
   description: string;
+  route?: string;
   status: string;
 }
 
