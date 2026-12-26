@@ -1,9 +1,13 @@
-"""Casos de uso de Clientes, Pedidos de Venta, Entregas (-Stock) y Cuenta Corriente (HU-04)."""
+"""Casos de uso de Clientes, Pedidos de Venta, acciones masivas y Cuenta Corriente (#15)."""
 
+from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
 from app.application.dtos.sales_dto import (
+    BatchSaleOperationResultDto,
+    BatchSaleOrderIdsDto,
+    BatchSalePaymentDto,
     CreateCustomerDto,
     CreateSaleOrderDto,
     CustomerResponseDto,
@@ -26,12 +30,39 @@ from app.application.interfaces.sales_repository import (
 from app.domain.entities.cash import CashMovement
 from app.domain.entities.catalog import Product, StockMovement, quantize_money
 from app.domain.entities.sales import Customer, SaleOrder, SaleOrderLine
-from app.domain.enums import CashMovementType, OrderDeliveryStatus, StockMovementType
-from app.domain.exceptions import DuplicateEntityError, NotFoundError
+from app.domain.enums import (
+    CashMovementType,
+    OrderDeliveryStatus,
+    PaymentStatus,
+    StockMovementType,
+)
+from app.domain.exceptions import (
+    BusinessRuleViolationError,
+    DuplicateEntityError,
+    NotFoundError,
+)
+
+
+def _matches_sale_search(
+    order: SaleOrder,
+    customer_name: str,
+    products_info: dict[UUID, tuple[str, str]],
+    term: str,
+) -> bool:
+    needle = term.lower()
+    if needle in order.order_number.lower() or needle in customer_name.lower():
+        return True
+    if order.notes and needle in order.notes.lower():
+        return True
+    for line in order.lines:
+        code, name = products_info.get(line.product_id, ("", ""))
+        if needle in code.lower() or needle in name.lower():
+            return True
+    return False
 
 
 class SalesService:
-    """Orquesta Clientes, Pedidos de Venta con descuentos, entregas (-Stock) y cobros (+Caja)."""
+    """Orquesta Clientes, Pedidos de Venta, acciones masivas, entregas (-Stock) y cobros."""
 
     def __init__(
         self,
@@ -100,6 +131,13 @@ class SalesService:
     def create_sale_order(
         self, dto: CreateSaleOrderDto, actor_id: UUID
     ) -> SaleOrderResponseDto:
+        if dto.initial_status not in (
+            OrderDeliveryStatus.DRAFT,
+            OrderDeliveryStatus.CONFIRMED,
+        ):
+            raise BusinessRuleViolationError(
+                "Un nuevo pedido de venta solo puede iniciar en estado Presupuesto o Confirmado."
+            )
         customer = self._require_customer(dto.customer_id)
 
         products_info: dict[UUID, tuple[str, str]] = {}
@@ -122,6 +160,8 @@ class SalesService:
             customer_id=customer.id,
             lines=order_lines,
             created_by_id=actor_id,
+            order_number=self._order_repo.next_order_number(),
+            delivery_status=dto.initial_status,
             global_discount_percent=dto.global_discount_percent,
             global_discount_amount=dto.global_discount_amount,
             notes=dto.notes,
@@ -133,17 +173,24 @@ class SalesService:
             products_info=products_info,
         )
 
+    def confirm_order(self, order_id: UUID) -> SaleOrderResponseDto:
+        """Confirma un pedido de venta (DRAFT -> CONFIRMED) sin descontar aún Stock."""
+        order = self._require_order(order_id)
+        customer = self._require_customer(order.customer_id)
+        order.confirm()
+        saved = self._order_repo.save(order, commit=True)
+        return self._to_response_dto(saved, customer_name=customer.name)
+
     def mark_order_delivered(
         self, order_id: UUID, actor_id: UUID
     ) -> SaleOrderResponseDto:
-        """Valida stock suficiente (RN-05), descuenta unidades + Kardex y marca DELIVERED (ACID)."""
+        """Descuenta unidades del Stock + Kardex y marca el pedido como DELIVERED (ACID)."""
         order = self._require_order(order_id)
         customer = self._require_customer(order.customer_id)
 
         order.mark_delivered()
         products_info: dict[UUID, tuple[str, str]] = {}
 
-        # Agrupar validacion y descuento real sobre cada producto en la misma transaccion
         loaded_products: dict[UUID, Product] = {}
         for line in order.lines:
             product = loaded_products.get(line.product_id) or self._require_product(
@@ -159,7 +206,7 @@ class SalesService:
                     quantity_delta=-line.quantity,
                     resulting_stock=resulting_stock,
                     created_by_id=actor_id,
-                    notes=f"Entrega Pedido de Venta ({customer.name})",
+                    notes=f"Entrega {order.order_number} ({customer.name})",
                 ),
                 commit=False,
             )
@@ -206,12 +253,167 @@ class SalesService:
                 resulting_balance=resulting_balance,
                 created_by_id=actor_id,
                 sale_order_id=order.id,
-                description=f"Cobro venta a {customer.name}{note_detail}",
+                description=f"Cobro {order.order_number} a {customer.name}{note_detail}",
             ),
             commit=False,
         )
         saved_order = self._order_repo.save(order, commit=True)
         return self._to_response_dto(saved_order, customer_name=customer.name)
+
+    def batch_confirm_orders(
+        self, dto: BatchSaleOrderIdsDto
+    ) -> BatchSaleOperationResultDto:
+        """Confirma en lote los pedidos seleccionados (DRAFT -> CONFIRMED; omite ya confirmados)."""
+        unique_ids = list(dict.fromkeys(dto.order_ids))
+        orders = [self._require_order(oid) for oid in unique_ids]
+        for order in orders:
+            if order.delivery_status == OrderDeliveryStatus.CANCELLED:
+                raise BusinessRuleViolationError(
+                    f"El pedido {order.order_number} está cancelado y no puede confirmarse."
+                )
+            if order.delivery_status == OrderDeliveryStatus.DELIVERED:
+                raise BusinessRuleViolationError(
+                    f"El pedido {order.order_number} ya fue entregado."
+                )
+
+        to_confirm = [o for o in orders if o.delivery_status == OrderDeliveryStatus.DRAFT]
+        updated_by_id: dict[UUID, SaleOrder] = {o.id: o for o in orders}
+        for idx, order in enumerate(to_confirm):
+            order.confirm()
+            is_last = idx == len(to_confirm) - 1
+            updated_by_id[order.id] = self._order_repo.save(order, commit=is_last)
+
+        customers_map = {c.id: c.name for c in self._customer_repo.list_all()}
+        products_info = {p.id: (p.code, p.name) for p in self._product_repo.list_all()}
+        return BatchSaleOperationResultDto(
+            processed_count=len(to_confirm),
+            orders=[
+                SaleOrderResponseDto.from_entity(
+                    updated_by_id[oid],
+                    customer_name=customers_map.get(
+                        updated_by_id[oid].customer_id, "Cliente"
+                    ),
+                    products_info=products_info,
+                )
+                for oid in unique_ids
+            ],
+        )
+
+    def batch_deliver_orders(
+        self, dto: BatchSaleOrderIdsDto, actor_id: UUID
+    ) -> BatchSaleOperationResultDto:
+        """Marca como ENTREGADOS los pedidos seleccionados (-Stock + Kardex sin duplicar)."""
+        unique_ids = list(dict.fromkeys(dto.order_ids))
+        orders = [self._require_order(oid) for oid in unique_ids]
+        for order in orders:
+            if order.delivery_status == OrderDeliveryStatus.CANCELLED:
+                raise BusinessRuleViolationError(
+                    f"El pedido {order.order_number} está cancelado y no puede entregarse."
+                )
+
+        customers_map = {c.id: c.name for c in self._customer_repo.list_all()}
+        to_deliver = [
+            o for o in orders if o.delivery_status != OrderDeliveryStatus.DELIVERED
+        ]
+        loaded_products: dict[UUID, Product] = {}
+        updated_by_id: dict[UUID, SaleOrder] = {o.id: o for o in orders}
+
+        for idx, order in enumerate(to_deliver):
+            cust_name = customers_map.get(order.customer_id, "Cliente")
+            order.mark_delivered()
+            for line in order.lines:
+                product = loaded_products.get(line.product_id) or self._require_product(
+                    line.product_id
+                )
+                loaded_products[product.id] = product
+                resulting_stock = product.apply_stock_delta(-line.quantity)
+                self._product_repo.save(product, commit=False)
+                self._stock_movement_repo.save(
+                    StockMovement(
+                        product_id=product.id,
+                        movement_type=StockMovementType.SALE_DELIVERY,
+                        quantity_delta=-line.quantity,
+                        resulting_stock=resulting_stock,
+                        created_by_id=actor_id,
+                        notes=f"Entrega masiva {order.order_number} ({cust_name})",
+                    ),
+                    commit=False,
+                )
+            is_last = idx == len(to_deliver) - 1
+            updated_by_id[order.id] = self._order_repo.save(order, commit=is_last)
+
+        products_info = {p.id: (p.code, p.name) for p in self._product_repo.list_all()}
+        return BatchSaleOperationResultDto(
+            processed_count=len(to_deliver),
+            orders=[
+                SaleOrderResponseDto.from_entity(
+                    updated_by_id[oid],
+                    customer_name=customers_map.get(
+                        updated_by_id[oid].customer_id, "Cliente"
+                    ),
+                    products_info=products_info,
+                )
+                for oid in unique_ids
+            ],
+        )
+
+    def batch_pay_orders(
+        self, dto: BatchSalePaymentDto, actor_id: UUID
+    ) -> BatchSaleOperationResultDto:
+        """Cobra el saldo pendiente completo de todos los pedidos de venta seleccionados (ACID)."""
+        account = self._cash_account_repo.get_by_id(dto.cash_account_id)
+        if account is None:
+            raise NotFoundError("La caja o cuenta seleccionada no existe.")
+
+        unique_ids = list(dict.fromkeys(dto.order_ids))
+        orders = [self._require_order(oid) for oid in unique_ids]
+        for order in orders:
+            if order.delivery_status == OrderDeliveryStatus.CANCELLED:
+                raise BusinessRuleViolationError(
+                    f"El pedido {order.order_number} está cancelado y no admite cobros."
+                )
+
+        customers_map = {c.id: c.name for c in self._customer_repo.list_all()}
+        to_pay = [o for o in orders if o.remaining_amount > Decimal("0.00")]
+        clean_desc = dto.description.strip() if dto.description else ""
+        note_detail = f" - {clean_desc}" if clean_desc else ""
+        updated_by_id: dict[UUID, SaleOrder] = {o.id: o for o in orders}
+
+        if to_pay:
+            for order in to_pay:
+                amount = order.remaining_amount
+                cust_name = customers_map.get(order.customer_id, "Cliente")
+                order.register_payment(amount)
+                resulting_balance = account.credit(amount)
+                self._cash_movement_repo.save(
+                    CashMovement(
+                        cash_account_id=account.id,
+                        movement_type=CashMovementType.CUSTOMER_PAYMENT,
+                        amount=amount,
+                        resulting_balance=resulting_balance,
+                        created_by_id=actor_id,
+                        sale_order_id=order.id,
+                        description=f"Cobro masivo {order.order_number} a {cust_name}{note_detail}",
+                    ),
+                    commit=False,
+                )
+                updated_by_id[order.id] = self._order_repo.save(order, commit=False)
+            self._cash_account_repo.save(account, commit=True)
+
+        products_info = {p.id: (p.code, p.name) for p in self._product_repo.list_all()}
+        return BatchSaleOperationResultDto(
+            processed_count=len(to_pay),
+            orders=[
+                SaleOrderResponseDto.from_entity(
+                    updated_by_id[oid],
+                    customer_name=customers_map.get(
+                        updated_by_id[oid].customer_id, "Cliente"
+                    ),
+                    products_info=products_info,
+                )
+                for oid in unique_ids
+            ],
+        )
 
     def get_sale_order(self, order_id: UUID) -> SaleOrderResponseDto:
         order = self._require_order(order_id)
@@ -222,21 +424,48 @@ class SalesService:
         self,
         customer_id: UUID | None = None,
         delivery_status: OrderDeliveryStatus | None = None,
+        exclude_cancelled: bool = False,
+        payment_status: PaymentStatus | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        search: str | None = None,
     ) -> list[SaleOrderResponseDto]:
+        if start_date is not None and end_date is not None and start_date > end_date:
+            raise BusinessRuleViolationError(
+                "La fecha 'Desde' no puede ser posterior a la fecha 'Hasta'."
+            )
         customers_map = {c.id: c.name for c in self._customer_repo.list_all()}
         products_info = {p.id: (p.code, p.name) for p in self._product_repo.list_all()}
         orders = self._order_repo.list_all(
             customer_id=customer_id,
             delivery_status=delivery_status,
         )
-        return [
-            SaleOrderResponseDto.from_entity(
-                o,
-                customer_name=customers_map.get(o.customer_id, "Cliente"),
-                products_info=products_info,
+
+        clean_search = search.strip() if search and search.strip() else None
+        filtered: list[SaleOrderResponseDto] = []
+        for order in orders:
+            if exclude_cancelled and order.delivery_status == OrderDeliveryStatus.CANCELLED:
+                continue
+            if payment_status is not None and order.payment_status != payment_status:
+                continue
+            order_day = order.created_at.date()
+            if start_date is not None and order_day < start_date:
+                continue
+            if end_date is not None and order_day > end_date:
+                continue
+            cust_name = customers_map.get(order.customer_id, "Cliente")
+            if clean_search is not None and not _matches_sale_search(
+                order, cust_name, products_info, clean_search
+            ):
+                continue
+            filtered.append(
+                SaleOrderResponseDto.from_entity(
+                    order,
+                    customer_name=cust_name,
+                    products_info=products_info,
+                )
             )
-            for o in orders
-        ]
+        return filtered
 
     def _calculate_customer_pending_balance(self, customer_id: UUID) -> Decimal:
         orders = self._order_repo.list_all(customer_id=customer_id)

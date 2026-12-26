@@ -20,6 +20,8 @@ class SupplierRepository(Protocol):
 class PurchaseOrderRepository(Protocol):
     def get_by_id(self, order_id: UUID) -> PurchaseOrder | None: ...
 
+    def next_order_number(self) -> str: ...
+
     def list_all(
         self,
         supplier_id: UUID | None = None,

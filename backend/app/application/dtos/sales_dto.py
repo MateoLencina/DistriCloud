@@ -58,11 +58,22 @@ class CreateSaleOrderLineDto(BaseModel):
 class CreateSaleOrderDto(BaseModel):
     customer_id: UUID
     lines: list[CreateSaleOrderLineDto] = Field(min_length=1)
+    initial_status: OrderDeliveryStatus = OrderDeliveryStatus.DRAFT
     global_discount_percent: Decimal = Field(
         default=Decimal("0"), ge=Decimal("0"), le=Decimal("100")
     )
     global_discount_amount: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     notes: str | None = Field(default=None, max_length=255)
+
+
+class BatchSaleOrderIdsDto(BaseModel):
+    order_ids: list[UUID] = Field(min_length=1)
+
+
+class BatchSalePaymentDto(BaseModel):
+    order_ids: list[UUID] = Field(min_length=1)
+    cash_account_id: UUID
+    description: str | None = Field(default=None, max_length=255)
 
 
 class RegisterSalePaymentDto(BaseModel):
@@ -104,6 +115,7 @@ class SaleOrderLineResponseDto(BaseModel):
 
 class SaleOrderResponseDto(BaseModel):
     id: UUID
+    order_number: str
     customer_id: UUID
     customer_name: str
     delivery_status: OrderDeliveryStatus
@@ -138,6 +150,7 @@ class SaleOrderResponseDto(BaseModel):
         ]
         return cls(
             id=order.id,
+            order_number=order.order_number,
             customer_id=order.customer_id,
             customer_name=customer_name,
             delivery_status=order.delivery_status,
@@ -155,3 +168,8 @@ class SaleOrderResponseDto(BaseModel):
             delivered_at=order.delivered_at,
             lines=line_dtos,
         )
+
+
+class BatchSaleOperationResultDto(BaseModel):
+    processed_count: int
+    orders: list[SaleOrderResponseDto]

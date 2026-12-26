@@ -31,6 +31,7 @@ export interface SaleOrderLine {
 
 export interface SaleOrder {
   id: string;
+  order_number: string;
   customer_id: string;
   customer_name: string;
   delivery_status: OrderDeliveryStatus;
@@ -59,6 +60,7 @@ export interface CreateSaleOrderLineRequest {
 export interface CreateSaleOrderRequest {
   customer_id: string;
   lines: CreateSaleOrderLineRequest[];
+  initial_status?: OrderDeliveryStatus;
   global_discount_percent: number;
   global_discount_amount: number;
   notes: string | null;
@@ -68,6 +70,21 @@ export interface RegisterSalePaymentRequest {
   cash_account_id: string;
   amount: number;
   description: string | null;
+}
+
+export interface SaleOrderFilters {
+  customerId?: string;
+  deliveryStatus?: OrderDeliveryStatus;
+  excludeCancelled?: boolean;
+  paymentStatus?: PaymentStatus;
+  startDate?: string;
+  endDate?: string;
+  search?: string;
+}
+
+export interface BatchSaleOperationResult {
+  processed_count: number;
+  orders: SaleOrder[];
 }
 
 export function computeNetLineTotal(

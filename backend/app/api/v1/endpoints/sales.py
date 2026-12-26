@@ -1,5 +1,6 @@
-"""Endpoints REST protegidos para Clientes (Kioscos), Pedidos de Venta y Cuenta Corriente."""
+"""Endpoints REST protegidos para Clientes (Kioscos), Pedidos de Venta y Acciones Masivas (#15)."""
 
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -7,6 +8,9 @@ from fastapi import APIRouter, Query, status
 
 from app.api.deps import CurrentUserDep, SalesServiceDep
 from app.application.dtos.sales_dto import (
+    BatchSaleOperationResultDto,
+    BatchSaleOrderIdsDto,
+    BatchSalePaymentDto,
     CreateCustomerDto,
     CreateSaleOrderDto,
     CustomerResponseDto,
@@ -14,7 +18,7 @@ from app.application.dtos.sales_dto import (
     SaleOrderResponseDto,
     UpdateCustomerDto,
 )
-from app.domain.enums import OrderDeliveryStatus
+from app.domain.enums import OrderDeliveryStatus, PaymentStatus
 
 router = APIRouter(tags=["Customers & Sales"])
 
@@ -62,17 +66,27 @@ def update_customer(
 @router.get(
     "/sale-orders",
     response_model=list[SaleOrderResponseDto],
-    summary="Listar pedidos de venta con filtro opcional por cliente o estado de entrega",
+    summary="Listar pedidos de venta con filtros avanzados estilo Odoo",
 )
 def list_sale_orders(
     _current_user: CurrentUserDep,
     service: SalesServiceDep,
     customer_id: Annotated[UUID | None, Query()] = None,
     delivery_status: Annotated[OrderDeliveryStatus | None, Query()] = None,
+    exclude_cancelled: Annotated[bool, Query()] = False,
+    payment_status: Annotated[PaymentStatus | None, Query()] = None,
+    start_date: Annotated[date | None, Query()] = None,
+    end_date: Annotated[date | None, Query()] = None,
+    search: Annotated[str | None, Query(max_length=120)] = None,
 ) -> list[SaleOrderResponseDto]:
     return service.list_sale_orders(
         customer_id=customer_id,
         delivery_status=delivery_status,
+        exclude_cancelled=exclude_cancelled,
+        payment_status=payment_status,
+        start_date=start_date,
+        end_date=end_date,
+        search=search,
     )
 
 
@@ -80,7 +94,7 @@ def list_sale_orders(
     "/sale-orders",
     response_model=SaleOrderResponseDto,
     status_code=status.HTTP_201_CREATED,
-    summary="Levantar un nuevo pedido de venta con descuentos opcionales y snapshot de costo",
+    summary="Levantar un nuevo pedido de venta con numeración S00001 correlativa",
 )
 def create_sale_order(
     payload: CreateSaleOrderDto,
@@ -88,6 +102,45 @@ def create_sale_order(
     service: SalesServiceDep,
 ) -> SaleOrderResponseDto:
     return service.create_sale_order(payload, actor_id=current_user.id)
+
+
+@router.post(
+    "/sale-orders/batch/confirm",
+    response_model=BatchSaleOperationResultDto,
+    summary="Confirmar en lote los pedidos de venta seleccionados (DRAFT -> CONFIRMED)",
+)
+def batch_confirm_sale_orders(
+    payload: BatchSaleOrderIdsDto,
+    _current_user: CurrentUserDep,
+    service: SalesServiceDep,
+) -> BatchSaleOperationResultDto:
+    return service.batch_confirm_orders(payload)
+
+
+@router.post(
+    "/sale-orders/batch/deliver",
+    response_model=BatchSaleOperationResultDto,
+    summary="Marcar como ENTREGADOS los pedidos seleccionados (-Stock + Kardex)",
+)
+def batch_deliver_sale_orders(
+    payload: BatchSaleOrderIdsDto,
+    current_user: CurrentUserDep,
+    service: SalesServiceDep,
+) -> BatchSaleOperationResultDto:
+    return service.batch_deliver_orders(payload, actor_id=current_user.id)
+
+
+@router.post(
+    "/sale-orders/batch/payments",
+    response_model=BatchSaleOperationResultDto,
+    summary="Cobrar el saldo pendiente completo de los pedidos seleccionados hacia Caja",
+)
+def batch_pay_sale_orders(
+    payload: BatchSalePaymentDto,
+    current_user: CurrentUserDep,
+    service: SalesServiceDep,
+) -> BatchSaleOperationResultDto:
+    return service.batch_pay_orders(payload, actor_id=current_user.id)
 
 
 @router.get(
@@ -104,9 +157,22 @@ def get_sale_order(
 
 
 @router.post(
+    "/sale-orders/{order_id}/confirm",
+    response_model=SaleOrderResponseDto,
+    summary="Confirmar un pedido de venta individual (DRAFT -> CONFIRMED)",
+)
+def confirm_sale_order(
+    order_id: UUID,
+    _current_user: CurrentUserDep,
+    service: SalesServiceDep,
+) -> SaleOrderResponseDto:
+    return service.confirm_order(order_id)
+
+
+@router.post(
     "/sale-orders/{order_id}/deliver",
     response_model=SaleOrderResponseDto,
-    summary="Marcar pedido como ENTREGADO (valida y descuenta Stock + registra Kardex)",
+    summary="Marcar pedido como ENTREGADO (descuenta Stock + registra Kardex)",
 )
 def deliver_sale_order(
     order_id: UUID,

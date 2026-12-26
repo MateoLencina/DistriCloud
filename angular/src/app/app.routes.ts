@@ -1,53 +1,53 @@
 import { Routes } from '@angular/router';
 import { adminGuard, authGuard, guestGuard } from './core/auth/auth.guard';
-import { LoginComponent } from './features/auth/login.component';
-import { CashComponent } from './features/cash/cash.component';
-import { CatalogComponent } from './features/catalog/catalog.component';
-import { DashboardComponent } from './features/dashboard/dashboard.component';
-import { PurchasesComponent } from './features/purchases/purchases.component';
-import { ReportsComponent } from './features/reports/reports.component';
-import { SalesComponent } from './features/sales/sales.component';
-import { UsersComponent } from './features/users/users.component';
 
 export const routes: Routes = [
   {
     path: 'login',
-    component: LoginComponent,
+    loadComponent: () =>
+      import('./features/auth/login.component').then((m) => m.LoginComponent),
     canActivate: [guestGuard],
   },
   {
     path: '',
-    component: DashboardComponent,
+    loadComponent: () =>
+      import('./features/dashboard/dashboard.component').then((m) => m.DashboardComponent),
     canActivate: [authGuard],
   },
   {
     path: 'catalogo',
-    component: CatalogComponent,
+    loadComponent: () =>
+      import('./features/catalog/catalog.component').then((m) => m.CatalogComponent),
     canActivate: [authGuard],
   },
   {
     path: 'compras',
-    component: PurchasesComponent,
+    loadComponent: () =>
+      import('./features/purchases/purchases.component').then((m) => m.PurchasesComponent),
     canActivate: [authGuard],
   },
   {
     path: 'ventas',
-    component: SalesComponent,
+    loadComponent: () =>
+      import('./features/sales/sales.component').then((m) => m.SalesComponent),
     canActivate: [authGuard],
   },
   {
     path: 'cajas',
-    component: CashComponent,
+    loadComponent: () =>
+      import('./features/cash/cash.component').then((m) => m.CashComponent),
     canActivate: [authGuard],
   },
   {
     path: 'informes',
-    component: ReportsComponent,
+    loadComponent: () =>
+      import('./features/reports/reports.component').then((m) => m.ReportsComponent),
     canActivate: [authGuard],
   },
   {
     path: 'usuarios',
-    component: UsersComponent,
+    loadComponent: () =>
+      import('./features/users/users.component').then((m) => m.UsersComponent),
     canActivate: [adminGuard],
   },
   {

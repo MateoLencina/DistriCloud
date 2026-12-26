@@ -51,6 +51,9 @@ class PurchaseOrderModel(Base):
     __tablename__ = "purchase_orders"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    order_number: Mapped[str] = mapped_column(
+        String(24), unique=True, index=True, nullable=False
+    )
     supplier_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("suppliers.id", ondelete="RESTRICT"),
@@ -60,7 +63,7 @@ class PurchaseOrderModel(Base):
     delivery_status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
-        default=OrderDeliveryStatus.CONFIRMED.value,
+        default=OrderDeliveryStatus.DRAFT.value,
     )
     subtotal_amount: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False, default=Decimal("0.00")
@@ -103,6 +106,7 @@ class PurchaseOrderModel(Base):
     def to_entity(self) -> PurchaseOrder:
         return PurchaseOrder(
             id=self.id,
+            order_number=self.order_number,
             supplier_id=self.supplier_id,
             lines=[line.to_entity() for line in self.lines],
             created_by_id=self.created_by_id,

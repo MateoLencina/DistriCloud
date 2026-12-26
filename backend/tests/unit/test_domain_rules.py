@@ -14,9 +14,14 @@ def test_order_type_distinguishes_purchase_and_sale_stock_impact() -> None:
 
 
 def test_order_delivery_status_transitions() -> None:
+    assert OrderDeliveryStatus.DRAFT.can_transition_to(OrderDeliveryStatus.CONFIRMED) is True
+    assert OrderDeliveryStatus.DRAFT.can_transition_to(OrderDeliveryStatus.DELIVERED) is True
+    assert OrderDeliveryStatus.DRAFT.can_transition_to(OrderDeliveryStatus.CANCELLED) is True
+    assert OrderDeliveryStatus.DRAFT.can_transition_to(OrderDeliveryStatus.DRAFT) is False
     assert OrderDeliveryStatus.CONFIRMED.can_transition_to(OrderDeliveryStatus.DELIVERED) is True
     assert OrderDeliveryStatus.CONFIRMED.can_transition_to(OrderDeliveryStatus.CANCELLED) is True
     assert OrderDeliveryStatus.CONFIRMED.can_transition_to(OrderDeliveryStatus.CONFIRMED) is False
+    assert OrderDeliveryStatus.CONFIRMED.can_transition_to(OrderDeliveryStatus.DRAFT) is False
     assert OrderDeliveryStatus.DELIVERED.can_transition_to(OrderDeliveryStatus.CANCELLED) is False
     assert OrderDeliveryStatus.CANCELLED.can_transition_to(OrderDeliveryStatus.DELIVERED) is False
 

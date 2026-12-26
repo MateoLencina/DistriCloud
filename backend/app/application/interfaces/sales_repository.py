@@ -20,6 +20,8 @@ class CustomerRepository(Protocol):
 class SaleOrderRepository(Protocol):
     def get_by_id(self, order_id: UUID) -> SaleOrder | None: ...
 
+    def next_order_number(self) -> str: ...
+
     def list_all(
         self,
         customer_id: UUID | None = None,

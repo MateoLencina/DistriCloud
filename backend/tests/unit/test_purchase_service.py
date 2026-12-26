@@ -1,11 +1,14 @@
-"""Pruebas unitarias de Proveedores y Pedidos de Compra conectados a Stock y Cajas (HU-02)."""
+"""Pruebas unitarias de Proveedores y Pedidos de Compra, acciones masivas y filtros (#15)."""
 
+from datetime import date
 from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
 
 from app.application.dtos.purchase_dto import (
+    BatchPurchaseOrderIdsDto,
+    BatchPurchasePaymentDto,
     CreatePurchaseOrderDto,
     CreatePurchaseOrderLineDto,
     CreateSupplierDto,
@@ -54,9 +57,14 @@ class InMemorySupplierRepository:
 class InMemoryPurchaseOrderRepository:
     def __init__(self) -> None:
         self._items: dict[UUID, PurchaseOrder] = {}
+        self._seq = 0
 
     def get_by_id(self, order_id: UUID) -> PurchaseOrder | None:
         return self._items.get(order_id)
+
+    def next_order_number(self) -> str:
+        self._seq += 1
+        return f"P{self._seq:05d}"
 
     def list_all(
         self,
@@ -72,6 +80,8 @@ class InMemoryPurchaseOrderRepository:
 
     def save(self, order: PurchaseOrder, commit: bool = True) -> PurchaseOrder:
         _ = commit
+        if not order.order_number:
+            order.order_number = self.next_order_number()
         self._items[order.id] = order
         return order
 
@@ -129,7 +139,7 @@ def test_purchase_order_lifecycle_updates_cost_adds_stock_on_delivery_and_debits
         )
     )
 
-    # 1. Crear pedido de compra: 20 unidades a nuevo costo $600 (actualiza costo y precio venta)
+    # 1. Crear pedido de compra: nace en DRAFT con número P00001
     order = service.create_purchase_order(
         CreatePurchaseOrderDto(
             supplier_id=supplier.id,
@@ -146,12 +156,15 @@ def test_purchase_order_lifecycle_updates_cost_adds_stock_on_delivery_and_debits
         ),
         actor_id=actor_id,
     )
-    assert order.delivery_status == OrderDeliveryStatus.CONFIRMED
+    assert order.order_number == "P00001"
+    assert order.delivery_status == OrderDeliveryStatus.DRAFT
     assert order.payment_status == PaymentStatus.PENDING
     assert order.total_amount == Decimal("12000.00")
-    assert order.remaining_amount == Decimal("12000.00")
 
-    # El stock TODAVIA sigue en 10 (no entregado), pero el costo 1 y precio sugerido se actualizaron
+    # Confirmar pedido (DRAFT -> CONFIRMED): el stock TODAVIA sigue en 10
+    confirmed = service.confirm_order(order.id)
+    assert confirmed.delivery_status == OrderDeliveryStatus.CONFIRMED
+
     updated_prod = prod_repo.get_by_id(prod.id)
     assert updated_prod is not None
     assert updated_prod.current_stock == 10
@@ -174,7 +187,6 @@ def test_purchase_order_lifecycle_updates_cost_adds_stock_on_delivery_and_debits
     assert cash_acc_repo.get_by_id(caja.id).current_balance == Decimal("15000.00")
     assert len(cash_mov_repo.list_all()) == 1
 
-    # No se puede cancelar un pedido que ya tiene pagos
     with pytest.raises(BusinessRuleViolationError):
         service.cancel_order(order.id)
 
@@ -184,7 +196,6 @@ def test_purchase_order_lifecycle_updates_cost_adds_stock_on_delivery_and_debits
     assert prod_repo.get_by_id(prod.id).current_stock == 30
     assert len(stock_mov_repo.list_by_product(prod.id)) == 1
 
-    # No se puede entregar dos veces
     with pytest.raises(BusinessRuleViolationError):
         service.mark_order_delivered(order.id, actor_id=actor_id)
 
@@ -206,29 +217,98 @@ def test_purchase_order_lifecycle_updates_cost_adds_stock_on_delivery_and_debits
     assert cash_acc_repo.get_by_id(caja.id).current_balance == Decimal("8000.00")
 
 
-def test_cancel_unpaid_purchase_order_and_error_cases() -> None:
-    service, prod_repo, _, _, _ = build_purchase_context()
+def test_purchase_batch_operations_and_filters() -> None:
+    service, prod_repo, stock_mov_repo, cash_acc_repo, _ = build_purchase_context()
     actor_id = uuid4()
 
     sup = service.create_supplier(CreateSupplierDto(name="Proveedor Bebidas"))
-    prod = prod_repo.save(Product(code="2", name="Gaseosa", cost_price_1=Decimal("1000")))
+    prod = prod_repo.save(
+        Product(code="2", name="Gaseosa Cola", cost_price_1=Decimal("1000"), current_stock=5)
+    )
+    caja = cash_acc_repo.save(
+        CashAccount(
+            name="Caja",
+            account_type=CashAccountType.CASH,
+            current_balance=Decimal("50000.00"),
+        )
+    )
 
-    order = service.create_purchase_order(
+    o1 = service.create_purchase_order(
         CreatePurchaseOrderDto(
             supplier_id=sup.id,
             lines=[
                 CreatePurchaseOrderLineDto(
-                    product_id=prod.id,
-                    quantity=12,
-                    unit_cost=Decimal("1000"),
+                    product_id=prod.id, quantity=10, unit_cost=Decimal("1000")
                 )
             ],
         ),
         actor_id=actor_id,
     )
-    cancelled = service.cancel_order(order.id)
-    assert cancelled.delivery_status == OrderDeliveryStatus.CANCELLED
-    assert len(service.list_purchase_orders(supplier_id=sup.id)) == 1
+    o2 = service.create_purchase_order(
+        CreatePurchaseOrderDto(
+            supplier_id=sup.id,
+            lines=[
+                CreatePurchaseOrderLineDto(
+                    product_id=prod.id, quantity=6, unit_cost=Decimal("1000")
+                )
+            ],
+            notes="Urgente",
+        ),
+        actor_id=actor_id,
+    )
+    o3 = service.create_purchase_order(
+        CreatePurchaseOrderDto(
+            supplier_id=sup.id,
+            lines=[
+                CreatePurchaseOrderLineDto(
+                    product_id=prod.id, quantity=4, unit_cost=Decimal("1000")
+                )
+            ],
+        ),
+        actor_id=actor_id,
+    )
+    assert (o1.order_number, o2.order_number, o3.order_number) == ("P00001", "P00002", "P00003")
+    service.cancel_order(o3.id)
+
+    # Confirmacion masiva de o1 y o2 -> stock NO cambia aun (sigue en 5)
+    conf_res = service.batch_confirm_orders(BatchPurchaseOrderIdsDto(order_ids=[o1.id, o2.id]))
+    assert conf_res.processed_count == 2
+    assert prod_repo.get_by_id(prod.id).current_stock == 5
+
+    # Entrega masiva de o1 (+10) y o2 (+6) sobre el mismo producto -> stock pasa de 5 a 21
+    deliv_res = service.batch_deliver_orders(
+        BatchPurchaseOrderIdsDto(order_ids=[o1.id, o2.id]), actor_id=actor_id
+    )
+    assert deliv_res.processed_count == 2
+    assert prod_repo.get_by_id(prod.id).current_stock == 21
+    assert len(stock_mov_repo.list_by_product(prod.id)) == 2
+
+    # Si se vuelve a ejecutar entrega masiva sobre ya entregados, no duplica stock
+    repeat_deliv = service.batch_deliver_orders(
+        BatchPurchaseOrderIdsDto(order_ids=[o1.id, o2.id]), actor_id=actor_id
+    )
+    assert repeat_deliv.processed_count == 0
+    assert prod_repo.get_by_id(prod.id).current_stock == 21
+
+    # Pago masivo de o1 ($10000) y o2 ($6000) -> saldo Caja 50000 - 16000 = 34000
+    pay_res = service.batch_pay_orders(
+        BatchPurchasePaymentDto(
+            order_ids=[o1.id, o2.id],
+            cash_account_id=caja.id,
+            description="Transferencia lote",
+        ),
+        actor_id=actor_id,
+    )
+    assert pay_res.processed_count == 2
+    assert cash_acc_repo.get_by_id(caja.id).current_balance == Decimal("34000.00")
+
+    # Filtros avanzados estilo Odoo
+    today = date.today()
+    assert len(service.list_purchase_orders(exclude_cancelled=True)) == 2
+    assert len(service.list_purchase_orders(payment_status=PaymentStatus.PAID)) == 2
+    assert len(service.list_purchase_orders(search="P00002")) == 1
+    assert len(service.list_purchase_orders(search="Urgente")) == 1
+    assert len(service.list_purchase_orders(start_date=today, end_date=today)) == 3
 
     with pytest.raises(NotFoundError):
         service.get_purchase_order(uuid4())

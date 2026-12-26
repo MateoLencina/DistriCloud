@@ -38,6 +38,7 @@ class CreatePurchaseOrderLineDto(BaseModel):
 class CreatePurchaseOrderDto(BaseModel):
     supplier_id: UUID
     lines: list[CreatePurchaseOrderLineDto] = Field(min_length=1)
+    initial_status: OrderDeliveryStatus = OrderDeliveryStatus.DRAFT
     global_discount_percent: Decimal = Field(
         default=Decimal("0"), ge=Decimal("0"), le=Decimal("100")
     )
@@ -45,6 +46,16 @@ class CreatePurchaseOrderDto(BaseModel):
     notes: str | None = Field(default=None, max_length=255)
     update_product_costs: bool = True
     recalculate_sale_prices: bool = False
+
+
+class BatchPurchaseOrderIdsDto(BaseModel):
+    order_ids: list[UUID] = Field(min_length=1)
+
+
+class BatchPurchasePaymentDto(BaseModel):
+    order_ids: list[UUID] = Field(min_length=1)
+    cash_account_id: UUID
+    description: str | None = Field(default=None, max_length=255)
 
 
 class RegisterPurchasePaymentDto(BaseModel):
@@ -84,6 +95,7 @@ class PurchaseOrderLineResponseDto(BaseModel):
 
 class PurchaseOrderResponseDto(BaseModel):
     id: UUID
+    order_number: str
     supplier_id: UUID
     supplier_name: str
     delivery_status: OrderDeliveryStatus
@@ -118,6 +130,7 @@ class PurchaseOrderResponseDto(BaseModel):
         ]
         return cls(
             id=order.id,
+            order_number=order.order_number,
             supplier_id=order.supplier_id,
             supplier_name=supplier_name,
             delivery_status=order.delivery_status,
@@ -135,3 +148,8 @@ class PurchaseOrderResponseDto(BaseModel):
             delivered_at=order.delivered_at,
             lines=line_dtos,
         )
+
+
+class BatchPurchaseOperationResultDto(BaseModel):
+    processed_count: int
+    orders: list[PurchaseOrderResponseDto]

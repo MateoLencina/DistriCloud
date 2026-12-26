@@ -9,8 +9,10 @@ import { Product } from '../../core/catalog/catalog.models';
 import { PurchasesApiService } from '../../core/purchases/purchases-api.service';
 import {
   OrderDeliveryStatus,
+  OrderGroupBy,
   PaymentStatus,
   PurchaseOrder,
+  PurchaseOrderFilters,
   Supplier,
 } from '../../core/purchases/purchases.models';
 import { computeNetLineTotal } from '../../core/sales/sales.models';
@@ -25,6 +27,29 @@ export interface DraftPurchaseLine {
   quantity: number;
   unit_cost: number;
   discount_percent: number;
+}
+
+export type OrderStatusFilterOption =
+  | 'ALL'
+  | 'NOT_CANCELLED'
+  | 'DRAFT'
+  | 'CONFIRMED'
+  | 'DELIVERED'
+  | 'CANCELLED';
+
+export interface PurchaseOrderGroup {
+  key: string;
+  label: string;
+  orders: PurchaseOrder[];
+  totalAmount: number;
+  remainingAmount: number;
+}
+
+function toIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 @Component({
@@ -55,8 +80,19 @@ export class PurchasesComponent implements OnInit {
   readonly showSupplierForm = signal(false);
   newSupplierName = '';
 
+  // Filtros estilo Odoo y Agrupación
+  filterSearch = '';
   filterSupplierId = '';
-  filterDeliveryStatus: '' | OrderDeliveryStatus = '';
+  filterStatusOption: OrderStatusFilterOption = 'ALL';
+  filterPaymentStatus: '' | PaymentStatus = '';
+  filterStartDate = '';
+  filterEndDate = '';
+  datePreset: 'ALL' | 'TODAY' | 'MONTH' | 'CUSTOM' = 'ALL';
+  readonly groupBy = signal<OrderGroupBy>('NONE');
+
+  // Selección masiva con checkbox a la izquierda
+  readonly selectedIds = signal<string[]>([]);
+  batchCashAccountId = '';
 
   readonly showOrderForm = signal(false);
   selectedSupplierId = '';
@@ -72,7 +108,7 @@ export class PurchasesComponent implements OnInit {
   paymentAmount = 0;
   paymentNotes = '';
 
-  readonly selectedInvoice = signal<InvoiceViewerData | null>(null);
+  readonly selectedInvoices = signal<InvoiceViewerData[]>([]);
 
   readonly totalSupplierDebt = computed(() =>
     this.orders()
@@ -80,9 +116,93 @@ export class PurchasesComponent implements OnInit {
       .reduce((acc, o) => acc + Number(o.remaining_amount), 0),
   );
 
+  readonly selectedOrders = computed(() => {
+    const ids = new Set(this.selectedIds());
+    return this.orders().filter((o) => ids.has(o.id));
+  });
+
+  readonly allVisibleSelected = computed(
+    () =>
+      this.orders().length > 0 &&
+      this.orders().every((o) => this.selectedIds().includes(o.id)),
+  );
+
+  readonly canBatchConfirm = computed(() => {
+    const sel = this.selectedOrders();
+    return (
+      sel.length > 0 &&
+      sel.some((o) => o.delivery_status === 'DRAFT') &&
+      sel.every((o) => o.delivery_status !== 'CANCELLED' && o.delivery_status !== 'DELIVERED')
+    );
+  });
+
+  readonly canBatchDeliver = computed(() => {
+    const sel = this.selectedOrders();
+    return (
+      sel.length > 0 &&
+      sel.some((o) => o.delivery_status === 'DRAFT' || o.delivery_status === 'CONFIRMED') &&
+      sel.every((o) => o.delivery_status !== 'CANCELLED')
+    );
+  });
+
+  readonly selectedPendingTotal = computed(() =>
+    this.selectedOrders()
+      .filter((o) => o.delivery_status !== 'CANCELLED')
+      .reduce((acc, o) => acc + Number(o.remaining_amount), 0),
+  );
+
+  readonly canBatchPay = computed(
+    () =>
+      this.selectedOrders().length > 0 &&
+      this.selectedPendingTotal() > 0 &&
+      this.selectedOrders().every((o) => o.delivery_status !== 'CANCELLED'),
+  );
+
+  readonly orderGroups = computed<PurchaseOrderGroup[]>(() => {
+    const list = this.orders();
+    const mode = this.groupBy();
+    if (mode === 'NONE') {
+      return [
+        {
+          key: 'ALL',
+          label: '',
+          orders: list,
+          totalAmount: list.reduce((a, o) => a + Number(o.total_amount), 0),
+          remainingAmount: list.reduce((a, o) => a + Number(o.remaining_amount), 0),
+        },
+      ];
+    }
+
+    const buckets = new Map<string, PurchaseOrder[]>();
+    for (const ord of list) {
+      let label = '';
+      if (mode === 'COUNTERPARTY') {
+        label = ord.supplier_name;
+      } else if (mode === 'DATE') {
+        label = ord.created_at.slice(0, 10);
+      } else if (mode === 'DELIVERY_STATUS') {
+        label = this.deliveryLabel(ord.delivery_status);
+      } else {
+        label = this.paymentLabel(ord.payment_status);
+      }
+      const arr = buckets.get(label) ?? [];
+      arr.push(ord);
+      buckets.set(label, arr);
+    }
+
+    return Array.from(buckets.entries()).map(([label, items]) => ({
+      key: label,
+      label,
+      orders: items,
+      totalAmount: items.reduce((a, o) => a + Number(o.total_amount), 0),
+      remainingAmount: items.reduce((a, o) => a + Number(o.remaining_amount), 0),
+    }));
+  });
+
   readonly draftSubtotal = computed(() =>
     this.draftLines().reduce(
-      (acc, line) => acc + computeNetLineTotal(line.unit_cost, line.quantity, line.discount_percent),
+      (acc, line) =>
+        acc + computeNetLineTotal(line.unit_cost, line.quantity, line.discount_percent),
       0,
     ),
   );
@@ -95,7 +215,10 @@ export class PurchasesComponent implements OnInit {
   });
 
   readonly draftTotal = computed(() =>
-    Math.max(0, Math.round((this.draftSubtotal() - this.draftGlobalDiscount() + Number.EPSILON) * 100) / 100),
+    Math.max(
+      0,
+      Math.round((this.draftSubtotal() - this.draftGlobalDiscount() + Number.EPSILON) * 100) / 100,
+    ),
   );
 
   ngOnInit(): void {
@@ -120,23 +243,186 @@ export class PurchasesComponent implements OnInit {
     this.cashApi.listAccounts().subscribe({
       next: (accs) => {
         this.cashAccounts.set(accs);
-        if (accs.length > 0 && !this.paymentAccountId) {
-          this.paymentAccountId = accs[0].id;
+        if (accs.length > 0) {
+          if (!this.paymentAccountId) {
+            this.paymentAccountId = accs[0].id;
+          }
+          if (!this.batchCashAccountId) {
+            this.batchCashAccountId = accs[0].id;
+          }
         }
       },
     });
   }
 
   loadOrders(): void {
-    this.purchasesApi
-      .listOrders({
-        supplierId: this.filterSupplierId || undefined,
-        deliveryStatus: this.filterDeliveryStatus || undefined,
-      })
-      .subscribe({
-        next: (list) => this.orders.set(list),
-        error: () => this.setFeedback('No se pudieron cargar los pedidos de compra.', true),
-      });
+    const filters: PurchaseOrderFilters = {};
+    if (this.filterSupplierId) {
+      filters.supplierId = this.filterSupplierId;
+    }
+    if (this.filterStatusOption === 'NOT_CANCELLED') {
+      filters.excludeCancelled = true;
+    } else if (this.filterStatusOption !== 'ALL') {
+      filters.deliveryStatus = this.filterStatusOption;
+    }
+    if (this.filterPaymentStatus) {
+      filters.paymentStatus = this.filterPaymentStatus;
+    }
+    if (this.filterStartDate) {
+      filters.startDate = this.filterStartDate;
+    }
+    if (this.filterEndDate) {
+      filters.endDate = this.filterEndDate;
+    }
+    if (this.filterSearch.trim()) {
+      filters.search = this.filterSearch.trim();
+    }
+
+    this.purchasesApi.listOrders(filters).subscribe({
+      next: (list) => {
+        this.orders.set(list);
+        const visibleIds = new Set(list.map((o) => o.id));
+        this.selectedIds.update((prev) => prev.filter((id) => visibleIds.has(id)));
+      },
+      error: (err: unknown) =>
+        this.handleHttpError(err, 'No se pudieron cargar los pedidos de compra.'),
+    });
+  }
+
+  applyDatePreset(preset: 'ALL' | 'TODAY' | 'MONTH'): void {
+    this.datePreset = preset;
+    const now = new Date();
+    if (preset === 'ALL') {
+      this.filterStartDate = '';
+      this.filterEndDate = '';
+    } else if (preset === 'TODAY') {
+      const today = toIsoDate(now);
+      this.filterStartDate = today;
+      this.filterEndDate = today;
+    } else {
+      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+      this.filterStartDate = toIsoDate(firstDay);
+      this.filterEndDate = toIsoDate(now);
+    }
+    this.loadOrders();
+  }
+
+  onCustomDateChange(): void {
+    this.datePreset = 'CUSTOM';
+    this.loadOrders();
+  }
+
+  resetFilters(): void {
+    this.filterSearch = '';
+    this.filterSupplierId = '';
+    this.filterStatusOption = 'ALL';
+    this.filterPaymentStatus = '';
+    this.filterStartDate = '';
+    this.filterEndDate = '';
+    this.datePreset = 'ALL';
+    this.groupBy.set('NONE');
+    this.loadOrders();
+  }
+
+  isSelected(orderId: string): boolean {
+    return this.selectedIds().includes(orderId);
+  }
+
+  toggleSelection(orderId: string): void {
+    this.selectedIds.update((prev) =>
+      prev.includes(orderId) ? prev.filter((id) => id !== orderId) : [...prev, orderId],
+    );
+  }
+
+  toggleSelectAll(): void {
+    if (this.allVisibleSelected()) {
+      this.selectedIds.set([]);
+    } else {
+      this.selectedIds.set(this.orders().map((o) => o.id));
+    }
+  }
+
+  clearSelection(): void {
+    this.selectedIds.set([]);
+  }
+
+  onBatchConfirm(): void {
+    const ids = this.selectedIds();
+    if (ids.length === 0 || this.isSubmitting()) {
+      return;
+    }
+    this.isSubmitting.set(true);
+    this.purchasesApi.batchConfirmOrders(ids).subscribe({
+      next: (res) => {
+        this.isSubmitting.set(false);
+        this.clearSelection();
+        this.loadOrders();
+        this.setFeedback(
+          `${res.processed_count} pedido(s) de compra marcados como CONFIRMADOS.`,
+          false,
+        );
+      },
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        this.handleHttpError(err, 'No se pudieron confirmar los pedidos seleccionados.');
+      },
+    });
+  }
+
+  onBatchDeliver(): void {
+    const ids = this.selectedIds();
+    if (ids.length === 0 || this.isSubmitting()) {
+      return;
+    }
+    this.isSubmitting.set(true);
+    this.purchasesApi.batchDeliverOrders(ids).subscribe({
+      next: (res) => {
+        this.isSubmitting.set(false);
+        this.clearSelection();
+        this.loadOrders();
+        this.loadReferenceData();
+        this.setFeedback(
+          `${res.processed_count} pedido(s) recibidos como ENTREGADOS (+Stock actualizado).`,
+          false,
+        );
+      },
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        this.handleHttpError(err, 'No se pudieron marcar como entregados.');
+      },
+    });
+  }
+
+  onBatchPay(): void {
+    const ids = this.selectedIds();
+    if (ids.length === 0 || !this.batchCashAccountId || this.isSubmitting()) {
+      return;
+    }
+    this.isSubmitting.set(true);
+    this.purchasesApi.batchPayOrders(ids, this.batchCashAccountId).subscribe({
+      next: (res) => {
+        this.isSubmitting.set(false);
+        this.clearSelection();
+        this.loadOrders();
+        this.loadReferenceData();
+        this.setFeedback(
+          `Pago masivo registrado para ${res.processed_count} pedido(s) desde la cuenta elegida.`,
+          false,
+        );
+      },
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        this.handleHttpError(err, 'No se pudo registrar el pago masivo.');
+      },
+    });
+  }
+
+  onBatchPrint(): void {
+    const targets = this.selectedOrders();
+    if (targets.length === 0) {
+      return;
+    }
+    this.selectedInvoices.set(targets.map((o) => this.mapOrderToInvoice(o)));
   }
 
   onCreateSupplier(): void {
@@ -246,7 +532,7 @@ export class PurchasesComponent implements OnInit {
     );
   }
 
-  onSubmitOrder(): void {
+  onSubmitOrder(initialStatus: OrderDeliveryStatus = 'DRAFT'): void {
     if (!this.canSaveOrder()) {
       return;
     }
@@ -254,6 +540,7 @@ export class PurchasesComponent implements OnInit {
     this.purchasesApi
       .createOrder({
         supplier_id: this.selectedSupplierId,
+        initial_status: initialStatus,
         lines: this.draftLines().map((l) => ({
           product_id: l.product_id,
           quantity: Math.trunc(Number(l.quantity)),
@@ -272,7 +559,10 @@ export class PurchasesComponent implements OnInit {
           this.showOrderForm.set(false);
           this.loadOrders();
           this.loadReferenceData();
-          this.setFeedback(`Pedido de compra a '${created.supplier_name}' confirmado.`, false);
+          this.setFeedback(
+            `Pedido ${created.order_number} para '${created.supplier_name}' registrado.`,
+            false,
+          );
         },
         error: (err: unknown) => {
           this.isSubmitting.set(false);
@@ -281,13 +571,23 @@ export class PurchasesComponent implements OnInit {
       });
   }
 
+  onConfirmOrder(order: PurchaseOrder): void {
+    this.purchasesApi.confirmOrder(order.id).subscribe({
+      next: () => {
+        this.loadOrders();
+        this.setFeedback(`Pedido ${order.order_number} marcado como CONFIRMADO.`, false);
+      },
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudo confirmar el pedido.'),
+    });
+  }
+
   onDeliverOrder(order: PurchaseOrder): void {
     this.purchasesApi.deliverOrder(order.id).subscribe({
       next: () => {
         this.loadOrders();
         this.loadReferenceData();
         this.setFeedback(
-          `Mercadería de '${order.supplier_name}' marcada como ENTREGADA (+Stock sumado).`,
+          `Pedido ${order.order_number} marcado como ENTREGADO (+Stock sumado).`,
           false,
         );
       },
@@ -299,7 +599,7 @@ export class PurchasesComponent implements OnInit {
     this.purchasesApi.cancelOrder(order.id).subscribe({
       next: () => {
         this.loadOrders();
-        this.setFeedback('Pedido de compra cancelado.', false);
+        this.setFeedback(`Pedido ${order.order_number} cancelado.`, false);
       },
       error: (err: unknown) => this.handleHttpError(err, 'No se pudo cancelar el pedido.'),
     });
@@ -331,6 +631,7 @@ export class PurchasesComponent implements OnInit {
           this.isSubmitting.set(false);
           this.payingOrder.set(null);
           this.loadOrders();
+          this.loadReferenceData();
           this.setFeedback('Pago registrado y descontado de la caja seleccionada.', false);
         },
         error: (err: unknown) => {
@@ -341,8 +642,32 @@ export class PurchasesComponent implements OnInit {
   }
 
   openInvoiceViewer(order: PurchaseOrder): void {
-    this.selectedInvoice.set({
+    this.selectedInvoices.set([this.mapOrderToInvoice(order)]);
+  }
+
+  deliveryLabel(status: OrderDeliveryStatus): string {
+    const map: Record<OrderDeliveryStatus, string> = {
+      DRAFT: 'Por confirmar',
+      CONFIRMED: 'Confirmado (Por recibir)',
+      DELIVERED: 'Entregado (+Stock)',
+      CANCELLED: 'Cancelado',
+    };
+    return map[status];
+  }
+
+  paymentLabel(status: PaymentStatus): string {
+    const map: Record<PaymentStatus, string> = {
+      PENDING: 'Pendiente',
+      PARTIAL: 'Pago Parcial',
+      PAID: 'Pagado',
+    };
+    return map[status];
+  }
+
+  private mapOrderToInvoice(order: PurchaseOrder): InvoiceViewerData {
+    return {
       id: order.id,
+      order_number: order.order_number,
       counterparty_name: order.supplier_name,
       created_at: order.created_at,
       delivery_status: order.delivery_status,
@@ -364,25 +689,7 @@ export class PurchasesComponent implements OnInit {
         discount_percent: l.discount_percent,
         line_total: l.line_total,
       })),
-    });
-  }
-
-  deliveryLabel(status: OrderDeliveryStatus): string {
-    const map: Record<OrderDeliveryStatus, string> = {
-      CONFIRMED: 'Confirmado (En espera)',
-      DELIVERED: 'Entregado (+Stock)',
-      CANCELLED: 'Cancelado',
     };
-    return map[status];
-  }
-
-  paymentLabel(status: PaymentStatus): string {
-    const map: Record<PaymentStatus, string> = {
-      PENDING: 'Pendiente',
-      PARTIAL: 'Pago Parcial',
-      PAID: 'Pagado',
-    };
-    return map[status];
   }
 
   private handleHttpError(err: unknown, fallback: string): void {

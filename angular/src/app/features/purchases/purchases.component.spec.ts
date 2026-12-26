@@ -19,7 +19,7 @@ describe('PurchasesComponent', () => {
     httpMock.verify();
   });
 
-  it('creates a purchase order preloading product cost and delivers it to add stock', () => {
+  it('creates purchase orders, selects multiple via checkbox, confirms/delivers/pays/prints in batch', () => {
     const fixture = TestBed.createComponent(PurchasesComponent);
     const component = fixture.componentInstance;
     fixture.detectChanges();
@@ -61,16 +61,17 @@ describe('PurchasesComponent', () => {
     component.updateLineField(0, 'quantity', 10);
     expect(component.draftTotal()).toBe(7000);
 
-    component.onSubmitOrder();
+    component.onSubmitOrder('DRAFT');
     const createReq = httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders');
     expect(createReq.request.method).toBe('POST');
-    expect(createReq.request.body.lines[0].quantity).toBe(10);
+    expect(createReq.request.body.initial_status).toBe('DRAFT');
 
-    const savedOrder = {
+    const order1 = {
       id: 'o1',
+      order_number: 'P00001',
       supplier_id: 's1',
       supplier_name: 'Arcor',
-      delivery_status: 'CONFIRMED' as const,
+      delivery_status: 'DRAFT' as const,
       payment_status: 'PENDING' as const,
       subtotal_amount: '7000.00',
       global_discount_percent: '0.00',
@@ -96,20 +97,47 @@ describe('PurchasesComponent', () => {
         },
       ],
     };
-    createReq.flush(savedOrder);
+    const order2 = { ...order1, id: 'o2', order_number: 'P00002' };
+    createReq.flush(order1);
 
-    httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders').flush([savedOrder]);
+    httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders').flush([order1, order2]);
     httpMock.expectOne('http://localhost:8000/api/v1/suppliers').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
 
-    // Marcar como entregado (+Stock)
-    component.onDeliverOrder(savedOrder);
-    const delivReq = httpMock.expectOne(
-      'http://localhost:8000/api/v1/purchase-orders/o1/deliver',
+    // Seleccionar todos con el checkbox general e imprimir ambos
+    component.toggleSelectAll();
+    expect(component.selectedIds()).toEqual(['o1', 'o2']);
+    expect(component.canBatchConfirm()).toBe(true);
+    expect(component.canBatchDeliver()).toBe(true);
+    expect(component.selectedPendingTotal()).toBe(14000);
+
+    component.onBatchPrint();
+    expect(component.selectedInvoices().length).toBe(2);
+    expect(component.selectedInvoices()[0].order_number).toBe('P00001');
+
+    // Confirmar en lote
+    component.onBatchConfirm();
+    const batchConf = httpMock.expectOne(
+      'http://localhost:8000/api/v1/purchase-orders/batch/confirm',
     );
-    expect(delivReq.request.method).toBe('POST');
-    delivReq.flush({ ...savedOrder, delivery_status: 'DELIVERED' });
+    expect(batchConf.request.body.order_ids).toEqual(['o1', 'o2']);
+    batchConf.flush({ processed_count: 2, orders: [] });
+    httpMock
+      .expectOne('http://localhost:8000/api/v1/purchase-orders')
+      .flush([
+        { ...order1, delivery_status: 'CONFIRMED' },
+        { ...order2, delivery_status: 'CONFIRMED' },
+      ]);
+
+    // Entregar en lote (+Stock)
+    component.toggleSelectAll();
+    component.onBatchDeliver();
+    const batchDeliv = httpMock.expectOne(
+      'http://localhost:8000/api/v1/purchase-orders/batch/deliver',
+    );
+    expect(batchDeliv.request.body.order_ids).toEqual(['o1', 'o2']);
+    batchDeliv.flush({ processed_count: 2, orders: [] });
     httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/suppliers').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
