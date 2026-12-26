@@ -1,4 +1,4 @@
-"""Pruebas de integración HTTP end-to-end para /api/v1/suppliers y /purchase-orders."""
+"""Pruebas de integración HTTP end-to-end para /api/v1/suppliers y /purchase-orders (#15)."""
 
 from collections.abc import Generator
 
@@ -61,12 +61,11 @@ def purchase_client() -> Generator[tuple[TestClient, dict[str, str]]]:
         yield client, headers
 
 
-def test_suppliers_and_purchase_orders_end_to_end(
+def test_suppliers_and_purchase_orders_end_to_end_with_batch_actions(
     purchase_client: tuple[TestClient, dict[str, str]],
 ) -> None:
     client, headers = purchase_client
 
-    # 1. Inicializar cuentas de caja y crear producto + proveedor (solo con nombre!)
     accounts = client.get("/api/v1/cash-accounts", headers=headers).json()
     caja_id = accounts[0]["id"]
 
@@ -84,44 +83,75 @@ def test_suppliers_and_purchase_orders_end_to_end(
     assert sup_resp.status_code == 201
     supplier_id = sup_resp.json()["id"]
 
-    # 2. Crear pedido de compra de 10 unidades a $1000
-    order_resp = client.post(
+    # Crear 2 pedidos de compra correlativos (P00001 y P00002) en estado DRAFT
+    o1 = client.post(
         "/api/v1/purchase-orders",
         headers=headers,
         json={
             "supplier_id": supplier_id,
-            "lines": [
-                {
-                    "product_id": prod["id"],
-                    "quantity": 10,
-                    "unit_cost": "1000.00",
-                }
-            ],
+            "lines": [{"product_id": prod["id"], "quantity": 10, "unit_cost": "1000.00"}],
             "update_product_costs": True,
         },
-    )
-    assert order_resp.status_code == 201
-    order_id = order_resp.json()["id"]
-    assert order_resp.json()["total_amount"] == "10000.00"
-
-    # 3. Entregar pedido -> suma 10 unidades al stock
-    deliv_resp = client.post(
-        f"/api/v1/purchase-orders/{order_id}/deliver",
+    ).json()
+    o2 = client.post(
+        "/api/v1/purchase-orders",
         headers=headers,
+        json={
+            "supplier_id": supplier_id,
+            "lines": [{"product_id": prod["id"], "quantity": 5, "unit_cost": "1000.00"}],
+            "update_product_costs": False,
+        },
+    ).json()
+    assert o1["order_number"] == "P00001"
+    assert o2["order_number"] == "P00002"
+    assert o1["delivery_status"] == "DRAFT"
+
+    # Confirmar ambos en lote -> el stock sigue en 0
+    conf_resp = client.post(
+        "/api/v1/purchase-orders/batch/confirm",
+        headers=headers,
+        json={"order_ids": [o1["id"], o2["id"]]},
+    )
+    assert conf_resp.status_code == 200
+    assert conf_resp.json()["processed_count"] == 2
+    prod_before = client.get(f"/api/v1/products/{prod['id']}", headers=headers).json()
+    assert prod_before["current_stock"] == 0
+
+    # Entregar ambos en lote -> suma 10 + 5 = 15 unidades al stock
+    deliv_resp = client.post(
+        "/api/v1/purchase-orders/batch/deliver",
+        headers=headers,
+        json={"order_ids": [o1["id"], o2["id"]]},
     )
     assert deliv_resp.status_code == 200
-    assert deliv_resp.json()["delivery_status"] == "DELIVERED"
+    assert deliv_resp.json()["processed_count"] == 2
 
     refreshed_prod = client.get(f"/api/v1/products/{prod['id']}", headers=headers).json()
-    assert refreshed_prod["current_stock"] == 10
+    assert refreshed_prod["current_stock"] == 15
     assert refreshed_prod["cost_price_1"] == "1000.00"
 
-    # 4. Registrar pago parcial de $4000 desde Caja (Efectivo) (queda en negativo -$4000)
+    # Pago parcial individual sobre o1 ($4000) y luego pago masivo del resto ($6000 + $5000)
     pay_resp = client.post(
-        f"/api/v1/purchase-orders/{order_id}/payments",
+        f"/api/v1/purchase-orders/{o1['id']}/payments",
         headers=headers,
         json={"cash_account_id": caja_id, "amount": "4000.00"},
     )
     assert pay_resp.status_code == 200
     assert pay_resp.json()["payment_status"] == "PARTIAL"
-    assert pay_resp.json()["remaining_amount"] == "6000.00"
+
+    batch_pay = client.post(
+        "/api/v1/purchase-orders/batch/payments",
+        headers=headers,
+        json={"order_ids": [o1["id"], o2["id"]], "cash_account_id": caja_id},
+    )
+    assert batch_pay.status_code == 200
+    assert batch_pay.json()["processed_count"] == 2
+
+    # Filtro por búsqueda de número P00002 y estado PAID
+    search_resp = client.get(
+        "/api/v1/purchase-orders?search=P00002&payment_status=PAID",
+        headers=headers,
+    )
+    assert search_resp.status_code == 200
+    assert len(search_resp.json()) == 1
+    assert search_resp.json()[0]["order_number"] == "P00002"

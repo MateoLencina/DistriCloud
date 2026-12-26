@@ -55,6 +55,15 @@ class SqlAlchemyPurchaseOrderRepository:
         model = self._session.get(PurchaseOrderModel, order_id)
         return model.to_entity() if model is not None else None
 
+    def next_order_number(self) -> str:
+        stmt = select(PurchaseOrderModel.order_number)
+        numbers = self._session.scalars(stmt).all()
+        max_seq = 0
+        for num in numbers:
+            if num.startswith("P") and num[1:].isdigit():
+                max_seq = max(max_seq, int(num[1:]))
+        return f"P{max_seq + 1:05d}"
+
     def list_all(
         self,
         supplier_id: UUID | None = None,
@@ -71,8 +80,10 @@ class SqlAlchemyPurchaseOrderRepository:
     def save(self, order: PurchaseOrder, commit: bool = True) -> PurchaseOrder:
         existing = self._session.get(PurchaseOrderModel, order.id)
         if existing is None:
+            order_num = order.order_number or self.next_order_number()
             model = PurchaseOrderModel(
                 id=order.id,
+                order_number=order_num,
                 supplier_id=order.supplier_id,
                 delivery_status=order.delivery_status.value,
                 subtotal_amount=order.subtotal_amount,

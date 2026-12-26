@@ -82,14 +82,15 @@ class PurchaseOrderLine:
 
 @dataclass
 class PurchaseOrder:
-    """Agregado raíz de Pedido de Compra con soporte de descuentos por línea y globales."""
+    """Agregado raíz de Pedido de Compra con numeración correlativa, estados y descuentos."""
 
     supplier_id: UUID
     lines: list[PurchaseOrderLine]
     created_by_id: UUID
+    order_number: str = ""
     global_discount_percent: Decimal = Decimal("0.00")
     global_discount_amount: Decimal = Decimal("0.00")
-    delivery_status: OrderDeliveryStatus = OrderDeliveryStatus.CONFIRMED
+    delivery_status: OrderDeliveryStatus = OrderDeliveryStatus.DRAFT
     paid_amount: Decimal = Decimal("0.00")
     notes: str | None = None
     id: UUID = field(default_factory=uuid4)
@@ -123,6 +124,7 @@ class PurchaseOrder:
             )
         if self.notes is not None:
             self.notes = self.notes.strip() or None
+        self.order_number = self.order_number.strip()
 
     @property
     def subtotal_amount(self) -> Decimal:
@@ -147,6 +149,13 @@ class PurchaseOrder:
         if self.total_amount == Decimal("0.00"):
             return PaymentStatus.PAID
         return PaymentStatus.from_amounts(self.total_amount, self.paid_amount)
+
+    def confirm(self) -> None:
+        if not self.delivery_status.can_transition_to(OrderDeliveryStatus.CONFIRMED):
+            raise BusinessRuleViolationError(
+                f"No se puede confirmar un pedido de compra en estado '{self.delivery_status}'."
+            )
+        self.delivery_status = OrderDeliveryStatus.CONFIRMED
 
     def mark_delivered(self) -> None:
         if not self.delivery_status.can_transition_to(OrderDeliveryStatus.DELIVERED):

@@ -1,4 +1,4 @@
-"""Pruebas de integración HTTP end-to-end para /api/v1/customers y /sale-orders."""
+"""Pruebas de integración HTTP end-to-end para /api/v1/customers y /sale-orders (#15)."""
 
 from collections.abc import Generator
 
@@ -61,7 +61,7 @@ def sales_client() -> Generator[tuple[TestClient, dict[str, str]]]:
         yield client, headers
 
 
-def test_customers_sale_orders_discounts_and_account_receivable_end_to_end(
+def test_customers_sale_orders_batch_actions_and_filters_end_to_end(
     sales_client: tuple[TestClient, dict[str, str]],
 ) -> None:
     client, headers = sales_client
@@ -88,8 +88,8 @@ def test_customers_sale_orders_discounts_and_account_receivable_end_to_end(
     assert cust_resp.status_code == 201
     customer_id = cust_resp.json()["id"]
 
-    # Crear venta: 10 u. a $600 ($6000) con monto fijo de descuento $500 -> $5500
-    sale_resp = client.post(
+    # Crear 2 ventas correlativas (S00001 y S00002) en estado DRAFT
+    s1 = client.post(
         "/api/v1/sale-orders",
         headers=headers,
         json={
@@ -104,25 +104,68 @@ def test_customers_sale_orders_discounts_and_account_receivable_end_to_end(
             ],
             "global_discount_amount": "500.00",
         },
+    ).json()
+    s2 = client.post(
+        "/api/v1/sale-orders",
+        headers=headers,
+        json={
+            "customer_id": customer_id,
+            "lines": [{"product_id": prod["id"], "quantity": 5, "unit_price": "600.00"}],
+        },
+    ).json()
+    assert s1["order_number"] == "S00001"
+    assert s2["order_number"] == "S00002"
+    assert s1["total_amount"] == "5500.00"
+    assert s2["total_amount"] == "3000.00"
+
+    # Confirmar ambos en lote -> stock sigue intacto en 30
+    conf_resp = client.post(
+        "/api/v1/sale-orders/batch/confirm",
+        headers=headers,
+        json={"order_ids": [s1["id"], s2["id"]]},
     )
-    assert sale_resp.status_code == 201
-    order_id = sale_resp.json()["id"]
-    assert sale_resp.json()["total_amount"] == "5500.00"
+    assert conf_resp.status_code == 200
+    assert conf_resp.json()["processed_count"] == 2
+    prod_before = client.get(f"/api/v1/products/{prod['id']}", headers=headers).json()
+    assert prod_before["current_stock"] == 30
 
-    # Entregar -> stock baja de 30 a 20
-    deliv_resp = client.post(f"/api/v1/sale-orders/{order_id}/deliver", headers=headers)
+    # Entregar ambos en lote -> stock baja de 30 a 15 (30 - 10 - 5)
+    deliv_resp = client.post(
+        "/api/v1/sale-orders/batch/deliver",
+        headers=headers,
+        json={"order_ids": [s1["id"], s2["id"]]},
+    )
     assert deliv_resp.status_code == 200
+    assert deliv_resp.json()["processed_count"] == 2
     refreshed_prod = client.get(f"/api/v1/products/{prod['id']}", headers=headers).json()
-    assert refreshed_prod["current_stock"] == 20
+    assert refreshed_prod["current_stock"] == 15
 
-    # Cobro parcial de $2000 -> quedan $3500 en Cuenta Corriente del cliente
+    # Cobro parcial de $2000 sobre s1 -> quedan $3500 + $3000 = $6500 en Cta. Cte.
     pay_resp = client.post(
-        f"/api/v1/sale-orders/{order_id}/payments",
+        f"/api/v1/sale-orders/{s1['id']}/payments",
         headers=headers,
         json={"cash_account_id": caja_id, "amount": "2000.00"},
     )
     assert pay_resp.status_code == 200
-    assert pay_resp.json()["remaining_amount"] == "3500.00"
-
     customers = client.get("/api/v1/customers", headers=headers).json()
-    assert customers[0]["pending_balance"] == "3500.00"
+    assert customers[0]["pending_balance"] == "6500.00"
+
+    # Cobro masivo de ambos saldos pendientes -> Cuenta Corriente queda en $0.00
+    batch_pay = client.post(
+        "/api/v1/sale-orders/batch/payments",
+        headers=headers,
+        json={"order_ids": [s1["id"], s2["id"]], "cash_account_id": caja_id},
+    )
+    assert batch_pay.status_code == 200
+    assert batch_pay.json()["processed_count"] == 2
+    customers_after = client.get("/api/v1/customers", headers=headers).json()
+    assert customers_after[0]["pending_balance"] == "0.00"
+
+    # Filtro por búsqueda S00001
+    filtered = client.get(
+        "/api/v1/sale-orders?search=S00001&exclude_cancelled=true",
+        headers=headers,
+    )
+    assert filtered.status_code == 200
+    assert len(filtered.json()) == 1
+    assert filtered.json()[0]["order_number"] == "S00001"

@@ -1,11 +1,14 @@
-"""Pruebas unitarias de Clientes, Pedidos de Venta, 3 niveles de descuento y Cuenta Corriente."""
+"""Pruebas unitarias de Clientes, Pedidos de Venta, acciones masivas y filtros (#15)."""
 
+from datetime import date
 from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
 
 from app.application.dtos.sales_dto import (
+    BatchSaleOrderIdsDto,
+    BatchSalePaymentDto,
     CreateCustomerDto,
     CreateSaleOrderDto,
     CreateSaleOrderLineDto,
@@ -53,9 +56,14 @@ class InMemoryCustomerRepository:
 class InMemorySaleOrderRepository:
     def __init__(self) -> None:
         self._items: dict[UUID, SaleOrder] = {}
+        self._seq = 0
 
     def get_by_id(self, order_id: UUID) -> SaleOrder | None:
         return self._items.get(order_id)
+
+    def next_order_number(self) -> str:
+        self._seq += 1
+        return f"S{self._seq:05d}"
 
     def list_all(
         self,
@@ -71,6 +79,8 @@ class InMemorySaleOrderRepository:
 
     def save(self, order: SaleOrder, commit: bool = True) -> SaleOrder:
         _ = commit
+        if not order.order_number:
+            order.order_number = self.next_order_number()
         self._items[order.id] = order
         return order
 
@@ -101,7 +111,6 @@ def test_sale_order_discounts_cost_snapshot_stock_deduction_and_current_account(
     service, prod_repo, stock_mov_repo, cash_acc_repo, cash_mov_repo = build_sales_context()
     actor_id = uuid4()
 
-    # 1. Cliente con solo nombre obligatorio, y luego actualizacion con email opcional
     customer = service.create_customer(CreateCustomerDto(name="Kiosco El Sol"))
     with pytest.raises(DuplicateEntityError):
         service.create_customer(CreateCustomerDto(name="kiosco el sol"))
@@ -140,8 +149,6 @@ def test_sale_order_discounts_cost_snapshot_stock_deduction_and_current_account(
         )
     )
 
-    # 2. Pedido de Venta: 10 u. a $1000 con 10% dto linea (= $9000)
-    #    + 5% dto global ($450) + $50 monto fijo (= $500 dto global) -> Total = $8500
     order = service.create_sale_order(
         CreateSaleOrderDto(
             customer_id=customer.id,
@@ -159,26 +166,28 @@ def test_sale_order_discounts_cost_snapshot_stock_deduction_and_current_account(
         ),
         actor_id=actor_id,
     )
+    assert order.order_number == "S00001"
+    assert order.delivery_status == OrderDeliveryStatus.DRAFT
     assert order.subtotal_amount == Decimal("9000.00")
     assert order.discount_amount == Decimal("500.00")
     assert order.total_amount == Decimal("8500.00")
     assert order.lines[0].unit_cost_snapshot == Decimal("600.00")
 
-    # Aun sin pagar -> el cliente debe $8500 en Cuenta Corriente
+    confirmed = service.confirm_order(order.id)
+    assert confirmed.delivery_status == OrderDeliveryStatus.CONFIRMED
+    assert prod_repo.get_by_id(prod.id).current_stock == 15
+
     assert service.list_customers()[0].pending_balance == Decimal("8500.00")
 
-    # 3. Si el costo del producto sube mañana a $800, el snapshot de la venta sigue en $600 (RN-01)
     prod.cost_price_1 = Decimal("800.00")
     prod_repo.save(prod)
     assert service.get_sale_order(order.id).lines[0].unit_cost_snapshot == Decimal("600.00")
 
-    # 4. Entregar pedido -> descuenta 10 u. del stock (15 -> 5) y deja Kardex SALE_DELIVERY
     delivered = service.mark_order_delivered(order.id, actor_id=actor_id)
     assert delivered.delivery_status == OrderDeliveryStatus.DELIVERED
     assert prod_repo.get_by_id(prod.id).current_stock == 5
     assert len(stock_mov_repo.list_by_product(prod.id)) == 1
 
-    # 5. El kiosco entrega un pago parcial de $3500 a Cuenta 1 y queda debiendo $5000
     after_partial = service.register_order_payment(
         order.id,
         RegisterSalePaymentDto(
@@ -195,31 +204,75 @@ def test_sale_order_discounts_cost_snapshot_stock_deduction_and_current_account(
     assert service.list_customers()[0].pending_balance == Decimal("5000.00")
 
 
-def test_sale_delivery_allows_negative_stock_when_system_has_fewer_units() -> None:
-    service, prod_repo, stock_mov_repo, _, _ = build_sales_context()
+def test_sale_batch_operations_negative_stock_and_filters() -> None:
+    service, prod_repo, stock_mov_repo, cash_acc_repo, _ = build_sales_context()
     actor_id = uuid4()
 
     cust = service.create_customer(CreateCustomerDto(name="Kiosco Plaza"))
-    # En sistema figuran 6 unidades, pero fisicamente hay y se venden 8 -> queda en -2
     prod = prod_repo.save(
         Product(code="20", name="Gaseosa", sale_price=Decimal("1500"), current_stock=6)
     )
+    caja = cash_acc_repo.save(
+        CashAccount(
+            name="Caja",
+            account_type=CashAccountType.CASH,
+            current_balance=Decimal("1000.00"),
+        )
+    )
 
-    order = service.create_sale_order(
+    s1 = service.create_sale_order(
         CreateSaleOrderDto(
             customer_id=cust.id,
             lines=[
                 CreateSaleOrderLineDto(
-                    product_id=prod.id,
-                    quantity=8,
-                    unit_price=Decimal("1500"),
+                    product_id=prod.id, quantity=5, unit_price=Decimal("1500")
                 )
             ],
         ),
         actor_id=actor_id,
     )
+    s2 = service.create_sale_order(
+        CreateSaleOrderDto(
+            customer_id=cust.id,
+            lines=[
+                CreateSaleOrderLineDto(
+                    product_id=prod.id, quantity=3, unit_price=Decimal("1500")
+                )
+            ],
+            notes="Reparto tarde",
+        ),
+        actor_id=actor_id,
+    )
+    assert (s1.order_number, s2.order_number) == ("S00001", "S00002")
 
-    delivered = service.mark_order_delivered(order.id, actor_id=actor_id)
-    assert delivered.delivery_status == OrderDeliveryStatus.DELIVERED
+    # Confirmacion masiva -> stock sigue intacto en 6
+    conf = service.batch_confirm_orders(BatchSaleOrderIdsDto(order_ids=[s1.id, s2.id]))
+    assert conf.processed_count == 2
+    assert prod_repo.get_by_id(prod.id).current_stock == 6
+
+    # Entrega masiva: resta 5 y 3 sobre el mismo producto -> 6 - 8 = -2 (permite negativo)
+    deliv = service.batch_deliver_orders(
+        BatchSaleOrderIdsDto(order_ids=[s1.id, s2.id]), actor_id=actor_id
+    )
+    assert deliv.processed_count == 2
     assert prod_repo.get_by_id(prod.id).current_stock == -2
-    assert stock_mov_repo.list_by_product(prod.id)[0].resulting_stock == -2
+    assert len(stock_mov_repo.list_by_product(prod.id)) == 2
+
+    # Cobro masivo: $7500 + $4500 = $12000 ingresan a Caja ($1000 -> $13000)
+    paid = service.batch_pay_orders(
+        BatchSalePaymentDto(
+            order_ids=[s1.id, s2.id],
+            cash_account_id=caja.id,
+            description="Cobro reparto",
+        ),
+        actor_id=actor_id,
+    )
+    assert paid.processed_count == 2
+    assert cash_acc_repo.get_by_id(caja.id).current_balance == Decimal("13000.00")
+    assert service.list_customers()[0].pending_balance == Decimal("0.00")
+
+    today = date.today()
+    assert len(service.list_sale_orders(payment_status=PaymentStatus.PAID)) == 2
+    assert len(service.list_sale_orders(search="S00002")) == 1
+    assert len(service.list_sale_orders(search="Gaseosa")) == 2
+    assert len(service.list_sale_orders(start_date=today, end_date=today)) == 2

@@ -58,6 +58,15 @@ class SqlAlchemySaleOrderRepository:
         model = self._session.get(SaleOrderModel, order_id)
         return model.to_entity() if model is not None else None
 
+    def next_order_number(self) -> str:
+        stmt = select(SaleOrderModel.order_number)
+        numbers = self._session.scalars(stmt).all()
+        max_seq = 0
+        for num in numbers:
+            if num.startswith("S") and num[1:].isdigit():
+                max_seq = max(max_seq, int(num[1:]))
+        return f"S{max_seq + 1:05d}"
+
     def list_all(
         self,
         customer_id: UUID | None = None,
@@ -74,8 +83,10 @@ class SqlAlchemySaleOrderRepository:
     def save(self, order: SaleOrder, commit: bool = True) -> SaleOrder:
         existing = self._session.get(SaleOrderModel, order.id)
         if existing is None:
+            order_num = order.order_number or self.next_order_number()
             model = SaleOrderModel(
                 id=order.id,
+                order_number=order_num,
                 customer_id=order.customer_id,
                 delivery_status=order.delivery_status.value,
                 subtotal_amount=order.subtotal_amount,

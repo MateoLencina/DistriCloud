@@ -26,14 +26,21 @@ class OrderType(StrEnum):
 
 
 class OrderDeliveryStatus(StrEnum):
-    """Ciclo de entrega compartido por Pedidos de Compra y Pedidos de Venta (RN-02)."""
+    """Ciclo de entrega estilo Odoo compartido por Compras y Ventas (RN-02)."""
 
+    DRAFT = "DRAFT"
     CONFIRMED = "CONFIRMED"
     DELIVERED = "DELIVERED"
     CANCELLED = "CANCELLED"
 
     def can_transition_to(self, target: "OrderDeliveryStatus") -> bool:
-        """Valida transiciones permitidas: CONFIRMED -> DELIVERED o CANCELLED (inmutables luego)."""
+        """Valida transiciones: DRAFT -> CONFIRMED/DELIVERED/CANCELLED; CONFIRMED -> DELIVERED/CANCELLED."""  # noqa: E501
+        if self == OrderDeliveryStatus.DRAFT:
+            return target in (
+                OrderDeliveryStatus.CONFIRMED,
+                OrderDeliveryStatus.DELIVERED,
+                OrderDeliveryStatus.CANCELLED,
+            )
         if self == OrderDeliveryStatus.CONFIRMED:
             return target in (OrderDeliveryStatus.DELIVERED, OrderDeliveryStatus.CANCELLED)
         return False

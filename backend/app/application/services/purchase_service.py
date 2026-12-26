@@ -1,9 +1,13 @@
-"""Casos de uso de Proveedores y Pedidos de Compra conectados a Stock y Cajas (HU-02)."""
+"""Casos de uso de Proveedores y Pedidos de Compra conectados a Stock y Cajas (HU-02, #15)."""
 
+from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
 from app.application.dtos.purchase_dto import (
+    BatchPurchaseOperationResultDto,
+    BatchPurchaseOrderIdsDto,
+    BatchPurchasePaymentDto,
     CreatePurchaseOrderDto,
     CreateSupplierDto,
     PurchaseOrderResponseDto,
@@ -26,12 +30,39 @@ from app.application.interfaces.purchase_repository import (
 from app.domain.entities.cash import CashMovement
 from app.domain.entities.catalog import Product, StockMovement
 from app.domain.entities.purchases import PurchaseOrder, PurchaseOrderLine, Supplier
-from app.domain.enums import CashMovementType, OrderDeliveryStatus, StockMovementType
-from app.domain.exceptions import DuplicateEntityError, NotFoundError
+from app.domain.enums import (
+    CashMovementType,
+    OrderDeliveryStatus,
+    PaymentStatus,
+    StockMovementType,
+)
+from app.domain.exceptions import (
+    BusinessRuleViolationError,
+    DuplicateEntityError,
+    NotFoundError,
+)
+
+
+def _matches_purchase_search(
+    order: PurchaseOrder,
+    supplier_name: str,
+    products_info: dict[UUID, tuple[str, str]],
+    term: str,
+) -> bool:
+    needle = term.lower()
+    if needle in order.order_number.lower() or needle in supplier_name.lower():
+        return True
+    if order.notes and needle in order.notes.lower():
+        return True
+    for line in order.lines:
+        code, name = products_info.get(line.product_id, ("", ""))
+        if needle in code.lower() or needle in name.lower():
+            return True
+    return False
 
 
 class PurchaseService:
-    """Orquesta Proveedores, Pedidos de Compra, ingreso de Stock al entregar y pagos desde Caja."""
+    """Orquesta Proveedores, Pedidos de Compra, acciones masivas, Stock y pagos desde Caja."""
 
     def __init__(
         self,
@@ -74,6 +105,13 @@ class PurchaseService:
     def create_purchase_order(
         self, dto: CreatePurchaseOrderDto, actor_id: UUID
     ) -> PurchaseOrderResponseDto:
+        if dto.initial_status not in (
+            OrderDeliveryStatus.DRAFT,
+            OrderDeliveryStatus.CONFIRMED,
+        ):
+            raise BusinessRuleViolationError(
+                "Un nuevo pedido de compra solo puede iniciar en estado Borrador o Confirmado."
+            )
         supplier = self._require_supplier(dto.supplier_id)
 
         products_by_id: dict[UUID, Product] = {}
@@ -95,6 +133,8 @@ class PurchaseService:
             supplier_id=supplier.id,
             lines=order_lines,
             created_by_id=actor_id,
+            order_number=self._order_repo.next_order_number(),
+            delivery_status=dto.initial_status,
             global_discount_percent=dto.global_discount_percent,
             global_discount_amount=dto.global_discount_amount,
             notes=dto.notes,
@@ -137,6 +177,14 @@ class PurchaseService:
             products_info=products_info,
         )
 
+    def confirm_order(self, order_id: UUID) -> PurchaseOrderResponseDto:
+        """Confirma un pedido de compra (DRAFT -> CONFIRMED) sin alterar aún el Stock."""
+        order = self._require_order(order_id)
+        supplier = self._require_supplier(order.supplier_id)
+        order.confirm()
+        saved_order = self._order_repo.save(order, commit=True)
+        return self._to_response_dto(saved_order, supplier_name=supplier.name)
+
     def mark_order_delivered(
         self, order_id: UUID, actor_id: UUID
     ) -> PurchaseOrderResponseDto:
@@ -146,9 +194,13 @@ class PurchaseService:
 
         order.mark_delivered()
         products_info: dict[UUID, tuple[str, str]] = {}
+        loaded_products: dict[UUID, Product] = {}
 
         for line in order.lines:
-            product = self._require_product(line.product_id)
+            product = loaded_products.get(line.product_id) or self._require_product(
+                line.product_id
+            )
+            loaded_products[product.id] = product
             resulting_stock = product.apply_stock_delta(line.quantity)
             self._product_repo.save(product, commit=False)
             self._stock_movement_repo.save(
@@ -158,7 +210,7 @@ class PurchaseService:
                     quantity_delta=line.quantity,
                     resulting_stock=resulting_stock,
                     created_by_id=actor_id,
-                    notes=f"Recepción Pedido de Compra ({supplier.name})",
+                    notes=f"Recepción {order.order_number} ({supplier.name})",
                 ),
                 commit=False,
             )
@@ -205,12 +257,167 @@ class PurchaseService:
                 resulting_balance=resulting_balance,
                 created_by_id=actor_id,
                 purchase_order_id=order.id,
-                description=f"Pago compra a {supplier.name}{note_detail}",
+                description=f"Pago {order.order_number} a {supplier.name}{note_detail}",
             ),
             commit=False,
         )
         saved_order = self._order_repo.save(order, commit=True)
         return self._to_response_dto(saved_order, supplier_name=supplier.name)
+
+    def batch_confirm_orders(
+        self, dto: BatchPurchaseOrderIdsDto
+    ) -> BatchPurchaseOperationResultDto:
+        """Confirma en lote los pedidos seleccionados (DRAFT -> CONFIRMED; omite ya confirmados)."""
+        unique_ids = list(dict.fromkeys(dto.order_ids))
+        orders = [self._require_order(oid) for oid in unique_ids]
+        for order in orders:
+            if order.delivery_status == OrderDeliveryStatus.CANCELLED:
+                raise BusinessRuleViolationError(
+                    f"El pedido {order.order_number} está cancelado y no puede confirmarse."
+                )
+            if order.delivery_status == OrderDeliveryStatus.DELIVERED:
+                raise BusinessRuleViolationError(
+                    f"El pedido {order.order_number} ya fue entregado."
+                )
+
+        to_confirm = [o for o in orders if o.delivery_status == OrderDeliveryStatus.DRAFT]
+        updated_by_id: dict[UUID, PurchaseOrder] = {o.id: o for o in orders}
+        for idx, order in enumerate(to_confirm):
+            order.confirm()
+            is_last = idx == len(to_confirm) - 1
+            updated_by_id[order.id] = self._order_repo.save(order, commit=is_last)
+
+        suppliers_map = {s.id: s.name for s in self._supplier_repo.list_all()}
+        products_info = {p.id: (p.code, p.name) for p in self._product_repo.list_all()}
+        return BatchPurchaseOperationResultDto(
+            processed_count=len(to_confirm),
+            orders=[
+                PurchaseOrderResponseDto.from_entity(
+                    updated_by_id[oid],
+                    supplier_name=suppliers_map.get(
+                        updated_by_id[oid].supplier_id, "Proveedor"
+                    ),
+                    products_info=products_info,
+                )
+                for oid in unique_ids
+            ],
+        )
+
+    def batch_deliver_orders(
+        self, dto: BatchPurchaseOrderIdsDto, actor_id: UUID
+    ) -> BatchPurchaseOperationResultDto:
+        """Marca como ENTREGADOS los pedidos seleccionados (+Stock + Kardex sin duplicar)."""
+        unique_ids = list(dict.fromkeys(dto.order_ids))
+        orders = [self._require_order(oid) for oid in unique_ids]
+        for order in orders:
+            if order.delivery_status == OrderDeliveryStatus.CANCELLED:
+                raise BusinessRuleViolationError(
+                    f"El pedido {order.order_number} está cancelado y no puede entregarse."
+                )
+
+        suppliers_map = {s.id: s.name for s in self._supplier_repo.list_all()}
+        to_deliver = [
+            o for o in orders if o.delivery_status != OrderDeliveryStatus.DELIVERED
+        ]
+        loaded_products: dict[UUID, Product] = {}
+        updated_by_id: dict[UUID, PurchaseOrder] = {o.id: o for o in orders}
+
+        for idx, order in enumerate(to_deliver):
+            sup_name = suppliers_map.get(order.supplier_id, "Proveedor")
+            order.mark_delivered()
+            for line in order.lines:
+                product = loaded_products.get(line.product_id) or self._require_product(
+                    line.product_id
+                )
+                loaded_products[product.id] = product
+                resulting_stock = product.apply_stock_delta(line.quantity)
+                self._product_repo.save(product, commit=False)
+                self._stock_movement_repo.save(
+                    StockMovement(
+                        product_id=product.id,
+                        movement_type=StockMovementType.PURCHASE_DELIVERY,
+                        quantity_delta=line.quantity,
+                        resulting_stock=resulting_stock,
+                        created_by_id=actor_id,
+                        notes=f"Recepción masiva {order.order_number} ({sup_name})",
+                    ),
+                    commit=False,
+                )
+            is_last = idx == len(to_deliver) - 1
+            updated_by_id[order.id] = self._order_repo.save(order, commit=is_last)
+
+        products_info = {p.id: (p.code, p.name) for p in self._product_repo.list_all()}
+        return BatchPurchaseOperationResultDto(
+            processed_count=len(to_deliver),
+            orders=[
+                PurchaseOrderResponseDto.from_entity(
+                    updated_by_id[oid],
+                    supplier_name=suppliers_map.get(
+                        updated_by_id[oid].supplier_id, "Proveedor"
+                    ),
+                    products_info=products_info,
+                )
+                for oid in unique_ids
+            ],
+        )
+
+    def batch_pay_orders(
+        self, dto: BatchPurchasePaymentDto, actor_id: UUID
+    ) -> BatchPurchaseOperationResultDto:
+        """Cancela el saldo pendiente de todos los pedidos de compra seleccionados (ACID)."""
+        account = self._cash_account_repo.get_by_id(dto.cash_account_id)
+        if account is None:
+            raise NotFoundError("La caja o cuenta seleccionada no existe.")
+
+        unique_ids = list(dict.fromkeys(dto.order_ids))
+        orders = [self._require_order(oid) for oid in unique_ids]
+        for order in orders:
+            if order.delivery_status == OrderDeliveryStatus.CANCELLED:
+                raise BusinessRuleViolationError(
+                    f"El pedido {order.order_number} está cancelado y no admite pagos."
+                )
+
+        suppliers_map = {s.id: s.name for s in self._supplier_repo.list_all()}
+        to_pay = [o for o in orders if o.remaining_amount > Decimal("0.00")]
+        clean_desc = dto.description.strip() if dto.description else ""
+        note_detail = f" - {clean_desc}" if clean_desc else ""
+        updated_by_id: dict[UUID, PurchaseOrder] = {o.id: o for o in orders}
+
+        if to_pay:
+            for order in to_pay:
+                amount = order.remaining_amount
+                sup_name = suppliers_map.get(order.supplier_id, "Proveedor")
+                order.register_payment(amount)
+                resulting_balance = account.debit(amount)
+                self._cash_movement_repo.save(
+                    CashMovement(
+                        cash_account_id=account.id,
+                        movement_type=CashMovementType.SUPPLIER_PAYMENT,
+                        amount=amount,
+                        resulting_balance=resulting_balance,
+                        created_by_id=actor_id,
+                        purchase_order_id=order.id,
+                        description=f"Pago masivo {order.order_number} a {sup_name}{note_detail}",
+                    ),
+                    commit=False,
+                )
+                updated_by_id[order.id] = self._order_repo.save(order, commit=False)
+            self._cash_account_repo.save(account, commit=True)
+
+        products_info = {p.id: (p.code, p.name) for p in self._product_repo.list_all()}
+        return BatchPurchaseOperationResultDto(
+            processed_count=len(to_pay),
+            orders=[
+                PurchaseOrderResponseDto.from_entity(
+                    updated_by_id[oid],
+                    supplier_name=suppliers_map.get(
+                        updated_by_id[oid].supplier_id, "Proveedor"
+                    ),
+                    products_info=products_info,
+                )
+                for oid in unique_ids
+            ],
+        )
 
     def get_purchase_order(self, order_id: UUID) -> PurchaseOrderResponseDto:
         order = self._require_order(order_id)
@@ -221,21 +428,48 @@ class PurchaseService:
         self,
         supplier_id: UUID | None = None,
         delivery_status: OrderDeliveryStatus | None = None,
+        exclude_cancelled: bool = False,
+        payment_status: PaymentStatus | None = None,
+        start_date: date | None = None,
+        end_date: date | None = None,
+        search: str | None = None,
     ) -> list[PurchaseOrderResponseDto]:
+        if start_date is not None and end_date is not None and start_date > end_date:
+            raise BusinessRuleViolationError(
+                "La fecha 'Desde' no puede ser posterior a la fecha 'Hasta'."
+            )
         suppliers_map = {s.id: s.name for s in self._supplier_repo.list_all()}
         products_info = {p.id: (p.code, p.name) for p in self._product_repo.list_all()}
         orders = self._order_repo.list_all(
             supplier_id=supplier_id,
             delivery_status=delivery_status,
         )
-        return [
-            PurchaseOrderResponseDto.from_entity(
-                o,
-                supplier_name=suppliers_map.get(o.supplier_id, "Proveedor"),
-                products_info=products_info,
+
+        clean_search = search.strip() if search and search.strip() else None
+        filtered: list[PurchaseOrderResponseDto] = []
+        for order in orders:
+            if exclude_cancelled and order.delivery_status == OrderDeliveryStatus.CANCELLED:
+                continue
+            if payment_status is not None and order.payment_status != payment_status:
+                continue
+            order_day = order.created_at.date()
+            if start_date is not None and order_day < start_date:
+                continue
+            if end_date is not None and order_day > end_date:
+                continue
+            sup_name = suppliers_map.get(order.supplier_id, "Proveedor")
+            if clean_search is not None and not _matches_purchase_search(
+                order, sup_name, products_info, clean_search
+            ):
+                continue
+            filtered.append(
+                PurchaseOrderResponseDto.from_entity(
+                    order,
+                    supplier_name=sup_name,
+                    products_info=products_info,
+                )
             )
-            for o in orders
-        ]
+        return filtered
 
     def _to_response_dto(
         self, order: PurchaseOrder, supplier_name: str

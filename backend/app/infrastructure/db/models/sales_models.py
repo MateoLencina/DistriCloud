@@ -60,6 +60,9 @@ class SaleOrderModel(Base):
     __tablename__ = "sale_orders"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    order_number: Mapped[str] = mapped_column(
+        String(24), unique=True, index=True, nullable=False
+    )
     customer_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("customers.id", ondelete="RESTRICT"),
@@ -69,7 +72,7 @@ class SaleOrderModel(Base):
     delivery_status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
-        default=OrderDeliveryStatus.CONFIRMED.value,
+        default=OrderDeliveryStatus.DRAFT.value,
     )
     subtotal_amount: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False, default=Decimal("0.00")
@@ -112,6 +115,7 @@ class SaleOrderModel(Base):
     def to_entity(self) -> SaleOrder:
         return SaleOrder(
             id=self.id,
+            order_number=self.order_number,
             customer_id=self.customer_id,
             lines=[line.to_entity() for line in self.lines],
             created_by_id=self.created_by_id,
