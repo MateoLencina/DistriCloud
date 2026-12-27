@@ -29,13 +29,7 @@ export interface DraftPurchaseLine {
   discount_percent: number;
 }
 
-export type OrderStatusFilterOption =
-  | 'ALL'
-  | 'NOT_CANCELLED'
-  | 'DRAFT'
-  | 'CONFIRMED'
-  | 'DELIVERED'
-  | 'CANCELLED';
+export type OrderStatusFilterOption = 'ALL' | 'DRAFT' | 'CONFIRMED' | 'DELIVERED';
 
 export interface PurchaseOrderGroup {
   key: string;
@@ -260,9 +254,7 @@ export class PurchasesComponent implements OnInit {
     if (this.filterSupplierId) {
       filters.supplierId = this.filterSupplierId;
     }
-    if (this.filterStatusOption === 'NOT_CANCELLED') {
-      filters.excludeCancelled = true;
-    } else if (this.filterStatusOption !== 'ALL') {
+    if (this.filterStatusOption !== 'ALL') {
       filters.deliveryStatus = this.filterStatusOption;
     }
     if (this.filterPaymentStatus) {
@@ -280,8 +272,9 @@ export class PurchasesComponent implements OnInit {
 
     this.purchasesApi.listOrders(filters).subscribe({
       next: (list) => {
-        this.orders.set(list);
-        const visibleIds = new Set(list.map((o) => o.id));
+        const activeList = list.filter((o) => o.delivery_status !== 'CANCELLED');
+        this.orders.set(activeList);
+        const visibleIds = new Set(activeList.map((o) => o.id));
         this.selectedIds.update((prev) => prev.filter((id) => visibleIds.has(id)));
       },
       error: (err: unknown) =>
@@ -598,8 +591,11 @@ export class PurchasesComponent implements OnInit {
   onCancelOrder(order: PurchaseOrder): void {
     this.purchasesApi.cancelOrder(order.id).subscribe({
       next: () => {
+        this.orders.update((prev) => prev.filter((o) => o.id !== order.id));
+        this.selectedIds.update((prev) => prev.filter((id) => id !== order.id));
+        this.selectedInvoices.update((prev) => prev.filter((inv) => inv.id !== order.id));
         this.loadOrders();
-        this.setFeedback(`Pedido ${order.order_number} cancelado.`, false);
+        this.setFeedback(`Pedido ${order.order_number} cancelado y quitado del panel.`, false);
       },
       error: (err: unknown) => this.handleHttpError(err, 'No se pudo cancelar el pedido.'),
     });

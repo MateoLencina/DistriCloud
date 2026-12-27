@@ -263,9 +263,7 @@ export class SalesComponent implements OnInit {
     if (this.filterCustomerId) {
       filters.customerId = this.filterCustomerId;
     }
-    if (this.filterStatusOption === 'NOT_CANCELLED') {
-      filters.excludeCancelled = true;
-    } else if (this.filterStatusOption !== 'ALL') {
+    if (this.filterStatusOption !== 'ALL') {
       filters.deliveryStatus = this.filterStatusOption;
     }
     if (this.filterPaymentStatus) {
@@ -283,8 +281,9 @@ export class SalesComponent implements OnInit {
 
     this.salesApi.listOrders(filters).subscribe({
       next: (list) => {
-        this.orders.set(list);
-        const visibleIds = new Set(list.map((o) => o.id));
+        const activeList = list.filter((o) => o.delivery_status !== 'CANCELLED');
+        this.orders.set(activeList);
+        const visibleIds = new Set(activeList.map((o) => o.id));
         this.selectedIds.update((prev) => prev.filter((id) => visibleIds.has(id)));
       },
       error: (err: unknown) =>
@@ -607,9 +606,12 @@ export class SalesComponent implements OnInit {
   onCancelOrder(order: SaleOrder): void {
     this.salesApi.cancelOrder(order.id).subscribe({
       next: () => {
+        this.orders.update((prev) => prev.filter((o) => o.id !== order.id));
+        this.selectedIds.update((prev) => prev.filter((id) => id !== order.id));
+        this.selectedInvoices.update((prev) => prev.filter((inv) => inv.id !== order.id));
         this.loadOrders();
         this.loadReferenceData();
-        this.setFeedback(`Pedido ${order.order_number} cancelado.`, false);
+        this.setFeedback(`Pedido ${order.order_number} cancelado y quitado del panel.`, false);
       },
       error: (err: unknown) => this.handleHttpError(err, 'No se pudo cancelar el pedido.'),
     });

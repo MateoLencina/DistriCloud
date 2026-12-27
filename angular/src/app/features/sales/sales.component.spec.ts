@@ -150,6 +150,16 @@ describe('SalesComponent', () => {
     expect(batchPay.request.body.order_ids).toEqual(['so1', 'so2']);
     expect(batchPay.request.body.cash_account_id).toBe('a1');
     batchPay.flush({ processed_count: 2, orders: [] });
+    httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([order1]);
+    httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
+
+    // Cancelar un pedido lo quita de inmediato del panel
+    component.onCancelOrder(order1);
+    const cancelReq = httpMock.expectOne('http://localhost:8000/api/v1/sale-orders/so1/cancel');
+    cancelReq.flush({ ...order1, delivery_status: 'CANCELLED', remaining_amount: '0.00' });
+    expect(component.orders().length).toBe(0);
     httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);

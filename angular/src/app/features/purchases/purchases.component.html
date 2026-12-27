@@ -343,11 +343,9 @@
 
         <select [(ngModel)]="filterStatusOption" (change)="loadOrders()">
           <option value="ALL">Filtros Estado: Todos</option>
-          <option value="NOT_CANCELLED">No cancelados</option>
           <option value="DRAFT">Por confirmar (Presupuestos)</option>
           <option value="CONFIRMED">Confirmados (Por recibir)</option>
           <option value="DELIVERED">Entregados</option>
-          <option value="CANCELLED">Cancelados</option>
         </select>
 
         <select [(ngModel)]="filterPaymentStatus" (change)="loadOrders()">
