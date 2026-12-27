@@ -3,7 +3,7 @@
     <div>
       <h1>Catálogo de Productos y Stock</h1>
       <p class="subtitle">
-        Doble costo comparativo, importación directa desde Odoo (.xlsx / .csv), exportación y Kardex
+        Doble costo comparativo, importación y exportación de productos (.xlsx / .csv) y Kardex
         auditable.
       </p>
     </div>
@@ -14,7 +14,7 @@
         class="btn-secondary"
         (click)="showImportPanel.set(!showImportPanel())"
       >
-        Importar Odoo (.xlsx / .csv)
+        Importar
       </button>
       <button type="button" class="btn-secondary" (click)="onExportCatalog('xlsx')">
         Exportar Excel
@@ -45,15 +45,15 @@
   @if (showImportPanel()) {
     <section class="panel-card import-card">
       <div class="panel-header">
-        <h2>Importar Productos desde Odoo o Planilla (.xlsx / .csv)</h2>
+        <h2>Importar Productos (.xlsx / .csv)</h2>
         <button type="button" class="btn-close" (click)="showImportPanel.set(false)">Cerrar</button>
       </div>
       <p class="import-hint">
-        Podés subir directamente el archivo exportado de <strong>Odoo</strong> (Excel
-        <code>.xlsx</code> o <code>.csv</code>). Reconoce automáticamente <em>Nombre</em>,
-        <em>Referencia interna / Código</em>, <em>Categoría de producto</em>,
-        <em>Coste / Costo 1</em>, <em>Costo 2</em>, <em>Margen %</em>, <em>Precio de venta</em> y
-        <em>Cantidad a mano / Stock</em>.
+        Subí cualquier planilla Excel (<code>.xlsx</code>) o archivo CSV (<code>.csv</code>). El
+        sistema reconoce automáticamente columnas como <em>Nombre</em>,
+        <em>Código / Referencia interna</em>, <em>Categoría</em>, <em>Costo 1</em>,
+        <em>Costo 2</em>, <em>Margen %</em>, <em>Precio de venta</em> y
+        <em>Stock / Cantidad disponible</em>.
       </p>
       <div class="inline-form">
         <input
@@ -270,7 +270,7 @@
                 {{
                   isLoading()
                     ? 'Cargando catálogo...'
-                    : 'Aún no hay productos cargados. Usá "+ Nuevo Producto" o "Importar Odoo" para empezar.'
+                    : 'Aún no hay productos cargados. Usá "+ Nuevo Producto" o "Importar" para empezar.'
                 }}
               </td>
             </tr>

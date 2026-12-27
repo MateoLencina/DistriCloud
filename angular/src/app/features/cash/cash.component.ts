@@ -37,12 +37,29 @@ export class CashComponent implements OnInit {
   readonly showNewCategoryForm = signal(false);
   newExpenseCategoryName = '';
 
-  // Filtros del libro diario
+  // Filtros del libro diario y vista dedicada de Gastos
   filterAccountId = '';
   filterCategoryId = '';
+  readonly expensesOnly = signal(false);
 
   readonly totalBalance = computed(() =>
     this.accounts().reduce((acc, item) => acc + Number(item.current_balance), 0),
+  );
+
+  readonly totalPurchaseExpenses = computed(() =>
+    this.movements()
+      .filter((m) => m.movement_type === 'SUPPLIER_PAYMENT')
+      .reduce((acc, m) => acc + Number(m.amount), 0),
+  );
+
+  readonly totalOperatingExpenses = computed(() =>
+    this.movements()
+      .filter((m) => m.movement_type === 'OPERATING_EXPENSE')
+      .reduce((acc, m) => acc + Number(m.amount), 0),
+  );
+
+  readonly totalExpensesAmount = computed(
+    () => this.totalPurchaseExpenses() + this.totalOperatingExpenses(),
   );
 
   readonly expenseForm = this.fb.nonNullable.group({
@@ -82,7 +99,9 @@ export class CashComponent implements OnInit {
       next: (cats) => {
         this.expenseCategories.set(cats);
         if (cats.length > 0 && !this.expenseForm.controls.expense_category_id.value) {
-          this.expenseForm.controls.expense_category_id.setValue(cats[0].id);
+          const defaultManual =
+            cats.find((c) => c.name.toLowerCase() !== 'compra de mercadería') ?? cats[0];
+          this.expenseForm.controls.expense_category_id.setValue(defaultManual.id);
         }
       },
     });
@@ -95,10 +114,16 @@ export class CashComponent implements OnInit {
       .listMovements({
         cashAccountId: this.filterAccountId || undefined,
         expenseCategoryId: this.filterCategoryId || undefined,
+        expensesOnly: this.expensesOnly(),
       })
       .subscribe({
         next: (items) => this.movements.set(items),
       });
+  }
+
+  setExpensesOnlyView(onlyExpenses: boolean): void {
+    this.expensesOnly.set(onlyExpenses);
+    this.loadMovements();
   }
 
   startRename(account: CashAccount): void {
@@ -242,7 +267,7 @@ export class CashComponent implements OnInit {
       INTERNAL_TRANSFER_IN: 'Transf. Recibida',
       INTERNAL_TRANSFER_OUT: 'Transf. Enviada',
       CUSTOMER_PAYMENT: 'Cobro Venta',
-      SUPPLIER_PAYMENT: 'Pago Proveedor',
+      SUPPLIER_PAYMENT: 'Gasto Compra Mercadería',
     };
     return labels[type];
   }
