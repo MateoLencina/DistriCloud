@@ -1,6 +1,6 @@
 # DistriCloud — ERP Cloud para Distribuidoras
 
-Sistema web en la nube (inspirado en la modularidad y claridad visual de **Odoo**) diseñado para la gestión integral de una distribuidora comercial: **Catálogo y Promociones por Bulto, Stock Auditable (Kardex), Pedidos de Compra a Proveedores, Pedidos de Venta a Kioscos/Comercios, Cuenta Corriente, Manejo de Cajas, Gastos Operativos e Informes Gerenciales**.
+Sistema web en la nube (inspirado en la modularidad y claridad visual de **Odoo**) diseñado para la gestión integral de una distribuidora comercial: **Catálogo y Promociones por Bulto, Stock Auditable (Kardex), Pedidos de Compra a Proveedores, Pedidos de Venta a Clientes, Cuenta Corriente, Manejo de Cajas, Gastos Operativos e Informes Gerenciales**.
 
 Desarrollado aplicando prácticas formales de **Ingeniería de Software**:
 - Trazabilidad completa de **Historias de Usuario (`HU`)**, **Requerimientos Funcionales (`RF`)** y **Reglas de Negocio (`RN`)** en [`docs/ESPECIFICACION.md`](./docs/ESPECIFICACION.md).
