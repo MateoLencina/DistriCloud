@@ -18,6 +18,7 @@ from app.application.dtos.purchase_dto import (
 from app.application.interfaces.cash_repository import (
     CashAccountRepository,
     CashMovementRepository,
+    ExpenseCategoryRepository,
 )
 from app.application.interfaces.catalog_repository import (
     ProductRepository,
@@ -27,7 +28,8 @@ from app.application.interfaces.purchase_repository import (
     PurchaseOrderRepository,
     SupplierRepository,
 )
-from app.domain.entities.cash import CashMovement
+from app.application.services.cash_service import MERCHANDISE_EXPENSE_CATEGORY_NAME
+from app.domain.entities.cash import CashMovement, ExpenseCategory
 from app.domain.entities.catalog import Product, StockMovement
 from app.domain.entities.purchases import PurchaseOrder, PurchaseOrderLine, Supplier
 from app.domain.enums import (
@@ -72,6 +74,7 @@ class PurchaseService:
         stock_movement_repo: StockMovementRepository,
         cash_account_repo: CashAccountRepository,
         cash_movement_repo: CashMovementRepository,
+        expense_category_repo: ExpenseCategoryRepository | None = None,
     ) -> None:
         self._supplier_repo = supplier_repo
         self._order_repo = order_repo
@@ -79,6 +82,7 @@ class PurchaseService:
         self._stock_movement_repo = stock_movement_repo
         self._cash_account_repo = cash_account_repo
         self._cash_movement_repo = cash_movement_repo
+        self._expense_category_repo = expense_category_repo
 
     def create_supplier(self, dto: CreateSupplierDto) -> SupplierResponseDto:
         clean_name = dto.name.strip()
@@ -245,6 +249,7 @@ class PurchaseService:
 
         order.register_payment(dto.amount)
         resulting_balance = account.debit(dto.amount)
+        merch_cat_id = self._ensure_merchandise_expense_category()
 
         self._cash_account_repo.save(account, commit=False)
         clean_desc = dto.description.strip() if dto.description else ""
@@ -256,6 +261,7 @@ class PurchaseService:
                 amount=dto.amount,
                 resulting_balance=resulting_balance,
                 created_by_id=actor_id,
+                expense_category_id=merch_cat_id,
                 purchase_order_id=order.id,
                 description=f"Pago {order.order_number} a {supplier.name}{note_detail}",
             ),
@@ -384,6 +390,7 @@ class PurchaseService:
         updated_by_id: dict[UUID, PurchaseOrder] = {o.id: o for o in orders}
 
         if to_pay:
+            merch_cat_id = self._ensure_merchandise_expense_category()
             for order in to_pay:
                 amount = order.remaining_amount
                 sup_name = suppliers_map.get(order.supplier_id, "Proveedor")
@@ -396,6 +403,7 @@ class PurchaseService:
                         amount=amount,
                         resulting_balance=resulting_balance,
                         created_by_id=actor_id,
+                        expense_category_id=merch_cat_id,
                         purchase_order_id=order.id,
                         description=f"Pago masivo {order.order_number} a {sup_name}{note_detail}",
                     ),
@@ -506,3 +514,13 @@ class PurchaseService:
         if order is None:
             raise NotFoundError("El pedido de compra solicitado no existe.")
         return order
+
+    def _ensure_merchandise_expense_category(self) -> UUID | None:
+        if self._expense_category_repo is None:
+            return None
+        cat = self._expense_category_repo.get_by_name(MERCHANDISE_EXPENSE_CATEGORY_NAME)
+        if cat is None:
+            cat = self._expense_category_repo.save(
+                ExpenseCategory(name=MERCHANDISE_EXPENSE_CATEGORY_NAME)
+            )
+        return cat.id

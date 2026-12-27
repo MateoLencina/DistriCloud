@@ -139,8 +139,10 @@ def list_cash_movements(
     service: CashServiceDep,
     cash_account_id: Annotated[UUID | None, Query()] = None,
     expense_category_id: Annotated[UUID | None, Query()] = None,
+    expenses_only: Annotated[bool, Query()] = False,
 ) -> list[CashMovementResponseDto]:
     return service.list_movements(
         cash_account_id=cash_account_id,
         expense_category_id=expense_category_id,
+        expenses_only=expenses_only,
     )

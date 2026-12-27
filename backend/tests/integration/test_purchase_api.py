@@ -147,6 +147,13 @@ def test_suppliers_and_purchase_orders_end_to_end_with_batch_actions(
     assert batch_pay.status_code == 200
     assert batch_pay.json()["processed_count"] == 2
 
+    # Verificar que cada pago parcial/total se registró automáticamente en Gastos
+    expenses = client.get("/api/v1/cash-movements?expenses_only=true", headers=headers).json()
+    assert len(expenses) == 3
+    assert all(e["expense_category_name"] == "Compra de Mercadería" for e in expenses)
+    amounts = sorted(e["amount"] for e in expenses)
+    assert amounts == ["4000.00", "5000.00", "6000.00"]
+
     # Filtro por búsqueda de número P00002 y estado PAID
     search_resp = client.get(
         "/api/v1/purchase-orders?search=P00002&payment_status=PAID",

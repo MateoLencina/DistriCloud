@@ -28,6 +28,7 @@ from app.domain.exceptions import (
 from tests.unit.test_cash_service import (
     InMemoryCashAccountRepository,
     InMemoryCashMovementRepository,
+    InMemoryExpenseCategoryRepository,
 )
 from tests.unit.test_catalog_service import (
     InMemoryProductRepository,
@@ -104,6 +105,7 @@ def build_purchase_context() -> tuple[
         stock_movement_repo=stock_mov_repo,
         cash_account_repo=cash_acc_repo,
         cash_movement_repo=cash_mov_repo,
+        expense_category_repo=InMemoryExpenseCategoryRepository(),
     )
     return service, prod_repo, stock_mov_repo, cash_acc_repo, cash_mov_repo
 
@@ -186,6 +188,8 @@ def test_purchase_order_lifecycle_updates_cost_adds_stock_on_delivery_and_debits
     assert after_partial.remaining_amount == Decimal("7000.00")
     assert cash_acc_repo.get_by_id(caja.id).current_balance == Decimal("15000.00")
     assert len(cash_mov_repo.list_all()) == 1
+    assert cash_mov_repo.list_all()[0].expense_category_id is not None
+    assert cash_mov_repo.list_all()[0].amount == Decimal("5000.00")
 
     with pytest.raises(BusinessRuleViolationError):
         service.cancel_order(order.id)
