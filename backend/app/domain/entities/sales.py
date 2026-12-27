@@ -1,29 +1,48 @@
 """Entidades de Dominio para Clientes (Kioscos) y Pedidos de Venta (HU-04, HU-05, RN-01)."""
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
 from app.domain.entities.catalog import quantize_money
+from app.domain.entities.fiscal import (
+    normalize_and_validate_tax_id,
+    split_net_and_vat_from_final,
+    validate_vat_rate,
+)
 from app.domain.entities.purchases import calculate_net_line_total, validate_discount_percent
-from app.domain.enums import OrderDeliveryStatus, PaymentStatus
+from app.domain.enums import (
+    ArgentineInvoiceType,
+    OrderDeliveryStatus,
+    PaymentStatus,
+    TaxCondition,
+)
 from app.domain.exceptions import BusinessRuleViolationError
 
 
 @dataclass
 class Customer:
-    """Cliente (kiosco/comercio) con nombre obligatorio y contacto opcional (RF-08)."""
+    """Cliente (kiosco/comercio) con nombre obligatorio y datos fiscales/contacto opcionales."""
 
     name: str
     address: str | None = None
     phone: str | None = None
     email: str | None = None
+    tax_id: str | None = None
+    tax_condition: TaxCondition | None = None
     id: UUID = field(default_factory=uuid4)
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def __post_init__(self) -> None:
-        self._apply_and_validate(self.name, self.address, self.phone, self.email)
+        self._apply_and_validate(
+            self.name,
+            self.address,
+            self.phone,
+            self.email,
+            self.tax_id,
+            self.tax_condition,
+        )
 
     def update_details(
         self,
@@ -31,8 +50,10 @@ class Customer:
         address: str | None = None,
         phone: str | None = None,
         email: str | None = None,
+        tax_id: str | None = None,
+        tax_condition: TaxCondition | None = None,
     ) -> None:
-        self._apply_and_validate(name, address, phone, email)
+        self._apply_and_validate(name, address, phone, email, tax_id, tax_condition)
 
     def _apply_and_validate(
         self,
@@ -40,6 +61,8 @@ class Customer:
         address: str | None,
         phone: str | None,
         email: str | None,
+        tax_id: str | None = None,
+        tax_condition: TaxCondition | None = None,
     ) -> None:
         clean_name = name.strip()
         if len(clean_name) < 2:
@@ -53,11 +76,14 @@ class Customer:
             raise BusinessRuleViolationError(
                 "El email del cliente no tiene un formato válido."
             )
+        clean_tax_id = normalize_and_validate_tax_id(tax_id)
 
         self.name = clean_name
         self.address = address.strip() if address and address.strip() else None
         self.phone = phone.strip() if phone and phone.strip() else None
         self.email = clean_email
+        self.tax_id = clean_tax_id
+        self.tax_condition = tax_condition
 
 
 @dataclass
@@ -69,6 +95,7 @@ class SaleOrderLine:
     unit_price: Decimal
     discount_percent: Decimal = Decimal("0.00")
     unit_cost_snapshot: Decimal = Decimal("0.00")
+    vat_rate: Decimal = Decimal("21.00")
     id: UUID = field(default_factory=uuid4)
 
     def __post_init__(self) -> None:
@@ -85,6 +112,7 @@ class SaleOrderLine:
         self.unit_cost_snapshot = quantize_money(Decimal(self.unit_cost_snapshot))
         if self.unit_cost_snapshot < Decimal("0.00"):
             raise BusinessRuleViolationError("El costo histórico no puede ser negativo.")
+        self.vat_rate = validate_vat_rate(self.vat_rate)
 
     @property
     def line_total(self) -> Decimal:
@@ -103,6 +131,9 @@ class SaleOrder:
     lines: list[SaleOrderLine]
     created_by_id: UUID
     order_number: str = ""
+    invoice_type: ArgentineInvoiceType = ArgentineInvoiceType.COMPROBANTE_X
+    cae: str | None = None
+    cae_due_date: date | None = None
     global_discount_percent: Decimal = Decimal("0.00")
     global_discount_amount: Decimal = Decimal("0.00")
     delivery_status: OrderDeliveryStatus = OrderDeliveryStatus.DRAFT
@@ -154,6 +185,29 @@ class SaleOrder:
     @property
     def total_amount(self) -> Decimal:
         return quantize_money(self.subtotal_amount - self.discount_amount)
+
+    @property
+    def net_amount(self) -> Decimal:
+        if self.invoice_type in (
+            ArgentineInvoiceType.COMPROBANTE_X,
+            ArgentineInvoiceType.FACTURA_C,
+        ):
+            return self.total_amount
+        ratio = (
+            (self.total_amount / self.subtotal_amount)
+            if self.subtotal_amount > Decimal("0.00")
+            else Decimal("1")
+        )
+        net_sum = Decimal("0.00")
+        for line in self.lines:
+            line_final = quantize_money(line.line_total * ratio)
+            line_net, _ = split_net_and_vat_from_final(line_final, line.vat_rate)
+            net_sum = quantize_money(net_sum + line_net)
+        return net_sum
+
+    @property
+    def vat_amount(self) -> Decimal:
+        return quantize_money(self.total_amount - self.net_amount)
 
     @property
     def remaining_amount(self) -> Decimal:

@@ -1,13 +1,18 @@
 """DTOs de entrada y salida para Clientes (Kioscos) y Pedidos de Venta (HU-04, HU-05)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from app.domain.entities.sales import Customer, SaleOrder, SaleOrderLine
-from app.domain.enums import OrderDeliveryStatus, PaymentStatus
+from app.domain.enums import (
+    ArgentineInvoiceType,
+    OrderDeliveryStatus,
+    PaymentStatus,
+    TaxCondition,
+)
 
 
 class CreateCustomerDto(BaseModel):
@@ -15,6 +20,8 @@ class CreateCustomerDto(BaseModel):
     address: str | None = Field(default=None, max_length=200)
     phone: str | None = Field(default=None, max_length=60)
     email: str | None = Field(default=None, max_length=255)
+    tax_id: str | None = Field(default=None, max_length=20)
+    tax_condition: TaxCondition | None = None
 
 
 class UpdateCustomerDto(BaseModel):
@@ -22,6 +29,8 @@ class UpdateCustomerDto(BaseModel):
     address: str | None = Field(default=None, max_length=200)
     phone: str | None = Field(default=None, max_length=60)
     email: str | None = Field(default=None, max_length=255)
+    tax_id: str | None = Field(default=None, max_length=20)
+    tax_condition: TaxCondition | None = None
 
 
 class CustomerResponseDto(BaseModel):
@@ -30,6 +39,8 @@ class CustomerResponseDto(BaseModel):
     address: str | None
     phone: str | None
     email: str | None
+    tax_id: str | None
+    tax_condition: TaxCondition | None
     pending_balance: Decimal
     created_at: datetime
 
@@ -43,6 +54,8 @@ class CustomerResponseDto(BaseModel):
             address=customer.address,
             phone=customer.phone,
             email=customer.email,
+            tax_id=customer.tax_id,
+            tax_condition=customer.tax_condition,
             pending_balance=pending_balance,
             created_at=customer.created_at,
         )
@@ -59,6 +72,7 @@ class CreateSaleOrderDto(BaseModel):
     customer_id: UUID
     lines: list[CreateSaleOrderLineDto] = Field(min_length=1)
     initial_status: OrderDeliveryStatus = OrderDeliveryStatus.DRAFT
+    force_comprobante_x: bool = False
     global_discount_percent: Decimal = Field(
         default=Decimal("0"), ge=Decimal("0"), le=Decimal("100")
     )
@@ -91,6 +105,7 @@ class SaleOrderLineResponseDto(BaseModel):
     unit_price: Decimal
     discount_percent: Decimal
     unit_cost_snapshot: Decimal
+    vat_rate: Decimal
     line_total: Decimal
 
     @classmethod
@@ -109,6 +124,7 @@ class SaleOrderLineResponseDto(BaseModel):
             unit_price=line.unit_price,
             discount_percent=line.discount_percent,
             unit_cost_snapshot=line.unit_cost_snapshot,
+            vat_rate=line.vat_rate,
             line_total=line.line_total,
         )
 
@@ -116,14 +132,21 @@ class SaleOrderLineResponseDto(BaseModel):
 class SaleOrderResponseDto(BaseModel):
     id: UUID
     order_number: str
+    invoice_type: ArgentineInvoiceType
+    cae: str | None = None
+    cae_due_date: date | None = None
     customer_id: UUID
     customer_name: str
+    customer_tax_id: str | None = None
+    customer_tax_condition: TaxCondition | None = None
     delivery_status: OrderDeliveryStatus
     payment_status: PaymentStatus
     subtotal_amount: Decimal
     global_discount_percent: Decimal
     global_discount_amount: Decimal
     discount_amount: Decimal
+    net_amount: Decimal
+    vat_amount: Decimal
     total_amount: Decimal
     paid_amount: Decimal
     remaining_amount: Decimal
@@ -139,6 +162,8 @@ class SaleOrderResponseDto(BaseModel):
         order: SaleOrder,
         customer_name: str,
         products_info: dict[UUID, tuple[str, str]],
+        customer_tax_id: str | None = None,
+        customer_tax_condition: TaxCondition | None = None,
     ) -> "SaleOrderResponseDto":
         line_dtos = [
             SaleOrderLineResponseDto.from_entity(
@@ -151,14 +176,21 @@ class SaleOrderResponseDto(BaseModel):
         return cls(
             id=order.id,
             order_number=order.order_number,
+            invoice_type=order.invoice_type,
+            cae=order.cae,
+            cae_due_date=order.cae_due_date,
             customer_id=order.customer_id,
             customer_name=customer_name,
+            customer_tax_id=customer_tax_id,
+            customer_tax_condition=customer_tax_condition,
             delivery_status=order.delivery_status,
             payment_status=order.payment_status,
             subtotal_amount=order.subtotal_amount,
             global_discount_percent=order.global_discount_percent,
             global_discount_amount=order.global_discount_amount,
             discount_amount=order.discount_amount,
+            net_amount=order.net_amount,
+            vat_amount=order.vat_amount,
             total_amount=order.total_amount,
             paid_amount=order.paid_amount,
             remaining_amount=order.remaining_amount,

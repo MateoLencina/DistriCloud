@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.application.services.auth_service import AuthService
 from app.application.services.cash_service import CashService
 from app.application.services.catalog_service import CatalogService
+from app.application.services.fiscal_service import FiscalService
 from app.application.services.purchase_service import PurchaseService
 from app.application.services.reports_service import ReportsService
 from app.application.services.sales_service import SalesService
@@ -25,6 +26,9 @@ from app.infrastructure.repositories.sqlalchemy_catalog_repository import (
     SqlAlchemyCategoryRepository,
     SqlAlchemyProductRepository,
     SqlAlchemyStockMovementRepository,
+)
+from app.infrastructure.repositories.sqlalchemy_fiscal_repository import (
+    SqlAlchemyFiscalProfileRepository,
 )
 from app.infrastructure.repositories.sqlalchemy_purchase_repository import (
     SqlAlchemyPurchaseOrderRepository,
@@ -115,7 +119,7 @@ PurchaseServiceDep = Annotated[PurchaseService, Depends(get_purchase_service)]
 
 
 def get_sales_service(session: DbSessionDep) -> SalesService:
-    """Construye SalesService unificando Clientes, Stock y Cajas en una sesión SQLAlchemy."""
+    """Construye SalesService unificando Clientes, Stock, Cajas y Perfil Fiscal opcional."""
     return SalesService(
         customer_repo=SqlAlchemyCustomerRepository(session),
         order_repo=SqlAlchemySaleOrderRepository(session),
@@ -123,10 +127,19 @@ def get_sales_service(session: DbSessionDep) -> SalesService:
         stock_movement_repo=SqlAlchemyStockMovementRepository(session),
         cash_account_repo=SqlAlchemyCashAccountRepository(session),
         cash_movement_repo=SqlAlchemyCashMovementRepository(session),
+        fiscal_repo=SqlAlchemyFiscalProfileRepository(session),
     )
 
 
 SalesServiceDep = Annotated[SalesService, Depends(get_sales_service)]
+
+
+def get_fiscal_service(session: DbSessionDep) -> FiscalService:
+    """Construye FiscalService sobre la sesión SQLAlchemy actual."""
+    return FiscalService(repo=SqlAlchemyFiscalProfileRepository(session))
+
+
+FiscalServiceDep = Annotated[FiscalService, Depends(get_fiscal_service)]
 
 
 def get_reports_service(session: DbSessionDep) -> ReportsService:

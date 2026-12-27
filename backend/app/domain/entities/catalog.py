@@ -43,6 +43,7 @@ class Product:
     cost_price_2: Decimal | None = None
     margin_percent: Decimal = Decimal("0.00")
     sale_price: Decimal | None = None
+    vat_rate: Decimal = Decimal("21.00")
     current_stock: int = 0
     is_active: bool = True
     id: UUID = field(default_factory=uuid4)
@@ -78,6 +79,17 @@ class Product:
             self.sale_price = quantize_money(Decimal(self.sale_price))
             if self.sale_price < Decimal("0.00"):
                 raise BusinessRuleViolationError("El precio de venta no puede ser negativo.")
+
+        self.vat_rate = quantize_money(Decimal(self.vat_rate))
+        if self.vat_rate not in (
+            Decimal("0.00"),
+            Decimal("10.50"),
+            Decimal("21.00"),
+            Decimal("27.00"),
+        ):
+            raise BusinessRuleViolationError(
+                "La alícuota de IVA debe ser 0%, 10.5%, 21% o 27%."
+            )
 
     @staticmethod
     def calculate_suggested_sale_price(cost: Decimal, margin_percent: Decimal) -> Decimal:

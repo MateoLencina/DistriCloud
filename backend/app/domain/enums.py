@@ -105,3 +105,42 @@ class CashMovementType(StrEnum):
             CashMovementType.CUSTOMER_PAYMENT,
             CashMovementType.INTERNAL_TRANSFER_IN,
         )
+
+
+class TaxCondition(StrEnum):
+    """Condición frente al IVA según normativa argentina (ARCA / ex-AFIP)."""
+
+    CONSUMIDOR_FINAL = "CONSUMIDOR_FINAL"
+    MONOTRIBUTO = "MONOTRIBUTO"
+    RESPONSABLE_INSCRIPTO = "RESPONSABLE_INSCRIPTO"
+    EXENTO = "EXENTO"
+
+
+class ArgentineInvoiceType(StrEnum):
+    """Tipos de comprobantes comerciales y fiscales argentinos (RG 1415 ARCA)."""
+
+    COMPROBANTE_X = "X"
+    FACTURA_A = "FACTURA_A"
+    FACTURA_B = "FACTURA_B"
+    FACTURA_C = "FACTURA_C"
+
+    @classmethod
+    def resolve(
+        cls,
+        is_fiscal_enabled: bool,
+        issuer_condition: TaxCondition | None,
+        receiver_condition: TaxCondition | None,
+    ) -> "ArgentineInvoiceType":
+        """Determina automáticamente la letra del comprobante (X si fiscal está desactivado)."""
+        if not is_fiscal_enabled or issuer_condition is None:
+            return cls.COMPROBANTE_X
+        if issuer_condition in (TaxCondition.MONOTRIBUTO, TaxCondition.EXENTO):
+            return cls.FACTURA_C
+        if issuer_condition == TaxCondition.RESPONSABLE_INSCRIPTO:
+            if receiver_condition in (
+                TaxCondition.RESPONSABLE_INSCRIPTO,
+                TaxCondition.MONOTRIBUTO,
+            ):
+                return cls.FACTURA_A
+            return cls.FACTURA_B
+        return cls.COMPROBANTE_X

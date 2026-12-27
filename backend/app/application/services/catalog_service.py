@@ -47,6 +47,7 @@ EXPORT_HEADERS = [
     "Costo 2",
     "Margen %",
     "Precio de venta",
+    "IVA %",
 ]
 
 
@@ -88,6 +89,7 @@ class CatalogService:
             cost_price_2=dto.cost_price_2,
             margin_percent=dto.margin_percent,
             sale_price=dto.sale_price,
+            vat_rate=dto.vat_rate,
             current_stock=0,
         )
 
@@ -131,6 +133,7 @@ class CatalogService:
             cost_price_2=dto.cost_price_2,
             margin_percent=dto.margin_percent,
             sale_price=dto.sale_price,
+            vat_rate=dto.vat_rate,
             current_stock=existing.current_stock,
             is_active=dto.is_active,
             created_at=existing.created_at,
@@ -251,6 +254,7 @@ class CatalogService:
                     cost_price_2=resolved_cost2,
                     margin_percent=item.margin_percent,
                     sale_price=resolved_sale,
+                    vat_rate=item.vat_rate,
                     current_stock=target.current_stock,
                     is_active=True,
                     created_at=target.created_at,
@@ -291,6 +295,7 @@ class CatalogService:
                     cost_price_2=item.cost_price_2,
                     margin_percent=item.margin_percent,
                     sale_price=item.sale_price,
+                    vat_rate=item.vat_rate,
                     current_stock=0,
                 )
                 if item.stock is not None and item.stock != 0:
@@ -346,6 +351,7 @@ class CatalogService:
                 p.cost_price_2 if p.cost_price_2 is not None else "",
                 p.margin_percent,
                 p.sale_price,
+                p.vat_rate,
             ]
             for p in products_sorted
         ]

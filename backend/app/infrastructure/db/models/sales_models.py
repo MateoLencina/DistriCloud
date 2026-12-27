@@ -1,14 +1,14 @@
 """Modelos ORM SQLAlchemy 2.0 para customers, sale_orders y sale_order_lines."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Uuid
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, Numeric, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.domain.entities.sales import Customer, SaleOrder, SaleOrderLine
-from app.domain.enums import OrderDeliveryStatus
+from app.domain.enums import ArgentineInvoiceType, OrderDeliveryStatus, TaxCondition
 from app.infrastructure.db.base import Base
 
 
@@ -26,6 +26,8 @@ class CustomerModel(Base):
     address: Mapped[str | None] = mapped_column(String(200), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(60), nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    tax_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    tax_condition: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -39,6 +41,8 @@ class CustomerModel(Base):
             address=self.address,
             phone=self.phone,
             email=self.email,
+            tax_id=self.tax_id,
+            tax_condition=TaxCondition(self.tax_condition) if self.tax_condition else None,
             created_at=_ensure_utc(self.created_at),
         )
 
@@ -50,6 +54,8 @@ class CustomerModel(Base):
             address=entity.address,
             phone=entity.phone,
             email=entity.email,
+            tax_id=entity.tax_id,
+            tax_condition=entity.tax_condition.value if entity.tax_condition else None,
             created_at=entity.created_at,
         )
 
@@ -63,6 +69,11 @@ class SaleOrderModel(Base):
     order_number: Mapped[str] = mapped_column(
         String(24), unique=True, index=True, nullable=False
     )
+    invoice_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=ArgentineInvoiceType.COMPROBANTE_X.value
+    )
+    cae: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    cae_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     customer_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("customers.id", ondelete="RESTRICT"),
@@ -116,6 +127,9 @@ class SaleOrderModel(Base):
         return SaleOrder(
             id=self.id,
             order_number=self.order_number,
+            invoice_type=ArgentineInvoiceType(self.invoice_type),
+            cae=self.cae,
+            cae_due_date=self.cae_due_date,
             customer_id=self.customer_id,
             lines=[line.to_entity() for line in self.lines],
             created_by_id=self.created_by_id,
@@ -155,6 +169,9 @@ class SaleOrderLineModel(Base):
     unit_cost_snapshot: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False, default=Decimal("0.00")
     )
+    vat_rate: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("21.00")
+    )
 
     order: Mapped[SaleOrderModel] = relationship(back_populates="lines")
 
@@ -166,4 +183,5 @@ class SaleOrderLineModel(Base):
             unit_price=Decimal(self.unit_price),
             discount_percent=Decimal(self.discount_percent),
             unit_cost_snapshot=Decimal(self.unit_cost_snapshot),
+            vat_rate=Decimal(self.vat_rate),
         )
