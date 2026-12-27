@@ -33,6 +33,8 @@ export interface CashMovement {
   resulting_balance: string;
   expense_category_id: string | null;
   expense_category_name: string | null;
+  purchase_order_id?: string | null;
+  sale_order_id?: string | null;
   description: string | null;
   created_by_id: string;
   occurred_at: string;

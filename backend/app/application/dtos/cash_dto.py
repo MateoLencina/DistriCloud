@@ -83,6 +83,8 @@ class CashMovementResponseDto(BaseModel):
     resulting_balance: Decimal
     expense_category_id: UUID | None
     expense_category_name: str | None
+    purchase_order_id: UUID | None = None
+    sale_order_id: UUID | None = None
     description: str | None
     created_by_id: UUID
     occurred_at: datetime
@@ -104,6 +106,8 @@ class CashMovementResponseDto(BaseModel):
             resulting_balance=movement.resulting_balance,
             expense_category_id=movement.expense_category_id,
             expense_category_name=expense_category_name,
+            purchase_order_id=movement.purchase_order_id,
+            sale_order_id=movement.sale_order_id,
             description=movement.description,
             created_by_id=movement.created_by_id,
             occurred_at=movement.occurred_at,

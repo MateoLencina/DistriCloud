@@ -32,7 +32,10 @@ DEFAULT_ACCOUNTS: tuple[tuple[str, CashAccountType], ...] = (
     ("Cuenta 2", CashAccountType.DIGITAL_WALLET),
 )
 
+MERCHANDISE_EXPENSE_CATEGORY_NAME = "Compra de Mercadería"
+
 DEFAULT_EXPENSE_CATEGORIES: tuple[str, ...] = (
+    MERCHANDISE_EXPENSE_CATEGORY_NAME,
     "Combustible",
     "Fletes",
     "Insumos",
@@ -65,6 +68,13 @@ class CashService:
         if self._expense_category_repo.count_all() == 0:
             for cat_name in DEFAULT_EXPENSE_CATEGORIES:
                 self._expense_category_repo.save(ExpenseCategory(name=cat_name))
+        elif (
+            self._expense_category_repo.get_by_name(MERCHANDISE_EXPENSE_CATEGORY_NAME)
+            is None
+        ):
+            self._expense_category_repo.save(
+                ExpenseCategory(name=MERCHANDISE_EXPENSE_CATEGORY_NAME)
+            )
 
     def list_accounts(self) -> list[CashAccountResponseDto]:
         self.ensure_defaults()
@@ -205,25 +215,66 @@ class CashService:
         self,
         cash_account_id: UUID | None = None,
         expense_category_id: UUID | None = None,
+        expenses_only: bool = False,
     ) -> list[CashMovementResponseDto]:
+        self.ensure_defaults()
         accounts_map = {a.id: a.name for a in self._account_repo.list_all()}
-        cats_map = {c.id: c.name for c in self._expense_category_repo.list_all()}
+        cats = self._expense_category_repo.list_all()
+        cats_map = {c.id: c.name for c in cats}
+        merch_cat = next(
+            (
+                c
+                for c in cats
+                if c.name.lower() == MERCHANDISE_EXPENSE_CATEGORY_NAME.lower()
+            ),
+            None,
+        )
+
+        # Si se filtra por Compra de Mercadería, incluir también pagos históricos sin categoría
+        repo_cat_filter = (
+            None
+            if (merch_cat is not None and expense_category_id == merch_cat.id)
+            else expense_category_id
+        )
         movements = self._movement_repo.list_all(
             cash_account_id=cash_account_id,
-            expense_category_id=expense_category_id,
+            expense_category_id=repo_cat_filter,
         )
-        return [
-            CashMovementResponseDto.from_entity(
+
+        results: list[CashMovementResponseDto] = []
+        for m in movements:
+            if expenses_only and m.movement_type not in (
+                CashMovementType.OPERATING_EXPENSE,
+                CashMovementType.SUPPLIER_PAYMENT,
+            ):
+                continue
+
+            resolved_cat_id = m.expense_category_id
+            resolved_cat_name = (
+                cats_map.get(m.expense_category_id)
+                if m.expense_category_id is not None
+                else None
+            )
+            if (
+                resolved_cat_name is None
+                and m.movement_type == CashMovementType.SUPPLIER_PAYMENT
+            ):
+                resolved_cat_name = MERCHANDISE_EXPENSE_CATEGORY_NAME
+                if merch_cat is not None:
+                    resolved_cat_id = merch_cat.id
+
+            if expense_category_id is not None and resolved_cat_id != expense_category_id:
+                continue
+
+            dto = CashMovementResponseDto.from_entity(
                 m,
                 cash_account_name=accounts_map.get(m.cash_account_id, "Cuenta"),
-                expense_category_name=(
-                    cats_map.get(m.expense_category_id)
-                    if m.expense_category_id is not None
-                    else None
-                ),
+                expense_category_name=resolved_cat_name,
             )
-            for m in movements
-        ]
+            if dto.expense_category_id is None and resolved_cat_id is not None:
+                dto.expense_category_id = resolved_cat_id
+            results.append(dto)
+        return results
 
     def _require_account(self, account_id: UUID) -> CashAccount:
         account = self._account_repo.get_by_id(account_id)

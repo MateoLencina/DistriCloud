@@ -99,7 +99,7 @@ CashServiceDep = Annotated[CashService, Depends(get_cash_service)]
 
 
 def get_purchase_service(session: DbSessionDep) -> PurchaseService:
-    """Construye PurchaseService unificando Stock y Cajas en la misma sesión SQLAlchemy."""
+    """Construye PurchaseService unificando Stock, Cajas y Gastos en la misma sesión."""
     return PurchaseService(
         supplier_repo=SqlAlchemySupplierRepository(session),
         order_repo=SqlAlchemyPurchaseOrderRepository(session),
@@ -107,6 +107,7 @@ def get_purchase_service(session: DbSessionDep) -> PurchaseService:
         stock_movement_repo=SqlAlchemyStockMovementRepository(session),
         cash_account_repo=SqlAlchemyCashAccountRepository(session),
         cash_movement_repo=SqlAlchemyCashMovementRepository(session),
+        expense_category_repo=SqlAlchemyExpenseCategoryRepository(session),
     )
 
 

@@ -159,6 +159,37 @@ body {
   margin-left: 0.5rem;
 }
 
+.expenses-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.expense-kpi-card {
+  background: #f8fafc;
+  border: 1px solid var(--dc-border);
+  border-radius: 8px;
+  padding: 0.65rem 0.9rem;
+}
+
+.expense-kpi-card span {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--dc-muted);
+}
+
+.expense-kpi-card strong {
+  font-size: 1.05rem;
+  color: #b91c1c;
+}
+
+.auto-purchase-hint {
+  margin: 0.75rem 0 0;
+  font-size: 0.81rem;
+  color: var(--dc-muted);
+}
+
 @media print {
   body {
     background: #ffffff !important;

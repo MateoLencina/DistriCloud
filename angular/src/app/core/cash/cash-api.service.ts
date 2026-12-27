@@ -52,6 +52,7 @@ export class CashApiService {
   listMovements(filters?: {
     cashAccountId?: string;
     expenseCategoryId?: string;
+    expensesOnly?: boolean;
   }): Observable<CashMovement[]> {
     let params = new HttpParams();
     if (filters?.cashAccountId) {
@@ -59,6 +60,9 @@ export class CashApiService {
     }
     if (filters?.expenseCategoryId) {
       params = params.set('expense_category_id', filters.expenseCategoryId);
+    }
+    if (filters?.expensesOnly) {
+      params = params.set('expenses_only', 'true');
     }
     return this.http.get<CashMovement[]>(`${this.baseUrl}/cash-movements`, { params });
   }

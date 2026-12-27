@@ -161,6 +161,10 @@
             </button>
           </div>
         </form>
+        <p class="auto-purchase-hint">
+          Los pagos parciales o totales que registres en <strong>Pedidos de Compra</strong> se
+          anotan automáticamente en Gastos bajo la categoría <em>Compra de Mercadería</em>.
+        </p>
       }
 
       @case ('income') {
@@ -247,7 +251,28 @@
 
   <section class="panel-card">
     <div class="ledger-header">
-      <h2>Libro Diario de Movimientos</h2>
+      <div>
+        <h2>{{ expensesOnly() ? 'Apartado de Gastos' : 'Libro Diario y Gastos' }}</h2>
+        <div class="preset-chips" style="margin-top: 0.4rem">
+          <button
+            type="button"
+            class="chip-btn"
+            [class.active]="!expensesOnly()"
+            (click)="setExpensesOnlyView(false)"
+          >
+            Todos los movimientos
+          </button>
+          <button
+            type="button"
+            class="chip-btn"
+            [class.active]="expensesOnly()"
+            (click)="setExpensesOnlyView(true)"
+          >
+            Solo Gastos (Compras pagadas + Operativos)
+          </button>
+        </div>
+      </div>
+
       <div class="filters">
         <select [(ngModel)]="filterAccountId" (change)="loadMovements()">
           <option value="">Todas las cuentas</option>
@@ -262,6 +287,27 @@
             <option [value]="cat.id">{{ cat.name }}</option>
           }
         </select>
+      </div>
+    </div>
+
+    <div class="expenses-kpi-strip">
+      <div class="expense-kpi-card">
+        <span>Compras de Mercadería Pagadas</span>
+        <strong>
+          {{ totalPurchaseExpenses() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+        </strong>
+      </div>
+      <div class="expense-kpi-card">
+        <span>Otros Gastos Operativos</span>
+        <strong>
+          {{ totalOperatingExpenses() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+        </strong>
+      </div>
+      <div class="expense-kpi-card">
+        <span>Total Gastos (Vista actual)</span>
+        <strong>
+          {{ totalExpensesAmount() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+        </strong>
       </div>
     </div>
 
