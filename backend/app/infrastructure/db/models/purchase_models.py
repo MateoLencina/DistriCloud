@@ -8,7 +8,7 @@ from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.domain.entities.purchases import PurchaseOrder, PurchaseOrderLine, Supplier
-from app.domain.enums import OrderDeliveryStatus
+from app.domain.enums import ArgentineInvoiceType, OrderDeliveryStatus, TaxCondition
 from app.infrastructure.db.base import Base
 
 
@@ -23,6 +23,8 @@ class SupplierModel(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(120), unique=True, index=True, nullable=False)
+    tax_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    tax_condition: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -33,6 +35,8 @@ class SupplierModel(Base):
         return Supplier(
             id=self.id,
             name=self.name,
+            tax_id=self.tax_id,
+            tax_condition=TaxCondition(self.tax_condition) if self.tax_condition else None,
             created_at=_ensure_utc(self.created_at),
         )
 
@@ -41,6 +45,8 @@ class SupplierModel(Base):
         return cls(
             id=entity.id,
             name=entity.name,
+            tax_id=entity.tax_id,
+            tax_condition=entity.tax_condition.value if entity.tax_condition else None,
             created_at=entity.created_at,
         )
 
@@ -53,6 +59,9 @@ class PurchaseOrderModel(Base):
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     order_number: Mapped[str] = mapped_column(
         String(24), unique=True, index=True, nullable=False
+    )
+    invoice_type: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=ArgentineInvoiceType.COMPROBANTE_X.value
     )
     supplier_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -107,6 +116,7 @@ class PurchaseOrderModel(Base):
         return PurchaseOrder(
             id=self.id,
             order_number=self.order_number,
+            invoice_type=ArgentineInvoiceType(self.invoice_type),
             supplier_id=self.supplier_id,
             lines=[line.to_entity() for line in self.lines],
             created_by_id=self.created_by_id,
@@ -143,6 +153,9 @@ class PurchaseOrderLineModel(Base):
     discount_percent: Mapped[Decimal] = mapped_column(
         Numeric(6, 2), nullable=False, default=Decimal("0.00")
     )
+    vat_rate: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("21.00")
+    )
 
     order: Mapped[PurchaseOrderModel] = relationship(back_populates="lines")
 
@@ -153,4 +166,5 @@ class PurchaseOrderLineModel(Base):
             quantity=self.quantity,
             unit_cost=Decimal(self.unit_cost),
             discount_percent=Decimal(self.discount_percent),
+            vat_rate=Decimal(self.vat_rate),
         )

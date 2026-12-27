@@ -95,6 +95,17 @@ _STOCK_ALIASES = {
     "quantity on hand",
     "on hand",
 }
+_VAT_ALIASES = {
+    "iva",
+    "iva %",
+    "alicuota iva",
+    "impuestos",
+    "impuesto",
+    "impuestos del cliente",
+    "customer taxes",
+    "vat_rate",
+    "taxes",
+}
 
 
 @dataclass
@@ -107,6 +118,7 @@ class ParsedImportRow:
     cost_price_2: Decimal | None = None
     margin_percent: Decimal = Decimal("0.00")
     sale_price: Decimal | None = None
+    vat_rate: Decimal = Decimal("21.00")
     stock: int | None = None
 
 
@@ -145,6 +157,23 @@ def parse_flexible_decimal(raw: str | None) -> Decimal | None:
         return Decimal(txt)
     except InvalidOperation:
         return None
+
+
+def parse_flexible_vat_rate(raw: str | None) -> Decimal:
+    """Extrae alícuota IVA argentina (0, 10.5, 21, 27) desde textos como 'IVA 21%' o '10,5'."""
+    cleaned = _clean_odoo_text(raw)
+    if cleaned is None:
+        return Decimal("21.00")
+    lower = cleaned.lower()
+    if "exento" in lower or "no gravado" in lower:
+        return Decimal("0.00")
+    digits_only = "".join(
+        ch for ch in cleaned if ch.isdigit() or ch in (",", ".")
+    )
+    val = parse_flexible_decimal(digits_only)
+    if val in (Decimal("0"), Decimal("10.5"), Decimal("21"), Decimal("27")):
+        return val.quantize(Decimal("0.01"))
+    return Decimal("21.00")
 
 
 def parse_flexible_stock(raw: str | None) -> int | None:
@@ -306,6 +335,8 @@ def parse_product_table(
             col_map["sale"] = idx
         elif norm in _STOCK_ALIASES and "stock" not in col_map:
             col_map["stock"] = idx
+        elif norm in _VAT_ALIASES and "vat" not in col_map:
+            col_map["vat"] = idx
 
     if "name" not in col_map:
         raise BusinessRuleViolationError(
@@ -332,6 +363,7 @@ def parse_product_table(
         cost2 = parse_flexible_decimal(get_cell(row, "cost2"))
         margin = parse_flexible_decimal(get_cell(row, "margin")) or Decimal("0.00")
         sale = parse_flexible_decimal(get_cell(row, "sale"))
+        vat_rate = parse_flexible_vat_rate(get_cell(row, "vat"))
         stock = parse_flexible_stock(get_cell(row, "stock"))
 
         if cost1 < Decimal("0"):
@@ -353,6 +385,7 @@ def parse_product_table(
                 cost_price_2=cost2,
                 margin_percent=margin,
                 sale_price=sale,
+                vat_rate=vat_rate,
                 stock=stock,
             )
         )

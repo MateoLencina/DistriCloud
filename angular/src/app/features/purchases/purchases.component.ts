@@ -6,6 +6,12 @@ import { CashApiService } from '../../core/cash/cash-api.service';
 import { CashAccount } from '../../core/cash/cash.models';
 import { CatalogApiService } from '../../core/catalog/catalog-api.service';
 import { Product } from '../../core/catalog/catalog.models';
+import { FiscalApiService } from '../../core/fiscal/fiscal-api.service';
+import {
+  ArgentineInvoiceType,
+  FiscalProfile,
+  TaxCondition,
+} from '../../core/fiscal/fiscal.models';
 import { PurchasesApiService } from '../../core/purchases/purchases-api.service';
 import {
   OrderDeliveryStatus,
@@ -64,6 +70,7 @@ export class PurchasesComponent implements OnInit {
   private readonly purchasesApi = inject(PurchasesApiService);
   private readonly catalogApi = inject(CatalogApiService);
   private readonly cashApi = inject(CashApiService);
+  private readonly fiscalApi = inject(FiscalApiService);
 
   readonly suppliers = signal<Supplier[]>([]);
   readonly products = signal<Product[]>([]);
@@ -75,6 +82,9 @@ export class PurchasesComponent implements OnInit {
 
   readonly showSupplierForm = signal(false);
   newSupplierName = '';
+  newSupplierTaxId = '';
+  newSupplierTaxCondition: '' | TaxCondition = '';
+  readonly fiscalProfile = signal<FiscalProfile | null>(null);
 
   // Filtros estilo Odoo y Agrupación
   filterSearch = '';
@@ -92,6 +102,7 @@ export class PurchasesComponent implements OnInit {
 
   readonly showOrderForm = signal(false);
   selectedSupplierId = '';
+  purchaseInvoiceType: ArgentineInvoiceType = 'X';
   orderNotes = '';
   readonly globalDiscountPercent = signal<number>(0);
   readonly globalDiscountAmount = signal<number>(0);
@@ -417,6 +428,7 @@ export class PurchasesComponent implements OnInit {
     if (targets.length === 0) {
       return;
     }
+    this.ensureFiscalProfileIfNeeded(targets);
     this.selectedInvoices.set(targets.map((o) => this.mapOrderToInvoice(o)));
   }
 
@@ -425,18 +437,26 @@ export class PurchasesComponent implements OnInit {
     if (clean.length < 2) {
       return;
     }
-    this.purchasesApi.createSupplier(clean).subscribe({
-      next: (created) => {
-        this.suppliers.update((prev) =>
-          [...prev, created].sort((a, b) => a.name.localeCompare(b.name)),
-        );
-        this.selectedSupplierId = created.id;
-        this.newSupplierName = '';
-        this.showSupplierForm.set(false);
-        this.setFeedback(`Proveedor '${created.name}' registrado.`, false);
-      },
-      error: (err: unknown) => this.handleHttpError(err, 'No se pudo registrar el proveedor.'),
-    });
+    this.purchasesApi
+      .createSupplier(
+        clean,
+        this.newSupplierTaxId.trim() || null,
+        this.newSupplierTaxCondition || null,
+      )
+      .subscribe({
+        next: (created) => {
+          this.suppliers.update((prev) =>
+            [...prev, created].sort((a, b) => a.name.localeCompare(b.name)),
+          );
+          this.selectedSupplierId = created.id;
+          this.newSupplierName = '';
+          this.newSupplierTaxId = '';
+          this.newSupplierTaxCondition = '';
+          this.showSupplierForm.set(false);
+          this.setFeedback(`Proveedor '${created.name}' registrado.`, false);
+        },
+        error: (err: unknown) => this.handleHttpError(err, 'No se pudo registrar el proveedor.'),
+      });
   }
 
   openNewOrderForm(): void {
@@ -452,6 +472,7 @@ export class PurchasesComponent implements OnInit {
       },
     ]);
     this.orderNotes = '';
+    this.purchaseInvoiceType = 'X';
     this.globalDiscountPercent.set(0);
     this.globalDiscountAmount.set(0);
     this.updateProductCosts = true;
@@ -559,6 +580,7 @@ export class PurchasesComponent implements OnInit {
       .createOrder({
         supplier_id: this.selectedSupplierId,
         initial_status: initialStatus,
+        invoice_type: this.purchaseInvoiceType,
         lines: this.draftLines().map((l) => ({
           product_id: l.product_id,
           quantity: Math.trunc(Number(l.quantity)),
@@ -663,6 +685,7 @@ export class PurchasesComponent implements OnInit {
   }
 
   openInvoiceViewer(order: PurchaseOrder): void {
+    this.ensureFiscalProfileIfNeeded([order]);
     this.selectedInvoices.set([this.mapOrderToInvoice(order)]);
   }
 
@@ -689,7 +712,10 @@ export class PurchasesComponent implements OnInit {
     return {
       id: order.id,
       order_number: order.order_number,
+      invoice_type: order.invoice_type ?? 'X',
       counterparty_name: order.supplier_name,
+      counterparty_tax_id: order.supplier_tax_id ?? null,
+      counterparty_tax_condition: order.supplier_tax_condition ?? null,
       created_at: order.created_at,
       delivery_status: order.delivery_status,
       payment_status: order.payment_status,
@@ -697,6 +723,8 @@ export class PurchasesComponent implements OnInit {
       global_discount_percent: order.global_discount_percent,
       global_discount_amount: order.global_discount_amount,
       discount_amount: order.discount_amount,
+      net_amount: order.net_amount,
+      vat_amount: order.vat_amount,
       total_amount: order.total_amount,
       paid_amount: order.paid_amount,
       remaining_amount: order.remaining_amount,
@@ -708,9 +736,21 @@ export class PurchasesComponent implements OnInit {
         quantity: l.quantity,
         unit_amount: l.unit_cost,
         discount_percent: l.discount_percent,
+        vat_rate: l.vat_rate,
         line_total: l.line_total,
       })),
     };
+  }
+
+  private ensureFiscalProfileIfNeeded(orders: PurchaseOrder[]): void {
+    if (
+      this.fiscalProfile() === null &&
+      orders.some((o) => o.invoice_type && o.invoice_type !== 'X')
+    ) {
+      this.fiscalApi.getProfile().subscribe({
+        next: (prof) => this.fiscalProfile.set(prof),
+      });
+    }
   }
 
   private handleHttpError(err: unknown, fallback: string): void {

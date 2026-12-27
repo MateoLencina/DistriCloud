@@ -105,6 +105,7 @@ class SqlAlchemyProductRepository:
             existing.cost_price_2 = product.cost_price_2
             existing.margin_percent = product.margin_percent
             existing.sale_price = product.sale_price
+            existing.vat_rate = product.vat_rate
             existing.is_active = product.is_active
             model = existing
 

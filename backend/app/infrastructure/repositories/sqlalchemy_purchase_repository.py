@@ -40,6 +40,10 @@ class SqlAlchemySupplierRepository:
             self._session.add(model)
         else:
             existing.name = supplier.name
+            existing.tax_id = supplier.tax_id
+            existing.tax_condition = (
+                supplier.tax_condition.value if supplier.tax_condition else None
+            )
             model = existing
 
         self._session.commit()
@@ -84,6 +88,7 @@ class SqlAlchemyPurchaseOrderRepository:
             model = PurchaseOrderModel(
                 id=order.id,
                 order_number=order_num,
+                invoice_type=order.invoice_type.value,
                 supplier_id=order.supplier_id,
                 delivery_status=order.delivery_status.value,
                 subtotal_amount=order.subtotal_amount,
@@ -104,12 +109,14 @@ class SqlAlchemyPurchaseOrderRepository:
                         quantity=line.quantity,
                         unit_cost=line.unit_cost,
                         discount_percent=line.discount_percent,
+                        vat_rate=line.vat_rate,
                     )
                     for line in order.lines
                 ],
             )
             self._session.add(model)
         else:
+            existing.invoice_type = order.invoice_type.value
             existing.delivery_status = order.delivery_status.value
             existing.subtotal_amount = order.subtotal_amount
             existing.global_discount_percent = order.global_discount_percent

@@ -7,25 +7,42 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.domain.entities.purchases import PurchaseOrder, PurchaseOrderLine, Supplier
-from app.domain.enums import OrderDeliveryStatus, PaymentStatus
+from app.domain.enums import (
+    ArgentineInvoiceType,
+    OrderDeliveryStatus,
+    PaymentStatus,
+    TaxCondition,
+)
 
 
 class CreateSupplierDto(BaseModel):
     name: str = Field(min_length=2, max_length=120)
+    tax_id: str | None = Field(default=None, max_length=20)
+    tax_condition: TaxCondition | None = None
 
 
 class RenameSupplierDto(BaseModel):
     name: str = Field(min_length=2, max_length=120)
+    tax_id: str | None = Field(default=None, max_length=20)
+    tax_condition: TaxCondition | None = None
 
 
 class SupplierResponseDto(BaseModel):
     id: UUID
     name: str
+    tax_id: str | None
+    tax_condition: TaxCondition | None
     created_at: datetime
 
     @classmethod
     def from_entity(cls, supplier: Supplier) -> "SupplierResponseDto":
-        return cls(id=supplier.id, name=supplier.name, created_at=supplier.created_at)
+        return cls(
+            id=supplier.id,
+            name=supplier.name,
+            tax_id=supplier.tax_id,
+            tax_condition=supplier.tax_condition,
+            created_at=supplier.created_at,
+        )
 
 
 class CreatePurchaseOrderLineDto(BaseModel):
@@ -39,6 +56,7 @@ class CreatePurchaseOrderDto(BaseModel):
     supplier_id: UUID
     lines: list[CreatePurchaseOrderLineDto] = Field(min_length=1)
     initial_status: OrderDeliveryStatus = OrderDeliveryStatus.DRAFT
+    invoice_type: ArgentineInvoiceType = ArgentineInvoiceType.COMPROBANTE_X
     global_discount_percent: Decimal = Field(
         default=Decimal("0"), ge=Decimal("0"), le=Decimal("100")
     )
@@ -72,6 +90,7 @@ class PurchaseOrderLineResponseDto(BaseModel):
     quantity: int
     unit_cost: Decimal
     discount_percent: Decimal
+    vat_rate: Decimal
     line_total: Decimal
 
     @classmethod
@@ -89,6 +108,7 @@ class PurchaseOrderLineResponseDto(BaseModel):
             quantity=line.quantity,
             unit_cost=line.unit_cost,
             discount_percent=line.discount_percent,
+            vat_rate=line.vat_rate,
             line_total=line.line_total,
         )
 
@@ -96,14 +116,19 @@ class PurchaseOrderLineResponseDto(BaseModel):
 class PurchaseOrderResponseDto(BaseModel):
     id: UUID
     order_number: str
+    invoice_type: ArgentineInvoiceType
     supplier_id: UUID
     supplier_name: str
+    supplier_tax_id: str | None = None
+    supplier_tax_condition: TaxCondition | None = None
     delivery_status: OrderDeliveryStatus
     payment_status: PaymentStatus
     subtotal_amount: Decimal
     global_discount_percent: Decimal
     global_discount_amount: Decimal
     discount_amount: Decimal
+    net_amount: Decimal
+    vat_amount: Decimal
     total_amount: Decimal
     paid_amount: Decimal
     remaining_amount: Decimal
@@ -119,6 +144,8 @@ class PurchaseOrderResponseDto(BaseModel):
         order: PurchaseOrder,
         supplier_name: str,
         products_info: dict[UUID, tuple[str, str]],
+        supplier_tax_id: str | None = None,
+        supplier_tax_condition: TaxCondition | None = None,
     ) -> "PurchaseOrderResponseDto":
         line_dtos = [
             PurchaseOrderLineResponseDto.from_entity(
@@ -131,14 +158,19 @@ class PurchaseOrderResponseDto(BaseModel):
         return cls(
             id=order.id,
             order_number=order.order_number,
+            invoice_type=order.invoice_type,
             supplier_id=order.supplier_id,
             supplier_name=supplier_name,
+            supplier_tax_id=supplier_tax_id,
+            supplier_tax_condition=supplier_tax_condition,
             delivery_status=order.delivery_status,
             payment_status=order.payment_status,
             subtotal_amount=order.subtotal_amount,
             global_discount_percent=order.global_discount_percent,
             global_discount_amount=order.global_discount_amount,
             discount_amount=order.discount_amount,
+            net_amount=order.net_amount,
+            vat_amount=order.vat_amount,
             total_amount=order.total_amount,
             paid_amount=order.paid_amount,
             remaining_amount=order.remaining_amount,

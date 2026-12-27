@@ -6,7 +6,17 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from app.domain.entities.catalog import quantize_money
-from app.domain.enums import OrderDeliveryStatus, PaymentStatus
+from app.domain.entities.fiscal import (
+    normalize_and_validate_tax_id,
+    split_net_and_vat_from_final,
+    validate_vat_rate,
+)
+from app.domain.enums import (
+    ArgentineInvoiceType,
+    OrderDeliveryStatus,
+    PaymentStatus,
+    TaxCondition,
+)
 from app.domain.exceptions import BusinessRuleViolationError
 
 
@@ -31,9 +41,11 @@ def calculate_net_line_total(
 
 @dataclass
 class Supplier:
-    """Proveedor de mercadería de la distribuidora (únicamente nombre obligatorio, RF-05)."""
+    """Proveedor de mercadería (solo nombre obligatorio; CUIT y condición IVA opcionales)."""
 
     name: str
+    tax_id: str | None = None
+    tax_condition: TaxCondition | None = None
     id: UUID = field(default_factory=uuid4)
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -43,14 +55,25 @@ class Supplier:
             raise BusinessRuleViolationError(
                 "El nombre del proveedor debe tener al menos 2 caracteres."
             )
+        self.tax_id = normalize_and_validate_tax_id(self.tax_id)
 
-    def rename(self, new_name: str) -> None:
+    def update_details(
+        self,
+        new_name: str,
+        tax_id: str | None = None,
+        tax_condition: TaxCondition | None = None,
+    ) -> None:
         cleaned = new_name.strip()
         if len(cleaned) < 2:
             raise BusinessRuleViolationError(
                 "El nombre del proveedor debe tener al menos 2 caracteres."
             )
+        self.tax_id = normalize_and_validate_tax_id(tax_id)
+        self.tax_condition = tax_condition
         self.name = cleaned
+
+    def rename(self, new_name: str) -> None:
+        self.update_details(new_name, tax_id=self.tax_id, tax_condition=self.tax_condition)
 
 
 @dataclass
@@ -61,6 +84,7 @@ class PurchaseOrderLine:
     quantity: int
     unit_cost: Decimal
     discount_percent: Decimal = Decimal("0.00")
+    vat_rate: Decimal = Decimal("21.00")
     id: UUID = field(default_factory=uuid4)
 
     def __post_init__(self) -> None:
@@ -74,6 +98,7 @@ class PurchaseOrderLine:
         self.discount_percent = validate_discount_percent(
             self.discount_percent, "descuento de línea"
         )
+        self.vat_rate = validate_vat_rate(self.vat_rate)
 
     @property
     def line_total(self) -> Decimal:
@@ -88,6 +113,7 @@ class PurchaseOrder:
     lines: list[PurchaseOrderLine]
     created_by_id: UUID
     order_number: str = ""
+    invoice_type: ArgentineInvoiceType = ArgentineInvoiceType.COMPROBANTE_X
     global_discount_percent: Decimal = Decimal("0.00")
     global_discount_amount: Decimal = Decimal("0.00")
     delivery_status: OrderDeliveryStatus = OrderDeliveryStatus.DRAFT
@@ -139,6 +165,29 @@ class PurchaseOrder:
     @property
     def total_amount(self) -> Decimal:
         return quantize_money(self.subtotal_amount - self.discount_amount)
+
+    @property
+    def net_amount(self) -> Decimal:
+        if self.invoice_type in (
+            ArgentineInvoiceType.COMPROBANTE_X,
+            ArgentineInvoiceType.FACTURA_C,
+        ):
+            return self.total_amount
+        ratio = (
+            (self.total_amount / self.subtotal_amount)
+            if self.subtotal_amount > Decimal("0.00")
+            else Decimal("1")
+        )
+        net_sum = Decimal("0.00")
+        for line in self.lines:
+            line_final = quantize_money(line.line_total * ratio)
+            line_net, _ = split_net_and_vat_from_final(line_final, line.vat_rate)
+            net_sum = quantize_money(net_sum + line_net)
+        return net_sum
+
+    @property
+    def vat_amount(self) -> Decimal:
+        return quantize_money(self.total_amount - self.net_amount)
 
     @property
     def remaining_amount(self) -> Decimal:

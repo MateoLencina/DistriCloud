@@ -1,3 +1,4 @@
+import { ArgentineInvoiceType, TaxCondition } from '../fiscal/fiscal.models';
 import { OrderDeliveryStatus, PaymentStatus } from '../purchases/purchases.models';
 
 export interface Customer {
@@ -6,6 +7,8 @@ export interface Customer {
   address: string | null;
   phone: string | null;
   email: string | null;
+  tax_id?: string | null;
+  tax_condition?: TaxCondition | null;
   pending_balance: string;
   created_at: string;
 }
@@ -15,6 +18,8 @@ export interface CreateCustomerRequest {
   address: string | null;
   phone: string | null;
   email: string | null;
+  tax_id?: string | null;
+  tax_condition?: TaxCondition | null;
 }
 
 export interface SaleOrderLine {
@@ -26,20 +31,28 @@ export interface SaleOrderLine {
   unit_price: string;
   discount_percent: string;
   unit_cost_snapshot: string;
+  vat_rate?: string;
   line_total: string;
 }
 
 export interface SaleOrder {
   id: string;
   order_number: string;
+  invoice_type?: ArgentineInvoiceType;
+  cae?: string | null;
+  cae_due_date?: string | null;
   customer_id: string;
   customer_name: string;
+  customer_tax_id?: string | null;
+  customer_tax_condition?: TaxCondition | null;
   delivery_status: OrderDeliveryStatus;
   payment_status: PaymentStatus;
   subtotal_amount: string;
   global_discount_percent: string;
   global_discount_amount: string;
   discount_amount: string;
+  net_amount?: string;
+  vat_amount?: string;
   total_amount: string;
   paid_amount: string;
   remaining_amount: string;
@@ -61,6 +74,7 @@ export interface CreateSaleOrderRequest {
   customer_id: string;
   lines: CreateSaleOrderLineRequest[];
   initial_status?: OrderDeliveryStatus;
+  force_comprobante_x?: boolean;
   global_discount_percent: number;
   global_discount_amount: number;
   notes: string | null;

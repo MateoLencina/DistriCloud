@@ -1,6 +1,12 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Component, OnInit, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import {
+  ArgentineInvoiceType,
+  FiscalProfile,
+  TaxCondition,
+  taxConditionLabel,
+} from '../core/fiscal/fiscal.models';
 
 export interface InvoiceViewerLine {
   id: string;
@@ -9,13 +15,19 @@ export interface InvoiceViewerLine {
   quantity: number;
   unit_amount: string;
   discount_percent: string;
+  vat_rate?: string;
   line_total: string;
 }
 
 export interface InvoiceViewerData {
   id: string;
   order_number: string;
+  invoice_type?: ArgentineInvoiceType;
+  cae?: string | null;
+  cae_due_date?: string | null;
   counterparty_name: string;
+  counterparty_tax_id?: string | null;
+  counterparty_tax_condition?: TaxCondition | null;
   created_at: string;
   delivery_status: string;
   payment_status: string;
@@ -23,6 +35,8 @@ export interface InvoiceViewerData {
   global_discount_percent: string;
   global_discount_amount: string;
   discount_amount: string;
+  net_amount?: string;
+  vat_amount?: string;
   total_amount: string;
   paid_amount: string;
   remaining_amount: string;
@@ -36,6 +50,7 @@ export interface InvoiceVisibleColumns {
   quantity: boolean;
   unitAmount: boolean;
   lineDiscount: boolean;
+  vatRate: boolean;
   lineTotal: boolean;
 }
 
@@ -67,6 +82,9 @@ export interface InvoiceVisibleColumns {
             <input type="checkbox" [(ngModel)]="cols.lineDiscount" (change)="savePrefs()" /> % Dto.
           </label>
           <label>
+            <input type="checkbox" [(ngModel)]="cols.vatRate" (change)="savePrefs()" /> % IVA
+          </label>
+          <label>
             <input type="checkbox" [(ngModel)]="cols.lineTotal" (change)="savePrefs()" /> Subtotal
           </label>
         </div>
@@ -82,18 +100,56 @@ export interface InvoiceVisibleColumns {
       @for (inv of invoices(); track inv.id; let isLast = $last) {
         <article class="invoice-sheet" [class.page-break]="!isLast">
           <header class="inv-header">
-            <div>
+            <div class="inv-party">
               <span class="inv-type">
-                {{ mode() === 'sale' ? 'FACTURA / REMITO DE VENTA' : 'FACTURA DE COMPRA' }}
+                {{ voucherHeading(inv.invoice_type) }}
               </span>
+              @if (isFiscalVoucher(inv.invoice_type) && fiscalProfile(); as fp) {
+                @if (fp.business_name) {
+                  <div class="issuer-name">{{ fp.business_name }}</div>
+                }
+                <div class="inv-note">
+                  @if (fp.cuit) {
+                    <span>CUIT Emisor: {{ fp.cuit }} | </span>
+                  }
+                  <span>{{ formatTaxCond(fp.tax_condition) }}</span>
+                  @if (fp.gross_income_number) {
+                    <span> | IIBB: {{ fp.gross_income_number }}</span>
+                  }
+                </div>
+                @if (fp.fiscal_address) {
+                  <div class="inv-note">{{ fp.fiscal_address }}</div>
+                }
+              }
               <h3>{{ mode() === 'sale' ? 'Cliente:' : 'Proveedor:' }} {{ inv.counterparty_name }}</h3>
+              @if (inv.counterparty_tax_id || inv.counterparty_tax_condition) {
+                <p class="inv-note">
+                  @if (inv.counterparty_tax_id) {
+                    <strong>CUIT/CUIL/DNI:</strong> {{ inv.counterparty_tax_id }}
+                  }
+                  @if (inv.counterparty_tax_condition) {
+                    <span> — {{ formatTaxCond(inv.counterparty_tax_condition) }}</span>
+                  }
+                </p>
+              }
               @if (inv.notes) {
                 <p class="inv-note">Nota: {{ inv.notes }}</p>
               }
             </div>
+
+            <div class="letter-badge">
+              <span class="letter-char">{{ voucherLetter(inv.invoice_type) }}</span>
+              <small class="letter-code">{{ voucherCodeLabel(inv.invoice_type) }}</small>
+            </div>
+
             <div class="inv-meta">
-              <div><strong>Pedido:</strong> {{ inv.order_number }}</div>
+              <div>
+                <strong>Comprobante:</strong> {{ formatOrderNumber(inv) }}
+              </div>
               <div><strong>Fecha:</strong> {{ inv.created_at | date: 'dd/MM/yyyy HH:mm' }}</div>
+              @if (inv.cae) {
+                <div><strong>CAE:</strong> {{ inv.cae }}</div>
+              }
             </div>
           </header>
 
@@ -118,6 +174,9 @@ export interface InvoiceVisibleColumns {
                 }
                 @if (cols.lineDiscount) {
                   <th class="num">% Dto.</th>
+                }
+                @if (cols.vatRate) {
+                  <th class="num">% IVA</th>
                 }
                 @if (cols.lineTotal) {
                   <th class="num">Subtotal</th>
@@ -144,6 +203,9 @@ export interface InvoiceVisibleColumns {
                   @if (cols.lineDiscount) {
                     <td class="num">{{ line.discount_percent }}%</td>
                   }
+                  @if (cols.vatRate) {
+                    <td class="num">{{ line.vat_rate || '21.00' }}%</td>
+                  }
                   @if (cols.lineTotal) {
                     <td class="num strong">
                       {{ line.line_total | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
@@ -157,23 +219,64 @@ export interface InvoiceVisibleColumns {
           <footer class="inv-totals">
             <div>
               Subtotal líneas:
-              <strong>{{ inv.subtotal_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+              <strong>
+                {{ inv.subtotal_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </strong>
             </div>
             @if (inv.discount_amount !== '0.00') {
               <div class="disc-line">
                 Descuento global ({{ inv.global_discount_percent }}% +
                 {{ inv.global_discount_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}):
-                <strong>-{{ inv.discount_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+                <strong>
+                  -{{ inv.discount_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </strong>
               </div>
             }
+
+            @if (inv.invoice_type === 'FACTURA_A') {
+              <div>
+                Importe Neto Gravado:
+                <strong>
+                  {{
+                    (inv.net_amount || inv.total_amount)
+                      | currency: 'ARS' : 'symbol-narrow' : '1.2-2'
+                  }}
+                </strong>
+              </div>
+              <div>
+                IVA Discriminado:
+                <strong>
+                  {{ (inv.vat_amount || '0.00') | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </strong>
+              </div>
+            }
+
             <div class="grand-total">
-              Total Factura:
+              Total Comprobante:
               <strong>{{ inv.total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
             </div>
+
+            @if (inv.invoice_type === 'FACTURA_B' && inv.vat_amount && inv.vat_amount !== '0.00') {
+              <div class="payment-summary">
+                Régimen de Transparencia Fiscal (Ley 27.743) — IVA Contenido:
+                <strong>
+                  {{ inv.vat_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </strong>
+              </div>
+            }
+
+            @if (inv.invoice_type === 'FACTURA_C') {
+              <div class="payment-summary">
+                Responsable Monotributo — El importe total no discrimina IVA.
+              </div>
+            }
+
             <div class="payment-summary">
               Abonado: {{ inv.paid_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Saldo
               pendiente:
-              <strong>{{ inv.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+              <strong>
+                {{ inv.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </strong>
             </div>
           </footer>
         </article>
@@ -212,11 +315,46 @@ export interface InvoiceVisibleColumns {
     }
 
     .inv-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: start;
       gap: 1rem;
-      flex-wrap: wrap;
+    }
+
+    .inv-meta {
+      text-align: right;
+      font-size: 0.85rem;
+      color: var(--dc-muted);
+    }
+
+    .letter-badge {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-width: 54px;
+      padding: 0.3rem 0.55rem;
+      border: 2px solid var(--dc-text);
+      border-radius: 8px;
+      background: #f8fafc;
+    }
+
+    .letter-char {
+      font-size: 1.45rem;
+      font-weight: 800;
+      line-height: 1.1;
+    }
+
+    .letter-code {
+      font-size: 0.63rem;
+      font-weight: 700;
+      color: var(--dc-muted);
+    }
+
+    .issuer-name {
+      font-weight: 700;
+      font-size: 0.96rem;
+      margin-top: 0.15rem;
     }
 
     .col-toggles,
@@ -248,14 +386,13 @@ export interface InvoiceVisibleColumns {
     }
 
     .inv-header h3 {
-      margin: 0.2rem 0;
-      font-size: 1.15rem;
+      margin: 0.25rem 0 0.15rem;
+      font-size: 1.1rem;
     }
 
-    .inv-note,
-    .inv-meta {
-      margin: 0;
-      font-size: 0.85rem;
+    .inv-note {
+      margin: 0.1rem 0;
+      font-size: 0.82rem;
       color: var(--dc-muted);
     }
 
@@ -281,7 +418,7 @@ export interface InvoiceVisibleColumns {
       display: flex;
       flex-direction: column;
       align-items: flex-end;
-      gap: 0.3rem;
+      gap: 0.28rem;
       font-size: 0.9rem;
     }
 
@@ -294,7 +431,7 @@ export interface InvoiceVisibleColumns {
     }
 
     .payment-summary {
-      font-size: 0.83rem;
+      font-size: 0.82rem;
       color: var(--dc-muted);
     }
 
@@ -336,6 +473,7 @@ export interface InvoiceVisibleColumns {
 export class OrderInvoiceViewerComponent implements OnInit {
   readonly mode = input.required<'sale' | 'purchase'>();
   readonly invoices = input.required<InvoiceViewerData[]>();
+  readonly fiscalProfile = input<FiscalProfile | null>(null);
   readonly closed = output<void>();
 
   readonly ready = signal(false);
@@ -346,6 +484,7 @@ export class OrderInvoiceViewerComponent implements OnInit {
     quantity: true,
     unitAmount: true,
     lineDiscount: true,
+    vatRate: false,
     lineTotal: true,
   };
 
@@ -367,6 +506,50 @@ export class OrderInvoiceViewerComponent implements OnInit {
 
   printInvoice(): void {
     window.print();
+  }
+
+  isFiscalVoucher(type?: ArgentineInvoiceType): boolean {
+    return Boolean(type && type !== 'X');
+  }
+
+  voucherLetter(type?: ArgentineInvoiceType): string {
+    if (type === 'FACTURA_A') return 'A';
+    if (type === 'FACTURA_B') return 'B';
+    if (type === 'FACTURA_C') return 'C';
+    return 'X';
+  }
+
+  voucherCodeLabel(type?: ArgentineInvoiceType): string {
+    if (type === 'FACTURA_A') return 'COD. 001';
+    if (type === 'FACTURA_B') return 'COD. 006';
+    if (type === 'FACTURA_C') return 'COD. 011';
+    return 'NO FISCAL';
+  }
+
+  voucherHeading(type?: ArgentineInvoiceType): string {
+    if (this.mode() === 'purchase') {
+      if (type && type !== 'X') {
+        return `COMPROBANTE DE COMPRA (${this.voucherLetter(type)})`;
+      }
+      return 'FACTURA / PEDIDO DE COMPRA';
+    }
+    if (type === 'FACTURA_A') return 'FACTURA A — ORIGINAL';
+    if (type === 'FACTURA_B') return 'FACTURA B — ORIGINAL';
+    if (type === 'FACTURA_C') return 'FACTURA C — ORIGINAL';
+    return 'FACTURA / REMITO DE VENTA';
+  }
+
+  formatOrderNumber(inv: InvoiceViewerData): string {
+    const fp = this.fiscalProfile();
+    if (this.isFiscalVoucher(inv.invoice_type) && fp) {
+      const pos = String(fp.point_of_sale).padStart(5, '0');
+      return `${pos}-${inv.order_number}`;
+    }
+    return inv.order_number;
+  }
+
+  formatTaxCond(cond?: TaxCondition | null): string {
+    return taxConditionLabel(cond);
   }
 
   private storageKey(): string {

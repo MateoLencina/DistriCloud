@@ -23,6 +23,7 @@ from app.application.interfaces.catalog_repository import (
     ProductRepository,
     StockMovementRepository,
 )
+from app.application.interfaces.fiscal_repository import FiscalProfileRepository
 from app.application.interfaces.sales_repository import (
     CustomerRepository,
     SaleOrderRepository,
@@ -31,6 +32,7 @@ from app.domain.entities.cash import CashMovement
 from app.domain.entities.catalog import Product, StockMovement, quantize_money
 from app.domain.entities.sales import Customer, SaleOrder, SaleOrderLine
 from app.domain.enums import (
+    ArgentineInvoiceType,
     CashMovementType,
     OrderDeliveryStatus,
     PaymentStatus,
@@ -72,6 +74,7 @@ class SalesService:
         stock_movement_repo: StockMovementRepository,
         cash_account_repo: CashAccountRepository,
         cash_movement_repo: CashMovementRepository,
+        fiscal_repo: FiscalProfileRepository | None = None,
     ) -> None:
         self._customer_repo = customer_repo
         self._order_repo = order_repo
@@ -79,6 +82,7 @@ class SalesService:
         self._stock_movement_repo = stock_movement_repo
         self._cash_account_repo = cash_account_repo
         self._cash_movement_repo = cash_movement_repo
+        self._fiscal_repo = fiscal_repo
 
     def create_customer(self, dto: CreateCustomerDto) -> CustomerResponseDto:
         clean_name = dto.name.strip()
@@ -90,6 +94,8 @@ class SalesService:
                 address=dto.address,
                 phone=dto.phone,
                 email=dto.email,
+                tax_id=dto.tax_id,
+                tax_condition=dto.tax_condition,
             )
         )
         return CustomerResponseDto.from_entity(saved, pending_balance=Decimal("0.00"))
@@ -108,6 +114,8 @@ class SalesService:
             address=dto.address,
             phone=dto.phone,
             email=dto.email,
+            tax_id=dto.tax_id,
+            tax_condition=dto.tax_condition,
         )
         saved = self._customer_repo.save(customer)
         balance = self._calculate_customer_pending_balance(saved.id)
@@ -153,14 +161,20 @@ class SalesService:
                     unit_price=line_dto.unit_price,
                     discount_percent=line_dto.discount_percent,
                     unit_cost_snapshot=product.cost_price_1,
+                    vat_rate=product.vat_rate,
                 )
             )
+
+        invoice_type = self._resolve_sale_invoice_type(
+            customer=customer, force_x=dto.force_comprobante_x
+        )
 
         order = SaleOrder(
             customer_id=customer.id,
             lines=order_lines,
             created_by_id=actor_id,
             order_number=self._order_repo.next_order_number(),
+            invoice_type=invoice_type,
             delivery_status=dto.initial_status,
             global_discount_percent=dto.global_discount_percent,
             global_discount_amount=dto.global_discount_amount,
@@ -171,6 +185,8 @@ class SalesService:
             saved,
             customer_name=customer.name,
             products_info=products_info,
+            customer_tax_id=customer.tax_id,
+            customer_tax_condition=customer.tax_condition,
         )
 
     def confirm_order(self, order_id: UUID) -> SaleOrderResponseDto:
@@ -179,7 +195,7 @@ class SalesService:
         customer = self._require_customer(order.customer_id)
         order.confirm()
         saved = self._order_repo.save(order, commit=True)
-        return self._to_response_dto(saved, customer_name=customer.name)
+        return self._to_response_dto(saved, customer=customer)
 
     def mark_order_delivered(
         self, order_id: UUID, actor_id: UUID
@@ -217,6 +233,8 @@ class SalesService:
             saved_order,
             customer_name=customer.name,
             products_info=products_info,
+            customer_tax_id=customer.tax_id,
+            customer_tax_condition=customer.tax_condition,
         )
 
     def cancel_order(self, order_id: UUID) -> SaleOrderResponseDto:
@@ -224,7 +242,7 @@ class SalesService:
         customer = self._require_customer(order.customer_id)
         order.cancel()
         saved = self._order_repo.save(order, commit=True)
-        return self._to_response_dto(saved, customer_name=customer.name)
+        return self._to_response_dto(saved, customer=customer)
 
     def register_order_payment(
         self,
@@ -258,7 +276,7 @@ class SalesService:
             commit=False,
         )
         saved_order = self._order_repo.save(order, commit=True)
-        return self._to_response_dto(saved_order, customer_name=customer.name)
+        return self._to_response_dto(saved_order, customer=customer)
 
     def batch_confirm_orders(
         self, dto: BatchSaleOrderIdsDto
@@ -418,7 +436,7 @@ class SalesService:
     def get_sale_order(self, order_id: UUID) -> SaleOrderResponseDto:
         order = self._require_order(order_id)
         customer = self._require_customer(order.customer_id)
-        return self._to_response_dto(order, customer_name=customer.name)
+        return self._to_response_dto(order, customer=customer)
 
     def list_sale_orders(
         self,
@@ -434,7 +452,7 @@ class SalesService:
             raise BusinessRuleViolationError(
                 "La fecha 'Desde' no puede ser posterior a la fecha 'Hasta'."
             )
-        customers_map = {c.id: c.name for c in self._customer_repo.list_all()}
+        customers_by_id = {c.id: c for c in self._customer_repo.list_all()}
         products_info = {p.id: (p.code, p.name) for p in self._product_repo.list_all()}
         orders = self._order_repo.list_all(
             customer_id=customer_id,
@@ -457,7 +475,8 @@ class SalesService:
                 continue
             if end_date is not None and order_day > end_date:
                 continue
-            cust_name = customers_map.get(order.customer_id, "Cliente")
+            cust = customers_by_id.get(order.customer_id)
+            cust_name = cust.name if cust is not None else "Cliente"
             if clean_search is not None and not _matches_sale_search(
                 order, cust_name, products_info, clean_search
             ):
@@ -467,6 +486,8 @@ class SalesService:
                     order,
                     customer_name=cust_name,
                     products_info=products_info,
+                    customer_tax_id=cust.tax_id if cust is not None else None,
+                    customer_tax_condition=cust.tax_condition if cust is not None else None,
                 )
             )
         return filtered
@@ -484,7 +505,7 @@ class SalesService:
         return quantize_money(total_pending)
 
     def _to_response_dto(
-        self, order: SaleOrder, customer_name: str
+        self, order: SaleOrder, customer: Customer
     ) -> SaleOrderResponseDto:
         products_info: dict[UUID, tuple[str, str]] = {}
         for line in order.lines:
@@ -493,8 +514,24 @@ class SalesService:
                 products_info[prod.id] = (prod.code, prod.name)
         return SaleOrderResponseDto.from_entity(
             order,
-            customer_name=customer_name,
+            customer_name=customer.name,
             products_info=products_info,
+            customer_tax_id=customer.tax_id,
+            customer_tax_condition=customer.tax_condition,
+        )
+
+    def _resolve_sale_invoice_type(
+        self, customer: Customer, force_x: bool
+    ) -> ArgentineInvoiceType:
+        if force_x or self._fiscal_repo is None:
+            return ArgentineInvoiceType.COMPROBANTE_X
+        profile = self._fiscal_repo.get_singleton()
+        if profile is None or not profile.is_fiscal_enabled:
+            return ArgentineInvoiceType.COMPROBANTE_X
+        return ArgentineInvoiceType.resolve(
+            is_fiscal_enabled=True,
+            issuer_condition=profile.tax_condition,
+            receiver_condition=customer.tax_condition,
         )
 
     def _require_customer(self, customer_id: UUID) -> Customer:

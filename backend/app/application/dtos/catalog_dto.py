@@ -35,6 +35,7 @@ class CreateProductDto(BaseModel):
     cost_price_2: Decimal | None = Field(default=None, ge=Decimal("0"))
     margin_percent: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     sale_price: Decimal | None = Field(default=None, ge=Decimal("0"))
+    vat_rate: Decimal = Field(default=Decimal("21.00"), ge=Decimal("0"))
 
 
 class UpdateProductDto(BaseModel):
@@ -45,6 +46,7 @@ class UpdateProductDto(BaseModel):
     cost_price_2: Decimal | None = Field(default=None, ge=Decimal("0"))
     margin_percent: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     sale_price: Decimal | None = Field(default=None, ge=Decimal("0"))
+    vat_rate: Decimal = Field(default=Decimal("21.00"), ge=Decimal("0"))
     is_active: bool = True
 
 
@@ -60,6 +62,7 @@ class ProductResponseDto(BaseModel):
     margin_percent: Decimal
     suggested_sale_price: Decimal
     sale_price: Decimal
+    vat_rate: Decimal
     is_active: bool
     created_at: datetime
 
@@ -78,6 +81,7 @@ class ProductResponseDto(BaseModel):
             margin_percent=product.margin_percent,
             suggested_sale_price=product.suggested_sale_price,
             sale_price=product.sale_price,
+            vat_rate=product.vat_rate,
             is_active=product.is_active,
             created_at=product.created_at,
         )

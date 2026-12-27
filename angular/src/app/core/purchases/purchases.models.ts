@@ -1,3 +1,5 @@
+import { ArgentineInvoiceType, TaxCondition } from '../fiscal/fiscal.models';
+
 export type OrderDeliveryStatus = 'DRAFT' | 'CONFIRMED' | 'DELIVERED' | 'CANCELLED';
 export type PaymentStatus = 'PENDING' | 'PARTIAL' | 'PAID';
 export type OrderGroupBy = 'NONE' | 'COUNTERPARTY' | 'DATE' | 'DELIVERY_STATUS' | 'PAYMENT_STATUS';
@@ -5,6 +7,8 @@ export type OrderGroupBy = 'NONE' | 'COUNTERPARTY' | 'DATE' | 'DELIVERY_STATUS' 
 export interface Supplier {
   id: string;
   name: string;
+  tax_id?: string | null;
+  tax_condition?: TaxCondition | null;
   created_at: string;
 }
 
@@ -16,20 +20,26 @@ export interface PurchaseOrderLine {
   quantity: number;
   unit_cost: string;
   discount_percent: string;
+  vat_rate?: string;
   line_total: string;
 }
 
 export interface PurchaseOrder {
   id: string;
   order_number: string;
+  invoice_type?: ArgentineInvoiceType;
   supplier_id: string;
   supplier_name: string;
+  supplier_tax_id?: string | null;
+  supplier_tax_condition?: TaxCondition | null;
   delivery_status: OrderDeliveryStatus;
   payment_status: PaymentStatus;
   subtotal_amount: string;
   global_discount_percent: string;
   global_discount_amount: string;
   discount_amount: string;
+  net_amount?: string;
+  vat_amount?: string;
   total_amount: string;
   paid_amount: string;
   remaining_amount: string;
@@ -51,6 +61,7 @@ export interface CreatePurchaseOrderRequest {
   supplier_id: string;
   lines: CreatePurchaseOrderLineRequest[];
   initial_status?: OrderDeliveryStatus;
+  invoice_type?: ArgentineInvoiceType;
   global_discount_percent: number;
   global_discount_amount: number;
   notes: string | null;

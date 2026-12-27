@@ -66,6 +66,9 @@ class ProductModel(Base):
         Numeric(8, 2), nullable=False, default=Decimal("0.00")
     )
     sale_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    vat_rate: Mapped[Decimal] = mapped_column(
+        Numeric(5, 2), nullable=False, default=Decimal("21.00")
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -84,6 +87,7 @@ class ProductModel(Base):
             cost_price_2=Decimal(self.cost_price_2) if self.cost_price_2 is not None else None,
             margin_percent=Decimal(self.margin_percent),
             sale_price=Decimal(self.sale_price),
+            vat_rate=Decimal(self.vat_rate),
             is_active=self.is_active,
             created_at=_ensure_utc(self.created_at),
         )
@@ -101,6 +105,7 @@ class ProductModel(Base):
             cost_price_2=entity.cost_price_2,
             margin_percent=entity.margin_percent,
             sale_price=entity.sale_price,
+            vat_rate=entity.vat_rate,
             is_active=entity.is_active,
             created_at=entity.created_at,
         )

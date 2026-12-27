@@ -88,7 +88,13 @@ class PurchaseService:
         clean_name = dto.name.strip()
         if self._supplier_repo.get_by_name(clean_name) is not None:
             raise DuplicateEntityError(f"Ya existe un proveedor llamado '{clean_name}'.")
-        saved = self._supplier_repo.save(Supplier(name=clean_name))
+        saved = self._supplier_repo.save(
+            Supplier(
+                name=clean_name,
+                tax_id=dto.tax_id,
+                tax_condition=dto.tax_condition,
+            )
+        )
         return SupplierResponseDto.from_entity(saved)
 
     def rename_supplier(
@@ -99,7 +105,11 @@ class PurchaseService:
         existing = self._supplier_repo.get_by_name(clean_name)
         if existing is not None and existing.id != supplier.id:
             raise DuplicateEntityError(f"Ya existe otro proveedor llamado '{clean_name}'.")
-        supplier.rename(clean_name)
+        supplier.update_details(
+            clean_name,
+            tax_id=dto.tax_id,
+            tax_condition=dto.tax_condition,
+        )
         saved = self._supplier_repo.save(supplier)
         return SupplierResponseDto.from_entity(saved)
 
@@ -130,6 +140,7 @@ class PurchaseService:
                     quantity=line_dto.quantity,
                     unit_cost=line_dto.unit_cost,
                     discount_percent=line_dto.discount_percent,
+                    vat_rate=product.vat_rate,
                 )
             )
 
@@ -138,6 +149,7 @@ class PurchaseService:
             lines=order_lines,
             created_by_id=actor_id,
             order_number=self._order_repo.next_order_number(),
+            invoice_type=dto.invoice_type,
             delivery_status=dto.initial_status,
             global_discount_percent=dto.global_discount_percent,
             global_discount_amount=dto.global_discount_amount,
@@ -165,6 +177,7 @@ class PurchaseService:
                         cost_price_2=prod.cost_price_2,
                         margin_percent=prod.margin_percent,
                         sale_price=new_sale_price,
+                        vat_rate=prod.vat_rate,
                         current_stock=prod.current_stock,
                         is_active=prod.is_active,
                         created_at=prod.created_at,
@@ -179,6 +192,8 @@ class PurchaseService:
             saved_order,
             supplier_name=supplier.name,
             products_info=products_info,
+            supplier_tax_id=supplier.tax_id,
+            supplier_tax_condition=supplier.tax_condition,
         )
 
     def confirm_order(self, order_id: UUID) -> PurchaseOrderResponseDto:
@@ -187,7 +202,7 @@ class PurchaseService:
         supplier = self._require_supplier(order.supplier_id)
         order.confirm()
         saved_order = self._order_repo.save(order, commit=True)
-        return self._to_response_dto(saved_order, supplier_name=supplier.name)
+        return self._to_response_dto(saved_order, supplier=supplier)
 
     def mark_order_delivered(
         self, order_id: UUID, actor_id: UUID
@@ -225,6 +240,8 @@ class PurchaseService:
             saved_order,
             supplier_name=supplier.name,
             products_info=products_info,
+            supplier_tax_id=supplier.tax_id,
+            supplier_tax_condition=supplier.tax_condition,
         )
 
     def cancel_order(self, order_id: UUID) -> PurchaseOrderResponseDto:
@@ -232,7 +249,7 @@ class PurchaseService:
         supplier = self._require_supplier(order.supplier_id)
         order.cancel()
         saved_order = self._order_repo.save(order, commit=True)
-        return self._to_response_dto(saved_order, supplier_name=supplier.name)
+        return self._to_response_dto(saved_order, supplier=supplier)
 
     def register_order_payment(
         self,
@@ -268,7 +285,7 @@ class PurchaseService:
             commit=False,
         )
         saved_order = self._order_repo.save(order, commit=True)
-        return self._to_response_dto(saved_order, supplier_name=supplier.name)
+        return self._to_response_dto(saved_order, supplier=supplier)
 
     def batch_confirm_orders(
         self, dto: BatchPurchaseOrderIdsDto
@@ -430,7 +447,7 @@ class PurchaseService:
     def get_purchase_order(self, order_id: UUID) -> PurchaseOrderResponseDto:
         order = self._require_order(order_id)
         supplier = self._require_supplier(order.supplier_id)
-        return self._to_response_dto(order, supplier_name=supplier.name)
+        return self._to_response_dto(order, supplier=supplier)
 
     def list_purchase_orders(
         self,
@@ -446,7 +463,7 @@ class PurchaseService:
             raise BusinessRuleViolationError(
                 "La fecha 'Desde' no puede ser posterior a la fecha 'Hasta'."
             )
-        suppliers_map = {s.id: s.name for s in self._supplier_repo.list_all()}
+        suppliers_by_id = {s.id: s for s in self._supplier_repo.list_all()}
         products_info = {p.id: (p.code, p.name) for p in self._product_repo.list_all()}
         orders = self._order_repo.list_all(
             supplier_id=supplier_id,
@@ -469,7 +486,8 @@ class PurchaseService:
                 continue
             if end_date is not None and order_day > end_date:
                 continue
-            sup_name = suppliers_map.get(order.supplier_id, "Proveedor")
+            sup = suppliers_by_id.get(order.supplier_id)
+            sup_name = sup.name if sup is not None else "Proveedor"
             if clean_search is not None and not _matches_purchase_search(
                 order, sup_name, products_info, clean_search
             ):
@@ -479,12 +497,14 @@ class PurchaseService:
                     order,
                     supplier_name=sup_name,
                     products_info=products_info,
+                    supplier_tax_id=sup.tax_id if sup is not None else None,
+                    supplier_tax_condition=sup.tax_condition if sup is not None else None,
                 )
             )
         return filtered
 
     def _to_response_dto(
-        self, order: PurchaseOrder, supplier_name: str
+        self, order: PurchaseOrder, supplier: Supplier
     ) -> PurchaseOrderResponseDto:
         products_info: dict[UUID, tuple[str, str]] = {}
         for line in order.lines:
@@ -493,8 +513,10 @@ class PurchaseService:
                 products_info[prod.id] = (prod.code, prod.name)
         return PurchaseOrderResponseDto.from_entity(
             order,
-            supplier_name=supplier_name,
+            supplier_name=supplier.name,
             products_info=products_info,
+            supplier_tax_id=supplier.tax_id,
+            supplier_tax_condition=supplier.tax_condition,
         )
 
     def _require_supplier(self, supplier_id: UUID) -> Supplier:

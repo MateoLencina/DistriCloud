@@ -6,6 +6,13 @@ import { CashApiService } from '../../core/cash/cash-api.service';
 import { CashAccount } from '../../core/cash/cash.models';
 import { CatalogApiService } from '../../core/catalog/catalog-api.service';
 import { Product } from '../../core/catalog/catalog.models';
+import { FiscalApiService } from '../../core/fiscal/fiscal-api.service';
+import {
+  ArgentineInvoiceType,
+  FiscalProfile,
+  TaxCondition,
+  taxConditionLabel,
+} from '../../core/fiscal/fiscal.models';
 import {
   OrderDeliveryStatus,
   OrderGroupBy,
@@ -65,6 +72,7 @@ export class SalesComponent implements OnInit {
   private readonly salesApi = inject(SalesApiService);
   private readonly catalogApi = inject(CatalogApiService);
   private readonly cashApi = inject(CashApiService);
+  private readonly fiscalApi = inject(FiscalApiService);
 
   readonly customers = signal<Customer[]>([]);
   readonly products = signal<Product[]>([]);
@@ -75,10 +83,14 @@ export class SalesComponent implements OnInit {
   readonly isSubmitting = signal(false);
 
   readonly showCustomerForm = signal(false);
+  readonly editingCustomerId = signal<string | null>(null);
   customerName = '';
   customerAddress = '';
   customerPhone = '';
   customerEmail = '';
+  customerTaxId = '';
+  customerTaxCondition: '' | TaxCondition = '';
+  readonly fiscalProfile = signal<FiscalProfile | null>(null);
 
   readonly showAccountsReceivable = signal(false);
 
@@ -99,6 +111,7 @@ export class SalesComponent implements OnInit {
   // Formulario de nuevo pedido de venta
   readonly showOrderForm = signal(false);
   selectedCustomerId = '';
+  forceComprobanteX = false;
   orderNotes = '';
   readonly globalDiscountPercent = signal<number>(0);
   readonly globalDiscountAmount = signal<number>(0);
@@ -426,7 +439,30 @@ export class SalesComponent implements OnInit {
     if (targets.length === 0) {
       return;
     }
+    this.ensureFiscalProfileIfNeeded(targets);
     this.selectedInvoices.set(targets.map((o) => this.mapOrderToInvoice(o)));
+  }
+
+  openNewCustomerForm(): void {
+    this.editingCustomerId.set(null);
+    this.customerName = '';
+    this.customerAddress = '';
+    this.customerPhone = '';
+    this.customerEmail = '';
+    this.customerTaxId = '';
+    this.customerTaxCondition = '';
+    this.showCustomerForm.set(true);
+  }
+
+  openEditCustomerForm(cust: Customer): void {
+    this.editingCustomerId.set(cust.id);
+    this.customerName = cust.name;
+    this.customerAddress = cust.address ?? '';
+    this.customerPhone = cust.phone ?? '';
+    this.customerEmail = cust.email ?? '';
+    this.customerTaxId = cust.tax_id ?? '';
+    this.customerTaxCondition = cust.tax_condition ?? '';
+    this.showCustomerForm.set(true);
   }
 
   onCreateCustomer(): void {
@@ -434,28 +470,35 @@ export class SalesComponent implements OnInit {
     if (cleanName.length < 2) {
       return;
     }
-    this.salesApi
-      .createCustomer({
-        name: cleanName,
-        address: this.customerAddress.trim() || null,
-        phone: this.customerPhone.trim() || null,
-        email: this.customerEmail.trim() || null,
-      })
-      .subscribe({
-        next: (created) => {
-          this.customers.update((prev) =>
-            [...prev, created].sort((a, b) => a.name.localeCompare(b.name)),
-          );
-          this.selectedCustomerId = created.id;
-          this.customerName = '';
-          this.customerAddress = '';
-          this.customerPhone = '';
-          this.customerEmail = '';
-          this.showCustomerForm.set(false);
-          this.setFeedback(`Cliente '${created.name}' registrado.`, false);
-        },
-        error: (err: unknown) => this.handleHttpError(err, 'No se pudo registrar el cliente.'),
-      });
+    const payload = {
+      name: cleanName,
+      address: this.customerAddress.trim() || null,
+      phone: this.customerPhone.trim() || null,
+      email: this.customerEmail.trim() || null,
+      tax_id: this.customerTaxId.trim() || null,
+      tax_condition: this.customerTaxCondition || null,
+    };
+    const editId = this.editingCustomerId();
+    const req$ = editId
+      ? this.salesApi.updateCustomer(editId, payload)
+      : this.salesApi.createCustomer(payload);
+
+    req$.subscribe({
+      next: (saved) => {
+        this.customers.update((prev) => {
+          const filtered = prev.filter((c) => c.id !== saved.id);
+          return [...filtered, saved].sort((a, b) => a.name.localeCompare(b.name));
+        });
+        this.selectedCustomerId = saved.id;
+        this.openNewCustomerForm();
+        this.showCustomerForm.set(false);
+        this.setFeedback(
+          editId ? `Cliente '${saved.name}' actualizado.` : `Cliente '${saved.name}' registrado.`,
+          false,
+        );
+      },
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudo guardar el cliente.'),
+    });
   }
 
   openNewOrderForm(): void {
@@ -471,6 +514,7 @@ export class SalesComponent implements OnInit {
       },
     ]);
     this.orderNotes = '';
+    this.forceComprobanteX = false;
     this.globalDiscountPercent.set(0);
     this.globalDiscountAmount.set(0);
     this.showOrderForm.set(true);
@@ -576,6 +620,7 @@ export class SalesComponent implements OnInit {
       .createOrder({
         customer_id: this.selectedCustomerId,
         initial_status: initialStatus,
+        force_comprobante_x: this.forceComprobanteX,
         lines: this.draftLines().map((l) => ({
           product_id: l.product_id,
           quantity: Math.trunc(Number(l.quantity)),
@@ -684,7 +729,19 @@ export class SalesComponent implements OnInit {
   }
 
   openInvoiceViewer(order: SaleOrder): void {
+    this.ensureFiscalProfileIfNeeded([order]);
     this.selectedInvoices.set([this.mapOrderToInvoice(order)]);
+  }
+
+  formatTaxCond(cond?: TaxCondition | null): string {
+    return cond ? taxConditionLabel(cond) : '—';
+  }
+
+  invoiceBadgeLabel(type?: ArgentineInvoiceType): string {
+    if (type === 'FACTURA_A') return 'Fact. A';
+    if (type === 'FACTURA_B') return 'Fact. B';
+    if (type === 'FACTURA_C') return 'Fact. C';
+    return 'X';
   }
 
   deliveryLabel(status: OrderDeliveryStatus): string {
@@ -710,7 +767,12 @@ export class SalesComponent implements OnInit {
     return {
       id: order.id,
       order_number: order.order_number,
+      invoice_type: order.invoice_type ?? 'X',
+      cae: order.cae ?? null,
+      cae_due_date: order.cae_due_date ?? null,
       counterparty_name: order.customer_name,
+      counterparty_tax_id: order.customer_tax_id ?? null,
+      counterparty_tax_condition: order.customer_tax_condition ?? null,
       created_at: order.created_at,
       delivery_status: order.delivery_status,
       payment_status: order.payment_status,
@@ -718,6 +780,8 @@ export class SalesComponent implements OnInit {
       global_discount_percent: order.global_discount_percent,
       global_discount_amount: order.global_discount_amount,
       discount_amount: order.discount_amount,
+      net_amount: order.net_amount,
+      vat_amount: order.vat_amount,
       total_amount: order.total_amount,
       paid_amount: order.paid_amount,
       remaining_amount: order.remaining_amount,
@@ -729,9 +793,21 @@ export class SalesComponent implements OnInit {
         quantity: l.quantity,
         unit_amount: l.unit_price,
         discount_percent: l.discount_percent,
+        vat_rate: l.vat_rate,
         line_total: l.line_total,
       })),
     };
+  }
+
+  private ensureFiscalProfileIfNeeded(orders: SaleOrder[]): void {
+    if (
+      this.fiscalProfile() === null &&
+      orders.some((o) => o.invoice_type && o.invoice_type !== 'X')
+    ) {
+      this.fiscalApi.getProfile().subscribe({
+        next: (prof) => this.fiscalProfile.set(prof),
+      });
+    }
   }
 
   private handleHttpError(err: unknown, fallback: string): void {

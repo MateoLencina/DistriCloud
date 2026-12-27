@@ -43,6 +43,10 @@ class SqlAlchemyCustomerRepository:
             existing.address = customer.address
             existing.phone = customer.phone
             existing.email = customer.email
+            existing.tax_id = customer.tax_id
+            existing.tax_condition = (
+                customer.tax_condition.value if customer.tax_condition else None
+            )
             model = existing
 
         self._session.commit()
@@ -87,6 +91,9 @@ class SqlAlchemySaleOrderRepository:
             model = SaleOrderModel(
                 id=order.id,
                 order_number=order_num,
+                invoice_type=order.invoice_type.value,
+                cae=order.cae,
+                cae_due_date=order.cae_due_date,
                 customer_id=order.customer_id,
                 delivery_status=order.delivery_status.value,
                 subtotal_amount=order.subtotal_amount,
@@ -108,12 +115,16 @@ class SqlAlchemySaleOrderRepository:
                         unit_price=line.unit_price,
                         discount_percent=line.discount_percent,
                         unit_cost_snapshot=line.unit_cost_snapshot,
+                        vat_rate=line.vat_rate,
                     )
                     for line in order.lines
                 ],
             )
             self._session.add(model)
         else:
+            existing.invoice_type = order.invoice_type.value
+            existing.cae = order.cae
+            existing.cae_due_date = order.cae_due_date
             existing.delivery_status = order.delivery_status.value
             existing.subtotal_amount = order.subtotal_amount
             existing.global_discount_percent = order.global_discount_percent
