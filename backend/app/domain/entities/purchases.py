@@ -142,6 +142,8 @@ class PurchaseOrder:
 
     @property
     def remaining_amount(self) -> Decimal:
+        if self.delivery_status == OrderDeliveryStatus.CANCELLED:
+            return Decimal("0.00")
         return quantize_money(self.total_amount - self.paid_amount)
 
     @property

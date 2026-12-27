@@ -73,7 +73,7 @@ def list_purchase_orders(
     service: PurchaseServiceDep,
     supplier_id: Annotated[UUID | None, Query()] = None,
     delivery_status: Annotated[OrderDeliveryStatus | None, Query()] = None,
-    exclude_cancelled: Annotated[bool, Query()] = False,
+    exclude_cancelled: Annotated[bool, Query()] = True,
     payment_status: Annotated[PaymentStatus | None, Query()] = None,
     start_date: Annotated[date | None, Query()] = None,
     end_date: Annotated[date | None, Query()] = None,

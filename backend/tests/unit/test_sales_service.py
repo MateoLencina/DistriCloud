@@ -272,7 +272,24 @@ def test_sale_batch_operations_negative_stock_and_filters() -> None:
     assert service.list_customers()[0].pending_balance == Decimal("0.00")
 
     today = date.today()
+    s3 = service.create_sale_order(
+        CreateSaleOrderDto(
+            customer_id=cust.id,
+            lines=[
+                CreateSaleOrderLineDto(
+                    product_id=prod.id, quantity=1, unit_price=Decimal("1500")
+                )
+            ],
+        ),
+        actor_id=actor_id,
+    )
+    cancelled_s3 = service.cancel_order(s3.id)
+    assert cancelled_s3.remaining_amount == Decimal("0.00")
+
+    # Por defecto s3 cancelado no aparece en el panel
+    assert len(service.list_sale_orders()) == 2
     assert len(service.list_sale_orders(payment_status=PaymentStatus.PAID)) == 2
     assert len(service.list_sale_orders(search="S00002")) == 1
     assert len(service.list_sale_orders(search="Gaseosa")) == 2
     assert len(service.list_sale_orders(start_date=today, end_date=today)) == 2
+    assert len(service.list_sale_orders(exclude_cancelled=False)) == 3
