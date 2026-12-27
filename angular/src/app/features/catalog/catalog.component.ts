@@ -1,6 +1,6 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { CatalogApiService } from '../../core/catalog/catalog-api.service';
 import {
@@ -9,6 +9,16 @@ import {
   StockMovement,
   calculateSuggestedSalePrice,
 } from '../../core/catalog/catalog.models';
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
 
 @Component({
   selector: 'app-catalog',
@@ -28,6 +38,16 @@ export class CatalogComponent implements OnInit {
   searchTerm = '';
   selectedCategoryFilter = '';
 
+  // Selección masiva para eliminación de productos
+  readonly selectedIds = signal<string[]>([]);
+  readonly isDeleting = signal(false);
+
+  // Panel de importación desde Odoo (.xlsx / .csv)
+  readonly showImportPanel = signal(false);
+  readonly isImporting = signal(false);
+  selectedImportFile: File | null = null;
+  updateExistingOnImport = true;
+
   readonly showCategoryForm = signal(false);
   newCategoryName = '';
 
@@ -36,12 +56,11 @@ export class CatalogComponent implements OnInit {
   readonly isSavingProduct = signal(false);
   readonly suggestedPrice = signal<number>(0);
 
-  // Unicamente 'name' es obligatorio para guardar (RF-03 / #5)
   readonly productForm = this.fb.group({
     code: ['', [Validators.maxLength(40)]],
     name: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(140)]],
     category_id: [''],
-    initial_stock: [0 as number | null, [Validators.min(0)]],
+    initial_stock: [0 as number | null],
     cost_price_1: [0 as number | null, [Validators.min(0)]],
     cost_price_2: [null as number | null, [Validators.min(0)]],
     margin_percent: [30 as number | null, [Validators.min(0)]],
@@ -56,6 +75,12 @@ export class CatalogComponent implements OnInit {
     quantity_delta: [1, [Validators.required]],
     notes: [''],
   });
+
+  readonly allVisibleSelected = computed(
+    () =>
+      this.products().length > 0 &&
+      this.products().every((p) => this.selectedIds().includes(p.id)),
+  );
 
   ngOnInit(): void {
     this.loadInitialData();
@@ -78,12 +103,150 @@ export class CatalogComponent implements OnInit {
       .subscribe({
         next: (items) => {
           this.products.set(items);
+          const visible = new Set(items.map((p) => p.id));
+          this.selectedIds.update((prev) => prev.filter((id) => visible.has(id)));
           this.isLoading.set(false);
         },
         error: () => {
           this.isLoading.set(false);
           this.setFeedback('No se pudo cargar el catálogo de productos.', true);
         },
+      });
+  }
+
+  isSelected(productId: string): boolean {
+    return this.selectedIds().includes(productId);
+  }
+
+  toggleSelection(productId: string): void {
+    this.selectedIds.update((prev) =>
+      prev.includes(productId) ? prev.filter((id) => id !== productId) : [...prev, productId],
+    );
+  }
+
+  toggleSelectAll(): void {
+    if (this.allVisibleSelected()) {
+      this.selectedIds.set([]);
+    } else {
+      this.selectedIds.set(this.products().map((p) => p.id));
+    }
+  }
+
+  clearSelection(): void {
+    this.selectedIds.set([]);
+  }
+
+  onDeleteProduct(product: Product): void {
+    if (this.isDeleting()) {
+      return;
+    }
+    this.isDeleting.set(true);
+    this.catalogApi.deleteProduct(product.id).subscribe({
+      next: () => {
+        this.isDeleting.set(false);
+        this.products.update((prev) => prev.filter((p) => p.id !== product.id));
+        this.selectedIds.update((prev) => prev.filter((id) => id !== product.id));
+        if (this.selectedStockProduct()?.id === product.id) {
+          this.closeKardexPanel();
+        }
+        this.setFeedback(`Producto '${product.code} - ${product.name}' eliminado.`, false);
+      },
+      error: (err: unknown) => {
+        this.isDeleting.set(false);
+        this.handleHttpError(err, 'No se pudo eliminar el producto.');
+      },
+    });
+  }
+
+  onBatchDeleteSelected(): void {
+    const ids = this.selectedIds();
+    if (ids.length === 0 || this.isDeleting()) {
+      return;
+    }
+    this.isDeleting.set(true);
+    this.catalogApi.batchDeleteProducts(ids).subscribe({
+      next: (res) => {
+        this.isDeleting.set(false);
+        this.clearSelection();
+        this.loadProducts();
+        if (res.skipped_in_use.length > 0) {
+          this.setFeedback(
+            `Se eliminaron ${res.deleted_count} producto(s). No se pudieron borrar por figurar en pedidos activos: ${res.skipped_in_use.join(', ')}.`,
+            false,
+          );
+        } else {
+          this.setFeedback(`${res.deleted_count} producto(s) eliminados de la base de datos.`, false);
+        }
+      },
+      error: (err: unknown) => {
+        this.isDeleting.set(false);
+        this.handleHttpError(err, 'No se pudieron eliminar los productos seleccionados.');
+      },
+    });
+  }
+
+  onImportFileSelected(event: Event): void {
+    const inputEl = event.target as HTMLInputElement;
+    this.selectedImportFile = inputEl.files && inputEl.files.length > 0 ? inputEl.files[0] : null;
+  }
+
+  async onSubmitImport(): Promise<void> {
+    if (!this.selectedImportFile || this.isImporting()) {
+      return;
+    }
+    this.isImporting.set(true);
+    try {
+      const buffer = await this.selectedImportFile.arrayBuffer();
+      const base64 = arrayBufferToBase64(buffer);
+      this.importFromBase64(this.selectedImportFile.name, base64);
+    } catch {
+      this.isImporting.set(false);
+      this.setFeedback('No se pudo leer el archivo seleccionado.', true);
+    }
+  }
+
+  importFromBase64(filename: string, contentBase64: string): void {
+    this.isImporting.set(true);
+    this.catalogApi
+      .importProducts({
+        filename,
+        content_base64: contentBase64,
+        update_existing: this.updateExistingOnImport,
+      })
+      .subscribe({
+        next: (res) => {
+          this.isImporting.set(false);
+          this.selectedImportFile = null;
+          this.showImportPanel.set(false);
+          this.loadInitialData();
+          this.setFeedback(
+            `Importación completada: ${res.created_count} nuevos, ${res.updated_count} actualizados y ${res.categories_created_count} categorías creadas.`,
+            false,
+          );
+        },
+        error: (err: unknown) => {
+          this.isImporting.set(false);
+          this.handleHttpError(err, 'No se pudo importar el archivo de productos.');
+        },
+      });
+  }
+
+  onExportCatalog(format: 'xlsx' | 'csv'): void {
+    this.catalogApi
+      .exportProducts(format, {
+        categoryId: this.selectedCategoryFilter || undefined,
+        search: this.searchTerm || undefined,
+      })
+      .subscribe({
+        next: (blob) => {
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `productos_districloud.${format}`;
+          link.click();
+          URL.revokeObjectURL(url);
+        },
+        error: (err: unknown) => this.handleHttpError(err, 'No se pudo exportar el catálogo.'),
       });
   }
 
@@ -175,7 +338,7 @@ export class CatalogComponent implements OnInit {
     const raw = this.productForm.getRawValue();
     const cleanCode = raw.code?.trim() ? raw.code.trim() : null;
     const cleanCategoryId = raw.category_id?.trim() ? raw.category_id.trim() : null;
-    const safeStock = Math.max(0, Math.trunc(Number(raw.initial_stock ?? 0) || 0));
+    const safeStock = Math.trunc(Number(raw.initial_stock ?? 0) || 0);
     const safeCost1 = Math.max(0, Number(raw.cost_price_1 ?? 0) || 0);
     const safeMargin = Math.max(0, Number(raw.margin_percent ?? 0) || 0);
     const safeSale = Math.max(0, Number(raw.sale_price ?? 0) || 0);
@@ -218,11 +381,7 @@ export class CatalogComponent implements OnInit {
       },
       error: (err: unknown) => {
         this.isSavingProduct.set(false);
-        const detail =
-          err instanceof HttpErrorResponse && err.error?.detail
-            ? String(err.error.detail)
-            : 'No se pudo guardar el producto.';
-        this.setFeedback(detail, true);
+        this.handleHttpError(err, 'No se pudo guardar el producto.');
       },
     });
   }
@@ -270,11 +429,7 @@ export class CatalogComponent implements OnInit {
         },
         error: (err: unknown) => {
           this.isAdjustingStock.set(false);
-          const detail =
-            err instanceof HttpErrorResponse && err.error?.detail
-              ? String(err.error.detail)
-              : 'No se pudo registrar el ajuste de stock.';
-          this.setFeedback(detail, true);
+          this.handleHttpError(err, 'No se pudo registrar el ajuste de stock.');
         },
       });
   }
@@ -284,7 +439,8 @@ export class CatalogComponent implements OnInit {
       return false;
     }
     return (
-      Number(product.cost_price_2) > 0 && Number(product.cost_price_2) < Number(product.cost_price_1)
+      Number(product.cost_price_2) > 0 &&
+      Number(product.cost_price_2) < Number(product.cost_price_1)
     );
   }
 
@@ -292,6 +448,12 @@ export class CatalogComponent implements OnInit {
     this.catalogApi.listStockMovements(productId).subscribe({
       next: (items) => this.stockMovements.set(items),
     });
+  }
+
+  private handleHttpError(err: unknown, fallback: string): void {
+    const detail =
+      err instanceof HttpErrorResponse && err.error?.detail ? String(err.error.detail) : fallback;
+    this.setFeedback(detail, true);
   }
 
   private setFeedback(text: string, isError: boolean): void {

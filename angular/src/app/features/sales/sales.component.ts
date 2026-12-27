@@ -22,6 +22,7 @@ import {
   InvoiceViewerData,
   OrderInvoiceViewerComponent,
 } from '../../shared/order-invoice-viewer.component';
+import { ProductAutocompleteComponent } from '../../shared/product-autocomplete.component';
 import { StockAvailabilityBadgeComponent } from '../../shared/stock-availability-badge.component';
 import { OrderStatusFilterOption } from '../purchases/purchases.component';
 
@@ -55,6 +56,7 @@ function toIsoDate(d: Date): string {
     DatePipe,
     StockAvailabilityBadgeComponent,
     OrderInvoiceViewerComponent,
+    ProductAutocompleteComponent,
   ],
   templateUrl: './sales.component.html',
   styleUrl: './sales.component.css',
@@ -460,12 +462,11 @@ export class SalesComponent implements OnInit {
     if (!this.selectedCustomerId && this.customers().length > 0) {
       this.selectedCustomerId = this.customers()[0].id;
     }
-    const firstProd = this.products()[0];
     this.draftLines.set([
       {
-        product_id: firstProd?.id ?? '',
+        product_id: '',
         quantity: 1,
-        unit_price: firstProd ? Number(firstProd.sale_price) : 0,
+        unit_price: 0,
         discount_percent: 0,
       },
     ]);
@@ -476,13 +477,12 @@ export class SalesComponent implements OnInit {
   }
 
   addDraftLine(): void {
-    const firstProd = this.products()[0];
     this.draftLines.update((lines) => [
       ...lines,
       {
-        product_id: firstProd?.id ?? '',
+        product_id: '',
         quantity: 1,
-        unit_price: firstProd ? Number(firstProd.sale_price) : 0,
+        unit_price: 0,
         discount_percent: 0,
       },
     ]);
@@ -492,19 +492,44 @@ export class SalesComponent implements OnInit {
     this.draftLines.update((lines) => lines.filter((_, idx) => idx !== index));
   }
 
-  onLineProductChange(index: number, productId: string): void {
-    const prod = this.products().find((p) => p.id === productId);
+  onLineProductSelected(index: number, prod: Product): void {
     this.draftLines.update((lines) =>
       lines.map((line, idx) =>
         idx === index
           ? {
               ...line,
-              product_id: productId,
-              unit_price: prod ? Number(prod.sale_price) : line.unit_price,
+              product_id: prod.id,
+              unit_price: Number(prod.sale_price),
             }
           : line,
       ),
     );
+  }
+
+  onQuickCreateProduct(index: number, rawName: string): void {
+    const clean = rawName.trim();
+    if (clean.length < 2) {
+      return;
+    }
+    this.catalogApi
+      .createProduct({
+        name: clean,
+        code: null,
+        category_id: null,
+        initial_stock: 0,
+        cost_price_1: 0,
+        cost_price_2: null,
+        margin_percent: 30,
+        sale_price: 0,
+      })
+      .subscribe({
+        next: (created) => {
+          this.products.update((prev) => [created, ...prev]);
+          this.onLineProductSelected(index, created);
+          this.setFeedback(`Producto '${created.code} - ${created.name}' creado en línea.`, false);
+        },
+        error: (err: unknown) => this.handleHttpError(err, 'No se pudo crear el producto.'),
+      });
   }
 
   updateLineField(

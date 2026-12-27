@@ -117,6 +117,58 @@ describe('CatalogComponent', () => {
       created_at: '2026-12-23T12:00:00Z',
     });
 
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([
+      {
+        id: '44444444-4444-4444-4444-444444444444',
+        code: '1',
+        name: 'Chicle Menta',
+        category_id: null,
+        category_name: 'Sin categoría',
+        current_stock: 0,
+        cost_price_1: '0.00',
+        cost_price_2: null,
+        margin_percent: '30.00',
+        suggested_sale_price: '0.00',
+        sale_price: '0.00',
+        is_active: true,
+        created_at: '2026-12-23T12:00:00Z',
+      },
+    ]);
+
+    // Importación estilo Odoo y eliminación por lote
+    component.importFromBase64('odoo.csv', btoa('Nombre\nAgua oxigenada'));
+    const impReq = httpMock.expectOne('http://localhost:8000/api/v1/products/import');
+    expect(impReq.request.body.filename).toBe('odoo.csv');
+    impReq.flush({
+      created_count: 1,
+      updated_count: 0,
+      categories_created_count: 0,
+      warnings: [],
+    });
+    httpMock.expectOne('http://localhost:8000/api/v1/categories').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([
+      {
+        id: '44444444-4444-4444-4444-444444444444',
+        code: '1',
+        name: 'Chicle Menta',
+        category_id: null,
+        category_name: 'Sin categoría',
+        current_stock: 0,
+        cost_price_1: '0.00',
+        cost_price_2: null,
+        margin_percent: '30.00',
+        suggested_sale_price: '0.00',
+        sale_price: '0.00',
+        is_active: true,
+        created_at: '2026-12-23T12:00:00Z',
+      },
+    ]);
+
+    component.toggleSelectAll();
+    component.onBatchDeleteSelected();
+    const delReq = httpMock.expectOne('http://localhost:8000/api/v1/products/batch/delete');
+    expect(delReq.request.body.product_ids).toEqual(['44444444-4444-4444-4444-444444444444']);
+    delReq.flush({ deleted_count: 1, skipped_in_use: [] });
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
   });
 });

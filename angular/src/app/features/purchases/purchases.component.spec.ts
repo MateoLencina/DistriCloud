@@ -57,6 +57,8 @@ describe('PurchasesComponent', () => {
     httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders').flush([]);
 
     component.openNewOrderForm();
+    expect(component.draftLines()[0].product_id).toBe('');
+    component.onLineProductSelected(0, component.products()[0]);
     expect(component.draftLines()[0].unit_cost).toBe(700);
     component.updateLineField(0, 'quantity', 10);
     expect(component.draftTotal()).toBe(7000);
