@@ -62,6 +62,24 @@ export interface StockMovement {
   occurred_at: string;
 }
 
+export interface BatchDeleteProductsResult {
+  deleted_count: number;
+  skipped_in_use: string[];
+}
+
+export interface ImportProductsFileRequest {
+  filename: string;
+  content_base64: string;
+  update_existing: boolean;
+}
+
+export interface ImportProductsResult {
+  created_count: number;
+  updated_count: number;
+  categories_created_count: number;
+  warnings: string[];
+}
+
 export function calculateSuggestedSalePrice(costPrice1: number, marginPercent: number): number {
   const safeCost = Number.isFinite(costPrice1) && costPrice1 >= 0 ? costPrice1 : 0;
   const safeMargin = Number.isFinite(marginPercent) && marginPercent >= 0 ? marginPercent : 0;

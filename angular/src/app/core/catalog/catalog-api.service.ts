@@ -4,9 +4,12 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   AdjustStockRequest,
+  BatchDeleteProductsResult,
   Category,
   CreateCategoryRequest,
   CreateProductRequest,
+  ImportProductsFileRequest,
+  ImportProductsResult,
   Product,
   StockMovement,
   UpdateProductRequest,
@@ -44,8 +47,42 @@ export class CatalogApiService {
     return this.http.put<Product>(`${this.baseUrl}/products/${productId}`, payload);
   }
 
+  deleteProduct(productId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/products/${productId}`);
+  }
+
+  batchDeleteProducts(productIds: string[]): Observable<BatchDeleteProductsResult> {
+    return this.http.post<BatchDeleteProductsResult>(`${this.baseUrl}/products/batch/delete`, {
+      product_ids: productIds,
+    });
+  }
+
+  importProducts(payload: ImportProductsFileRequest): Observable<ImportProductsResult> {
+    return this.http.post<ImportProductsResult>(`${this.baseUrl}/products/import`, payload);
+  }
+
+  exportProducts(
+    format: 'xlsx' | 'csv',
+    filters?: { categoryId?: string; search?: string },
+  ): Observable<Blob> {
+    let params = new HttpParams().set('format', format);
+    if (filters?.categoryId) {
+      params = params.set('category_id', filters.categoryId);
+    }
+    if (filters?.search?.trim()) {
+      params = params.set('search', filters.search.trim());
+    }
+    return this.http.get(`${this.baseUrl}/products/export`, {
+      params,
+      responseType: 'blob',
+    });
+  }
+
   adjustStock(productId: string, payload: AdjustStockRequest): Observable<Product> {
-    return this.http.post<Product>(`${this.baseUrl}/products/${productId}/stock-adjustments`, payload);
+    return this.http.post<Product>(
+      `${this.baseUrl}/products/${productId}/stock-adjustments`,
+      payload,
+    );
   }
 
   listStockMovements(productId: string): Observable<StockMovement[]> {

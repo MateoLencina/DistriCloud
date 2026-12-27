@@ -214,14 +214,13 @@
           @for (line of draftLines(); track $index) {
             <tr>
               <td>
-                <select
-                  [ngModel]="line.product_id"
-                  (ngModelChange)="onLineProductChange($index, $event)"
-                >
-                  @for (prod of products(); track prod.id) {
-                    <option [value]="prod.id">{{ prod.code }} - {{ prod.name }}</option>
-                  }
-                </select>
+                <app-product-autocomplete
+                  [products]="products()"
+                  [selectedProductId]="line.product_id"
+                  priceMode="sale"
+                  (productSelected)="onLineProductSelected($index, $event)"
+                  (quickCreate)="onQuickCreateProduct($index, $event)"
+                />
               </td>
               <td class="num">
                 <div class="qty-cell">
@@ -231,10 +230,12 @@
                     [ngModel]="line.quantity"
                     (ngModelChange)="updateLineField($index, 'quantity', $event)"
                   />
-                  <app-stock-availability-badge
-                    [availableStock]="productStock(line.product_id)"
-                    [requiredQuantity]="line.quantity"
-                  />
+                  @if (line.product_id) {
+                    <app-stock-availability-badge
+                      [availableStock]="productStock(line.product_id)"
+                      [requiredQuantity]="line.quantity"
+                    />
+                  }
                 </div>
               </td>
               <td class="num">

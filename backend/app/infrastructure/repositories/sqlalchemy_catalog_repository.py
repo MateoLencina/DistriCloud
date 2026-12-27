@@ -2,14 +2,23 @@
 
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.domain.entities.catalog import Category, Product, StockMovement
+from app.domain.enums import OrderDeliveryStatus
 from app.infrastructure.db.models.catalog_models import (
     CategoryModel,
     ProductModel,
     StockMovementModel,
+)
+from app.infrastructure.db.models.purchase_models import (
+    PurchaseOrderLineModel,
+    PurchaseOrderModel,
+)
+from app.infrastructure.db.models.sales_models import (
+    SaleOrderLineModel,
+    SaleOrderModel,
 )
 
 
@@ -105,6 +114,111 @@ class SqlAlchemyProductRepository:
         else:
             self._session.flush()
         return model.to_entity()
+
+    def has_active_order_references(self, product_id: UUID) -> bool:
+        """Verifica si el producto figura en compras o ventas NO canceladas."""
+        cancelled = OrderDeliveryStatus.CANCELLED.value
+        p_stmt = (
+            select(func.count())
+            .select_from(PurchaseOrderLineModel)
+            .join(
+                PurchaseOrderModel,
+                PurchaseOrderLineModel.purchase_order_id == PurchaseOrderModel.id,
+            )
+            .where(
+                PurchaseOrderLineModel.product_id == product_id,
+                PurchaseOrderModel.delivery_status != cancelled,
+            )
+        )
+        if (self._session.scalar(p_stmt) or 0) > 0:
+            return True
+
+        s_stmt = (
+            select(func.count())
+            .select_from(SaleOrderLineModel)
+            .join(
+                SaleOrderModel,
+                SaleOrderLineModel.sale_order_id == SaleOrderModel.id,
+            )
+            .where(
+                SaleOrderLineModel.product_id == product_id,
+                SaleOrderModel.delivery_status != cancelled,
+            )
+        )
+        return (self._session.scalar(s_stmt) or 0) > 0
+
+    def delete(self, product_id: UUID, commit: bool = True) -> None:
+        """Elimina el producto limpiando líneas de pedidos cancelados de prueba y su Kardex."""
+        cancelled = OrderDeliveryStatus.CANCELLED.value
+
+        cancelled_p_ids = list(
+            self._session.scalars(
+                select(PurchaseOrderModel.id)
+                .join(PurchaseOrderLineModel)
+                .where(
+                    PurchaseOrderLineModel.product_id == product_id,
+                    PurchaseOrderModel.delivery_status == cancelled,
+                )
+            ).all()
+        )
+        if cancelled_p_ids:
+            self._session.execute(
+                delete(PurchaseOrderLineModel).where(
+                    PurchaseOrderLineModel.product_id == product_id,
+                    PurchaseOrderLineModel.purchase_order_id.in_(cancelled_p_ids),
+                )
+            )
+            for p_oid in set(cancelled_p_ids):
+                rem = self._session.scalar(
+                    select(func.count())
+                    .select_from(PurchaseOrderLineModel)
+                    .where(PurchaseOrderLineModel.purchase_order_id == p_oid)
+                )
+                if (rem or 0) == 0:
+                    self._session.execute(
+                        delete(PurchaseOrderModel).where(PurchaseOrderModel.id == p_oid)
+                    )
+
+        cancelled_s_ids = list(
+            self._session.scalars(
+                select(SaleOrderModel.id)
+                .join(SaleOrderLineModel)
+                .where(
+                    SaleOrderLineModel.product_id == product_id,
+                    SaleOrderModel.delivery_status == cancelled,
+                )
+            ).all()
+        )
+        if cancelled_s_ids:
+            self._session.execute(
+                delete(SaleOrderLineModel).where(
+                    SaleOrderLineModel.product_id == product_id,
+                    SaleOrderLineModel.sale_order_id.in_(cancelled_s_ids),
+                )
+            )
+            for s_oid in set(cancelled_s_ids):
+                rem_s = self._session.scalar(
+                    select(func.count())
+                    .select_from(SaleOrderLineModel)
+                    .where(SaleOrderLineModel.sale_order_id == s_oid)
+                )
+                if (rem_s or 0) == 0:
+                    self._session.execute(
+                        delete(SaleOrderModel).where(SaleOrderModel.id == s_oid)
+                    )
+
+        self._session.execute(
+            delete(StockMovementModel).where(StockMovementModel.product_id == product_id)
+        )
+        self._session.execute(delete(ProductModel).where(ProductModel.id == product_id))
+
+        if commit:
+            self._session.commit()
+        else:
+            self._session.flush()
+
+    def commit(self) -> None:
+        self._session.commit()
 
 
 class SqlAlchemyStockMovementRepository:

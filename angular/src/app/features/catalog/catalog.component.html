@@ -3,12 +3,25 @@
     <div>
       <h1>Catálogo de Productos y Stock</h1>
       <p class="subtitle">
-        Comparación de doble costo de proveedores, cálculo automático por porcentaje con redondeo
-        manual y Kardex auditable.
+        Doble costo comparativo, importación directa desde Odoo (.xlsx / .csv), exportación y Kardex
+        auditable.
       </p>
     </div>
 
     <div class="action-buttons">
+      <button
+        type="button"
+        class="btn-secondary"
+        (click)="showImportPanel.set(!showImportPanel())"
+      >
+        Importar Odoo (.xlsx / .csv)
+      </button>
+      <button type="button" class="btn-secondary" (click)="onExportCatalog('xlsx')">
+        Exportar Excel
+      </button>
+      <button type="button" class="btn-secondary" (click)="onExportCatalog('csv')">
+        Exportar CSV
+      </button>
       <button
         type="button"
         class="btn-secondary"
@@ -27,6 +40,41 @@
       <span>{{ msg.text }}</span>
       <button type="button" class="btn-close" (click)="feedback.set(null)">✕</button>
     </div>
+  }
+
+  @if (showImportPanel()) {
+    <section class="panel-card import-card">
+      <div class="panel-header">
+        <h2>Importar Productos desde Odoo o Planilla (.xlsx / .csv)</h2>
+        <button type="button" class="btn-close" (click)="showImportPanel.set(false)">Cerrar</button>
+      </div>
+      <p class="import-hint">
+        Podés subir directamente el archivo exportado de <strong>Odoo</strong> (Excel
+        <code>.xlsx</code> o <code>.csv</code>). Reconoce automáticamente <em>Nombre</em>,
+        <em>Referencia interna / Código</em>, <em>Categoría de producto</em>,
+        <em>Coste / Costo 1</em>, <em>Costo 2</em>, <em>Margen %</em>, <em>Precio de venta</em> y
+        <em>Cantidad a mano / Stock</em>.
+      </p>
+      <div class="inline-form">
+        <input
+          type="file"
+          accept=".xlsx,.csv,.txt"
+          (change)="onImportFileSelected($event)"
+        />
+        <label class="import-check">
+          <input type="checkbox" [(ngModel)]="updateExistingOnImport" />
+          Actualizar productos existentes si coincide código o nombre
+        </label>
+        <button
+          type="button"
+          class="btn-primary"
+          [disabled]="!selectedImportFile || isImporting()"
+          (click)="onSubmitImport()"
+        >
+          {{ isImporting() ? 'Importando...' : 'Importar Productos' }}
+        </button>
+      </div>
+    </section>
   }
 
   @if (showCategoryForm()) {
@@ -90,7 +138,7 @@
         @if (!editingProductId()) {
           <div class="field">
             <label for="prod_stock">Cantidad disponible (Stock inicial)</label>
-            <input id="prod_stock" type="number" min="0" formControlName="initial_stock" />
+            <input id="prod_stock" type="number" formControlName="initial_stock" />
           </div>
         }
 
@@ -131,15 +179,11 @@
         </div>
 
         <div class="field">
-          <label for="sale_price">
-            Precio de Venta (podés redondear a mano)
-          </label>
+          <label for="sale_price">Precio de Venta (podés redondear a mano)</label>
           <input id="sale_price" type="number" min="0" step="0.01" formControlName="sale_price" />
           <small class="suggested-hint">
             Sugerido exacto: {{ suggestedPrice() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
-            <button type="button" class="link-btn" (click)="applySuggestedPrice()">
-              Aplicar
-            </button>
+            <button type="button" class="link-btn" (click)="applySuggestedPrice()">Aplicar</button>
           </small>
         </div>
 
@@ -175,10 +219,39 @@
       <button type="button" class="btn-secondary" (click)="loadProducts()">Buscar</button>
     </div>
 
+    @if (selectedIds().length > 0) {
+      <div class="odoo-batch-bar">
+        <div class="batch-count">
+          <span>{{ selectedIds().length }} producto(s) seleccionado(s)</span>
+          <button type="button" class="btn-close" (click)="clearSelection()">
+            Quitar selección
+          </button>
+        </div>
+        <div class="batch-actions">
+          <button
+            type="button"
+            class="btn-mini danger"
+            [disabled]="isDeleting()"
+            (click)="onBatchDeleteSelected()"
+          >
+            Eliminar seleccionados ({{ selectedIds().length }})
+          </button>
+        </div>
+      </div>
+    }
+
     <div class="table-wrapper">
       <table class="erp-table">
         <thead>
           <tr>
+            <th class="col-check">
+              <input
+                type="checkbox"
+                [checked]="allVisibleSelected()"
+                (change)="toggleSelectAll()"
+                title="Seleccionar todos los productos visibles"
+              />
+            </th>
             <th>Código</th>
             <th>Nombre</th>
             <th>Categoría</th>
@@ -193,17 +266,24 @@
         <tbody>
           @if (products().length === 0) {
             <tr>
-              <td colspan="9" class="empty-cell">
+              <td colspan="10" class="empty-cell">
                 {{
                   isLoading()
                     ? 'Cargando catálogo...'
-                    : 'Aún no hay productos cargados. Usá "+ Nuevo Producto" para empezar.'
+                    : 'Aún no hay productos cargados. Usá "+ Nuevo Producto" o "Importar Odoo" para empezar.'
                 }}
               </td>
             </tr>
           }
           @for (prod of products(); track prod.id) {
-            <tr>
+            <tr [class.row-selected]="isSelected(prod.id)">
+              <td class="col-check">
+                <input
+                  type="checkbox"
+                  [checked]="isSelected(prod.id)"
+                  (change)="toggleSelection(prod.id)"
+                />
+              </td>
               <td><code class="sku-pill">{{ prod.code }}</code></td>
               <td class="strong">{{ prod.name }}</td>
               <td>{{ prod.category_name }}</td>
@@ -229,7 +309,8 @@
                 {{ prod.sale_price | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
                 @if (prod.sale_price !== prod.suggested_sale_price) {
                   <small class="sub-price">
-                    Sug: {{ prod.suggested_sale_price | currency: 'ARS' : 'symbol-narrow' : '1.0-2' }}
+                    Sug:
+                    {{ prod.suggested_sale_price | currency: 'ARS' : 'symbol-narrow' : '1.0-2' }}
                   </small>
                 }
               </td>
@@ -239,6 +320,14 @@
                 </button>
                 <button type="button" class="btn-mini accent" (click)="openKardexPanel(prod)">
                   Stock / Kardex
+                </button>
+                <button
+                  type="button"
+                  class="btn-mini danger"
+                  [disabled]="isDeleting()"
+                  (click)="onDeleteProduct(prod)"
+                >
+                  Eliminar
                 </button>
               </td>
             </tr>

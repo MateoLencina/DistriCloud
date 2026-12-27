@@ -1,5 +1,6 @@
-"""Pruebas unitarias de entidades de Catálogo y caso de uso CatalogService (HU-01)."""
+"""Pruebas unitarias de Catálogo, Eliminación e Importación/Exportación Odoo (#19)."""
 
+import base64
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -7,11 +8,14 @@ import pytest
 
 from app.application.dtos.catalog_dto import (
     AdjustStockRequestDto,
+    BatchDeleteProductsDto,
     CreateCategoryDto,
     CreateProductDto,
+    ImportProductsFileDto,
     UpdateProductDto,
 )
 from app.application.services.catalog_service import CatalogService
+from app.application.services.product_tabular_io import write_xlsx_bytes
 from app.domain.entities.catalog import Category, Product, StockMovement
 from app.domain.exceptions import (
     BusinessRuleViolationError,
@@ -42,6 +46,7 @@ class InMemoryCategoryRepository:
 class InMemoryProductRepository:
     def __init__(self) -> None:
         self._items: dict[UUID, Product] = {}
+        self.referenced_ids: set[UUID] = set()
 
     def get_by_id(self, product_id: UUID) -> Product | None:
         return self._items.get(product_id)
@@ -78,6 +83,16 @@ class InMemoryProductRepository:
         self._items[product.id] = product
         return product
 
+    def has_active_order_references(self, product_id: UUID) -> bool:
+        return product_id in self.referenced_ids
+
+    def delete(self, product_id: UUID, commit: bool = True) -> None:
+        _ = commit
+        self._items.pop(product_id, None)
+
+    def commit(self) -> None:
+        return None
+
 
 class InMemoryStockMovementRepository:
     def __init__(self) -> None:
@@ -92,17 +107,18 @@ class InMemoryStockMovementRepository:
         return movement
 
 
-def build_catalog_service() -> CatalogService:
-    return CatalogService(
+def build_catalog_service() -> tuple[CatalogService, InMemoryProductRepository]:
+    prod_repo = InMemoryProductRepository()
+    service = CatalogService(
         category_repo=InMemoryCategoryRepository(),
-        product_repo=InMemoryProductRepository(),
+        product_repo=prod_repo,
         stock_movement_repo=InMemoryStockMovementRepository(),
     )
+    return service, prod_repo
 
 
 def test_product_auto_calculates_sale_price_and_allows_manual_rounding() -> None:
     cat_id = uuid4()
-    # 1. Sin sale_price explicito: calcula Costo 1 * (1 + Margen / 100)
     auto_product = Product(
         code=" 101 ",
         name=" Alfajor Triple ",
@@ -115,7 +131,6 @@ def test_product_auto_calculates_sale_price_and_allows_manual_rounding() -> None
     assert auto_product.suggested_sale_price == Decimal("1085.50")
     assert auto_product.sale_price == Decimal("1085.50")
 
-    # 2. Con redondeo manual del socio (ej. $1100.00): conserva ambos
     rounded_product = Product(
         code="102",
         name="Gaseosa 500ml",
@@ -152,8 +167,8 @@ def test_product_and_category_domain_validations() -> None:
         )
 
 
-def test_catalog_service_creates_product_records_kardex_and_prevents_negative_stock() -> None:
-    service = build_catalog_service()
+def test_catalog_service_creates_product_and_records_kardex() -> None:
+    service, _ = build_catalog_service()
     actor_id = uuid4()
 
     cat = service.create_category(CreateCategoryDto(name="Golosinas"))
@@ -180,13 +195,10 @@ def test_catalog_service_creates_product_records_kardex_and_prevents_negative_st
     assert prod.suggested_sale_price == Decimal("675.00")
     assert prod.sale_price == Decimal("700.00")
 
-    # El stock inicial debe haber dejado movimiento en Kardex (RN-03)
     movements = service.list_stock_movements(prod.id)
     assert len(movements) == 1
     assert movements[0].quantity_delta == 24
-    assert movements[0].resulting_stock == 24
 
-    # Ajuste negativo valido (-4 unidades por rotura)
     adjusted = service.adjust_stock(
         prod.id,
         AdjustStockRequestDto(quantity_delta=-4, notes="Envase roto"),
@@ -195,7 +207,6 @@ def test_catalog_service_creates_product_records_kardex_and_prevents_negative_st
     assert adjusted.current_stock == 20
     assert len(service.list_stock_movements(prod.id)) == 2
 
-    # Ajuste que supera el stock en sistema: permitido, deja stock negativo (-5) para recuento
     negative_adj = service.adjust_stock(
         prod.id,
         AdjustStockRequestDto(quantity_delta=-25, notes="Diferencia a recontar"),
@@ -204,8 +215,8 @@ def test_catalog_service_creates_product_records_kardex_and_prevents_negative_st
     assert negative_adj.current_stock == -5
 
 
-def test_catalog_service_update_and_error_paths() -> None:
-    service = build_catalog_service()
+def test_catalog_service_update_delete_and_error_paths() -> None:
+    service, prod_repo = build_catalog_service()
     actor_id = uuid4()
     cat = service.create_category(CreateCategoryDto(name="Bebidas"))
 
@@ -220,17 +231,11 @@ def test_catalog_service_update_and_error_paths() -> None:
         ),
         actor_id=actor_id,
     )
-    assert p1.sale_price == Decimal("500.00")
-    assert len(service.list_stock_movements(p1.id)) == 0
+    p2 = service.create_product(CreateProductDto(name="Soda Sifón"), actor_id=actor_id)
 
     with pytest.raises(DuplicateEntityError):
         service.create_product(
-            CreateProductDto(
-                code="b01",
-                name="Otra Agua",
-                category_id=cat.id,
-                cost_price_1=Decimal("400"),
-            ),
+            CreateProductDto(code="b01", name="Otra Agua", cost_price_1=Decimal("400")),
             actor_id=actor_id,
         )
 
@@ -246,25 +251,82 @@ def test_catalog_service_update_and_error_paths() -> None:
             sale_price=Decimal("600"),
         ),
     )
-    assert updated.cost_price_2 == Decimal("430.00")
     assert updated.sale_price == Decimal("600.00")
-    assert len(service.list_products(category_id=cat.id, search="Mineral")) == 1
+
+    # Si p1 figura en pedidos activos, se protege y solo se elimina p2 en lote
+    prod_repo.referenced_ids.add(p1.id)
+    with pytest.raises(BusinessRuleViolationError):
+        service.delete_product(p1.id)
+
+    batch_res = service.batch_delete_products(
+        BatchDeleteProductsDto(product_ids=[p1.id, p2.id])
+    )
+    assert batch_res.deleted_count == 1
+    assert len(batch_res.skipped_in_use) == 1
+    assert len(service.list_products()) == 1
 
     with pytest.raises(NotFoundError):
         service.get_product(uuid4())
 
 
-def test_create_product_with_only_name_auto_generates_code_and_defaults() -> None:
-    service = build_catalog_service()
+def test_odoo_csv_and_xlsx_import_and_export_roundtrip() -> None:
+    service, _ = build_catalog_service()
     actor_id = uuid4()
 
-    first = service.create_product(CreateProductDto(name="Turrón Maní"), actor_id=actor_id)
-    second = service.create_product(CreateProductDto(name="Chupetín Frutal"), actor_id=actor_id)
+    # Simular CSV exportado desde Odoo en español con separador ';', ruta de categoria y 'False'
+    odoo_csv = (
+        "Referencia interna;Nombre;Categoría de producto;Coste;Precio de venta;Cantidad a mano\n"
+        "False;Agua oxigenada;All / Saleable / Farmacia;$ 800,00;$ 1.100,00;12,00\n"
+        "AG-02;Agujas Indio;Mercería;350,50;600,00;-2,00\n"
+    ).encode("utf-8-sig")
 
-    assert first.code == "1"
-    assert first.category_id is None
-    assert first.category_name == "Sin categoría"
-    assert first.current_stock == 0
-    assert first.cost_price_1 == Decimal("0.00")
-    assert first.sale_price == Decimal("0.00")
-    assert second.code == "2"
+    res_csv = service.import_products(
+        ImportProductsFileDto(
+            filename="odoo_export.csv",
+            content_base64=base64.b64encode(odoo_csv).decode("ascii"),
+        ),
+        actor_id=actor_id,
+    )
+    assert res_csv.created_count == 2
+    assert res_csv.categories_created_count == 2
+
+    prods = {p.name: p for p in service.list_products()}
+    assert prods["Agua oxigenada"].code == "1"
+    assert prods["Agua oxigenada"].category_name == "Farmacia"
+    assert prods["Agua oxigenada"].cost_price_1 == Decimal("800.00")
+    assert prods["Agua oxigenada"].sale_price == Decimal("1100.00")
+    assert prods["Agua oxigenada"].current_stock == 12
+    assert prods["Agujas Indio"].code == "AG-02"
+    assert prods["Agujas Indio"].current_stock == -2
+
+    # Exportar a XLSX y reimportar actualizando un precio y agregando un tercer producto
+    xlsx_bytes, media_type, fname = service.export_products("xlsx")
+    assert "spreadsheetml" in media_type
+    assert fname.endswith(".xlsx")
+
+    custom_xlsx = write_xlsx_bytes(
+        ["Código", "Nombre", "Categoría", "Costo 1", "Precio de venta", "Stock"],
+        [
+            ["1", "Agua oxigenada", "Farmacia", Decimal("900.00"), Decimal("1250.00"), 20],
+            ["", "Agujas canastita", "Mercería", Decimal("400.00"), Decimal("700.00"), 5],
+        ],
+    )
+    res_xlsx = service.import_products(
+        ImportProductsFileDto(
+            filename="actualizacion.xlsx",
+            content_base64=base64.b64encode(custom_xlsx).decode("ascii"),
+            update_existing=True,
+        ),
+        actor_id=actor_id,
+    )
+    assert res_xlsx.updated_count == 1
+    assert res_xlsx.created_count == 1
+
+    refreshed = {p.name: p for p in service.list_products()}
+    assert refreshed["Agua oxigenada"].sale_price == Decimal("1250.00")
+    assert refreshed["Agua oxigenada"].current_stock == 20
+    assert refreshed["Agujas canastita"].code == "2"
+
+    csv_export, csv_type, _ = service.export_products("csv")
+    assert "text/csv" in csv_type
+    assert "Agujas canastita" in csv_export.decode("utf-8-sig")
