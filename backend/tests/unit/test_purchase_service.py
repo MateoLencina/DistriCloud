@@ -268,7 +268,8 @@ def test_purchase_batch_operations_and_filters() -> None:
         actor_id=actor_id,
     )
     assert (o1.order_number, o2.order_number, o3.order_number) == ("P00001", "P00002", "P00003")
-    service.cancel_order(o3.id)
+    cancelled_o3 = service.cancel_order(o3.id)
+    assert cancelled_o3.remaining_amount == Decimal("0.00")
 
     # Confirmacion masiva de o1 y o2 -> stock NO cambia aun (sigue en 5)
     conf_res = service.batch_confirm_orders(BatchPurchaseOrderIdsDto(order_ids=[o1.id, o2.id]))
@@ -302,13 +303,14 @@ def test_purchase_batch_operations_and_filters() -> None:
     assert pay_res.processed_count == 2
     assert cash_acc_repo.get_by_id(caja.id).current_balance == Decimal("34000.00")
 
-    # Filtros avanzados estilo Odoo
+    # Por defecto los pedidos cancelados NO aparecen en el listado operativo
     today = date.today()
-    assert len(service.list_purchase_orders(exclude_cancelled=True)) == 2
+    assert len(service.list_purchase_orders()) == 2
     assert len(service.list_purchase_orders(payment_status=PaymentStatus.PAID)) == 2
     assert len(service.list_purchase_orders(search="P00002")) == 1
     assert len(service.list_purchase_orders(search="Urgente")) == 1
-    assert len(service.list_purchase_orders(start_date=today, end_date=today)) == 3
+    assert len(service.list_purchase_orders(start_date=today, end_date=today)) == 2
+    assert len(service.list_purchase_orders(exclude_cancelled=False)) == 3
 
     with pytest.raises(NotFoundError):
         service.get_purchase_order(uuid4())

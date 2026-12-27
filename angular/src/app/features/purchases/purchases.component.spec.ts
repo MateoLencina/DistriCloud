@@ -98,12 +98,23 @@ describe('PurchasesComponent', () => {
       ],
     };
     const order2 = { ...order1, id: 'o2', order_number: 'P00002' };
+    const cancelledOld = {
+      ...order1,
+      id: 'o0',
+      order_number: 'P00000',
+      delivery_status: 'CANCELLED' as const,
+    };
     createReq.flush(order1);
 
-    httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders').flush([order1, order2]);
+    // Aunque llegara un pedido cancelado, el panel lo oculta automáticamente
+    httpMock
+      .expectOne('http://localhost:8000/api/v1/purchase-orders')
+      .flush([order1, order2, cancelledOld]);
     httpMock.expectOne('http://localhost:8000/api/v1/suppliers').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
+
+    expect(component.orders().map((o) => o.id)).toEqual(['o1', 'o2']);
 
     // Seleccionar todos con el checkbox general e imprimir ambos
     component.toggleSelectAll();

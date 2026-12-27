@@ -424,7 +424,7 @@ class SalesService:
         self,
         customer_id: UUID | None = None,
         delivery_status: OrderDeliveryStatus | None = None,
-        exclude_cancelled: bool = False,
+        exclude_cancelled: bool = True,
         payment_status: PaymentStatus | None = None,
         start_date: date | None = None,
         end_date: date | None = None,
@@ -444,7 +444,11 @@ class SalesService:
         clean_search = search.strip() if search and search.strip() else None
         filtered: list[SaleOrderResponseDto] = []
         for order in orders:
-            if exclude_cancelled and order.delivery_status == OrderDeliveryStatus.CANCELLED:
+            if (
+                exclude_cancelled
+                and delivery_status != OrderDeliveryStatus.CANCELLED
+                and order.delivery_status == OrderDeliveryStatus.CANCELLED
+            ):
                 continue
             if payment_status is not None and order.payment_status != payment_status:
                 continue
