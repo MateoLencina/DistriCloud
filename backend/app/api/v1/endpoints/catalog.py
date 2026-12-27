@@ -1,16 +1,20 @@
-"""Endpoints REST protegidos para Categorías, Productos y Kardex de Stock (HU-01)."""
+"""Endpoints REST protegidos para Categorías, Productos, Kardex e Importación Odoo (#19)."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import CatalogServiceDep, CurrentUserDep
 from app.application.dtos.catalog_dto import (
     AdjustStockRequestDto,
+    BatchDeleteProductsDto,
+    BatchDeleteProductsResultDto,
     CategoryResponseDto,
     CreateCategoryDto,
     CreateProductDto,
+    ImportProductsFileDto,
+    ImportProductsResultDto,
     ProductResponseDto,
     StockMovementResponseDto,
     UpdateProductDto,
@@ -74,6 +78,55 @@ def create_product(
 
 
 @router.get(
+    "/products/export",
+    summary="Exportar el catálogo de productos a Excel (.xlsx) o CSV (.csv)",
+)
+def export_products(
+    _current_user: CurrentUserDep,
+    service: CatalogServiceDep,
+    format: Annotated[Literal["xlsx", "csv"], Query()] = "xlsx",
+    category_id: Annotated[UUID | None, Query()] = None,
+    search: Annotated[str | None, Query()] = None,
+) -> Response:
+    content, media_type, filename = service.export_products(
+        export_format=format,
+        category_id=category_id,
+        search=search,
+    )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post(
+    "/products/import",
+    response_model=ImportProductsResultDto,
+    summary="Importar productos desde archivo Excel (.xlsx) o CSV (.csv) de Odoo",
+)
+def import_products(
+    payload: ImportProductsFileDto,
+    current_user: CurrentUserDep,
+    service: CatalogServiceDep,
+) -> ImportProductsResultDto:
+    return service.import_products(payload, actor_id=current_user.id)
+
+
+@router.post(
+    "/products/batch/delete",
+    response_model=BatchDeleteProductsResultDto,
+    summary="Eliminar físicamente por lote los productos seleccionados",
+)
+def batch_delete_products(
+    payload: BatchDeleteProductsDto,
+    _current_user: CurrentUserDep,
+    service: CatalogServiceDep,
+) -> BatchDeleteProductsResultDto:
+    return service.batch_delete_products(payload)
+
+
+@router.get(
     "/products/{product_id}",
     response_model=ProductResponseDto,
     summary="Obtener detalle de un producto",
@@ -98,6 +151,20 @@ def update_product(
     service: CatalogServiceDep,
 ) -> ProductResponseDto:
     return service.update_product(product_id, payload)
+
+
+@router.delete(
+    "/products/{product_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar físicamente un producto que no figure en pedidos activos/entregados",
+)
+def delete_product(
+    product_id: UUID,
+    _current_user: CurrentUserDep,
+    service: CatalogServiceDep,
+) -> Response:
+    service.delete_product(product_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

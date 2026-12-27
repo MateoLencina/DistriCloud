@@ -110,3 +110,25 @@ class StockMovementResponseDto(BaseModel):
             notes=movement.notes,
             occurred_at=movement.occurred_at,
         )
+
+
+class BatchDeleteProductsDto(BaseModel):
+    product_ids: list[UUID] = Field(min_length=1)
+
+
+class BatchDeleteProductsResultDto(BaseModel):
+    deleted_count: int
+    skipped_in_use: list[str]
+
+
+class ImportProductsFileDto(BaseModel):
+    filename: str = Field(min_length=3, max_length=255)
+    content_base64: str = Field(min_length=1)
+    update_existing: bool = True
+
+
+class ImportProductsResultDto(BaseModel):
+    created_count: int
+    updated_count: int
+    categories_created_count: int
+    warnings: list[str]

@@ -1,12 +1,20 @@
-"""Casos de uso de Categorías, Catálogo de Productos y Kardex de Stock (HU-01)."""
+"""Casos de uso de Categorías, Catálogo, Eliminación e Importación/Exportación Odoo (#19)."""
 
+import base64
+import binascii
+from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from app.application.dtos.catalog_dto import (
     AdjustStockRequestDto,
+    BatchDeleteProductsDto,
+    BatchDeleteProductsResultDto,
     CategoryResponseDto,
     CreateCategoryDto,
     CreateProductDto,
+    ImportProductsFileDto,
+    ImportProductsResultDto,
     ProductResponseDto,
     StockMovementResponseDto,
     UpdateProductDto,
@@ -16,15 +24,34 @@ from app.application.interfaces.catalog_repository import (
     ProductRepository,
     StockMovementRepository,
 )
+from app.application.services.product_tabular_io import (
+    parse_product_table,
+    write_csv_bytes,
+    write_xlsx_bytes,
+)
 from app.domain.entities.catalog import Category, Product, StockMovement
 from app.domain.enums import StockMovementType
-from app.domain.exceptions import DuplicateEntityError, NotFoundError
+from app.domain.exceptions import (
+    BusinessRuleViolationError,
+    DuplicateEntityError,
+    NotFoundError,
+)
 
 UNCATEGORIZED_LABEL = "Sin categoría"
+EXPORT_HEADERS = [
+    "Código",
+    "Nombre",
+    "Categoría de producto",
+    "Cantidad a mano",
+    "Costo 1",
+    "Costo 2",
+    "Margen %",
+    "Precio de venta",
+]
 
 
 class CatalogService:
-    """Orquesta la gestión de categorías, productos con doble costo y ajustes auditables."""
+    """Orquesta categorías, productos, eliminación segura e importación/exportación Odoo."""
 
     def __init__(
         self,
@@ -64,7 +91,7 @@ class CatalogService:
             current_stock=0,
         )
 
-        if dto.initial_stock > 0:
+        if dto.initial_stock != 0:
             resulting_stock = product.apply_stock_delta(dto.initial_stock)
             saved_product = self._product_repo.save(product, commit=False)
             movement = StockMovement(
@@ -110,6 +137,230 @@ class CatalogService:
         )
         saved = self._product_repo.save(updated_entity, commit=True)
         return ProductResponseDto.from_entity(saved, category_name=category_name)
+
+    def delete_product(self, product_id: UUID) -> None:
+        """Elimina físicamente un producto si no está vinculado a pedidos activos o entregados."""
+        product = self._require_product(product_id)
+        if self._product_repo.has_active_order_references(product.id):
+            raise BusinessRuleViolationError(
+                f"No se puede eliminar '{product.name}' porque figura en pedidos registrados."
+            )
+        self._product_repo.delete(product.id, commit=True)
+
+    def batch_delete_products(
+        self, dto: BatchDeleteProductsDto
+    ) -> BatchDeleteProductsResultDto:
+        """Elimina por lote los productos seleccionados, omitiendo los usados en facturas."""
+        unique_ids = list(dict.fromkeys(dto.product_ids))
+        products = [self._require_product(pid) for pid in unique_ids]
+        deleted_count = 0
+        skipped_in_use: list[str] = []
+
+        for prod in products:
+            if self._product_repo.has_active_order_references(prod.id):
+                skipped_in_use.append(f"{prod.code} - {prod.name}")
+                continue
+            self._product_repo.delete(prod.id, commit=False)
+            deleted_count += 1
+
+        if deleted_count > 0:
+            self._product_repo.commit()
+
+        return BatchDeleteProductsResultDto(
+            deleted_count=deleted_count,
+            skipped_in_use=skipped_in_use,
+        )
+
+    def import_products(
+        self, dto: ImportProductsFileDto, actor_id: UUID
+    ) -> ImportProductsResultDto:
+        """Importa productos desde Excel (.xlsx) o CSV (.csv) exportados de Odoo o planillas."""
+        raw_b64 = dto.content_base64.strip()
+        if "," in raw_b64 and raw_b64.lower().startswith("data:"):
+            raw_b64 = raw_b64.split(",", 1)[1]
+        try:
+            raw_bytes = base64.b64decode(raw_b64, validate=False)
+        except (binascii.Error, ValueError) as exc:
+            raise BusinessRuleViolationError(
+                "No se pudo decodificar el archivo seleccionado."
+            ) from exc
+
+        rows, warnings = parse_product_table(dto.filename, raw_bytes)
+
+        categories_by_lower = {c.name.lower(): c for c in self._category_repo.list_all()}
+        existing_products = self._product_repo.list_all()
+        by_code: dict[str, Product] = {p.code.upper(): p for p in existing_products}
+        by_name: dict[str, Product] = {p.name.lower(): p for p in existing_products}
+        used_codes: set[str] = set(by_code.keys())
+
+        numeric_codes = [int(c) for c in used_codes if c.isdigit()]
+        next_num = (max(numeric_codes) + 1) if numeric_codes else 1
+
+        def allocate_sequential_code() -> str:
+            nonlocal next_num
+            while str(next_num) in used_codes:
+                next_num += 1
+            allocated = str(next_num)
+            used_codes.add(allocated)
+            next_num += 1
+            return allocated
+
+        created_count = 0
+        updated_count = 0
+        categories_created = 0
+
+        for item in rows:
+            cat_id: UUID | None = None
+            if item.category_name:
+                cat_key = item.category_name.lower()
+                cat = categories_by_lower.get(cat_key)
+                if cat is None:
+                    cat = self._category_repo.save(Category(name=item.category_name))
+                    categories_by_lower[cat_key] = cat
+                    categories_created += 1
+                cat_id = cat.id
+
+            target: Product | None = None
+            if item.code:
+                target = by_code.get(item.code.upper())
+            if target is None and not item.code:
+                target = by_name.get(item.name.lower())
+
+            if target is not None:
+                if not dto.update_existing:
+                    continue
+                resolved_cat = cat_id if item.category_name else target.category_id
+                resolved_cost2 = (
+                    item.cost_price_2 if item.cost_price_2 is not None else target.cost_price_2
+                )
+                resolved_sale = (
+                    item.sale_price
+                    if item.sale_price is not None
+                    else (
+                        None
+                        if item.cost_price_1 > Decimal("0") and item.margin_percent > Decimal("0")
+                        else target.sale_price
+                    )
+                )
+                updated_prod = Product(
+                    id=target.id,
+                    code=target.code,
+                    name=item.name,
+                    category_id=resolved_cat,
+                    cost_price_1=item.cost_price_1,
+                    cost_price_2=resolved_cost2,
+                    margin_percent=item.margin_percent,
+                    sale_price=resolved_sale,
+                    current_stock=target.current_stock,
+                    is_active=True,
+                    created_at=target.created_at,
+                )
+                if item.stock is not None and item.stock != updated_prod.current_stock:
+                    delta = item.stock - updated_prod.current_stock
+                    resulting = updated_prod.apply_stock_delta(delta)
+                    saved_u = self._product_repo.save(updated_prod, commit=False)
+                    self._stock_movement_repo.save(
+                        StockMovement(
+                            product_id=saved_u.id,
+                            movement_type=StockMovementType.MANUAL_ADJUSTMENT,
+                            quantity_delta=delta,
+                            resulting_stock=resulting,
+                            created_by_id=actor_id,
+                            notes="Ajuste por importación de catálogo",
+                        ),
+                        commit=False,
+                    )
+                else:
+                    saved_u = self._product_repo.save(updated_prod, commit=False)
+
+                by_code[saved_u.code.upper()] = saved_u
+                by_name[saved_u.name.lower()] = saved_u
+                updated_count += 1
+            else:
+                if item.code and item.code.upper() not in used_codes:
+                    assigned_code = item.code.upper()
+                    used_codes.add(assigned_code)
+                else:
+                    assigned_code = allocate_sequential_code()
+
+                new_prod = Product(
+                    code=assigned_code,
+                    name=item.name,
+                    category_id=cat_id,
+                    cost_price_1=item.cost_price_1,
+                    cost_price_2=item.cost_price_2,
+                    margin_percent=item.margin_percent,
+                    sale_price=item.sale_price,
+                    current_stock=0,
+                )
+                if item.stock is not None and item.stock != 0:
+                    resulting = new_prod.apply_stock_delta(item.stock)
+                    saved_n = self._product_repo.save(new_prod, commit=False)
+                    self._stock_movement_repo.save(
+                        StockMovement(
+                            product_id=saved_n.id,
+                            movement_type=StockMovementType.MANUAL_ADJUSTMENT,
+                            quantity_delta=item.stock,
+                            resulting_stock=resulting,
+                            created_by_id=actor_id,
+                            notes="Stock inicial por importación de catálogo",
+                        ),
+                        commit=False,
+                    )
+                else:
+                    saved_n = self._product_repo.save(new_prod, commit=False)
+
+                by_code[saved_n.code.upper()] = saved_n
+                by_name[saved_n.name.lower()] = saved_n
+                created_count += 1
+
+        if created_count > 0 or updated_count > 0:
+            self._product_repo.commit()
+
+        return ImportProductsResultDto(
+            created_count=created_count,
+            updated_count=updated_count,
+            categories_created_count=categories_created,
+            warnings=warnings,
+        )
+
+    def export_products(
+        self,
+        export_format: Literal["xlsx", "csv"] = "xlsx",
+        category_id: UUID | None = None,
+        search: str | None = None,
+    ) -> tuple[bytes, str, str]:
+        """Exporta el catálogo completo (o filtrado) a Excel (.xlsx) o CSV (.csv)."""
+        products = self.list_products(category_id=category_id, search=search)
+        products_sorted = sorted(
+            products,
+            key=lambda p: (0, int(p.code)) if p.code.isdigit() else (1, p.code),
+        )
+        rows: list[list[str | int | Decimal]] = [
+            [
+                p.code,
+                p.name,
+                "" if p.category_id is None else p.category_name,
+                p.current_stock,
+                p.cost_price_1,
+                p.cost_price_2 if p.cost_price_2 is not None else "",
+                p.margin_percent,
+                p.sale_price,
+            ]
+            for p in products_sorted
+        ]
+
+        if export_format == "csv":
+            return (
+                write_csv_bytes(EXPORT_HEADERS, rows),
+                "text/csv; charset=utf-8",
+                "productos_districloud.csv",
+            )
+        return (
+            write_xlsx_bytes(EXPORT_HEADERS, rows),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "productos_districloud.xlsx",
+        )
 
     def get_product(self, product_id: UUID) -> ProductResponseDto:
         product = self._require_product(product_id)
