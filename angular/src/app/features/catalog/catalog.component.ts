@@ -65,6 +65,7 @@ export class CatalogComponent implements OnInit {
     cost_price_2: [null as number | null, [Validators.min(0)]],
     margin_percent: [30 as number | null, [Validators.min(0)]],
     sale_price: [0 as number | null, [Validators.min(0)]],
+    vat_rate: [21 as number],
   });
 
   readonly selectedStockProduct = signal<Product | null>(null);
@@ -287,6 +288,7 @@ export class CatalogComponent implements OnInit {
       cost_price_2: null,
       margin_percent: 30,
       sale_price: 0,
+      vat_rate: 21,
     });
     this.suggestedPrice.set(0);
     this.showProductForm.set(true);
@@ -298,6 +300,7 @@ export class CatalogComponent implements OnInit {
     const cost2 = product.cost_price_2 !== null ? Number(product.cost_price_2) : null;
     const margin = Number(product.margin_percent);
     const sale = Number(product.sale_price);
+    const vat = product.vat_rate !== undefined ? Number(product.vat_rate) : 21;
 
     this.productForm.reset({
       code: product.code,
@@ -308,6 +311,7 @@ export class CatalogComponent implements OnInit {
       cost_price_2: cost2,
       margin_percent: margin,
       sale_price: sale,
+      vat_rate: vat,
     });
     this.suggestedPrice.set(calculateSuggestedSalePrice(cost1, margin));
     this.showProductForm.set(true);
@@ -342,6 +346,7 @@ export class CatalogComponent implements OnInit {
     const safeCost1 = Math.max(0, Number(raw.cost_price_1 ?? 0) || 0);
     const safeMargin = Math.max(0, Number(raw.margin_percent ?? 0) || 0);
     const safeSale = Math.max(0, Number(raw.sale_price ?? 0) || 0);
+    const safeVat = Number(raw.vat_rate ?? 21);
     const normalizedCost2 =
       raw.cost_price_2 !== null && raw.cost_price_2 !== undefined && String(raw.cost_price_2) !== ''
         ? Math.max(0, Number(raw.cost_price_2))
@@ -359,6 +364,7 @@ export class CatalogComponent implements OnInit {
           cost_price_2: normalizedCost2,
           margin_percent: safeMargin,
           sale_price: safeSale,
+          vat_rate: safeVat,
           is_active: true,
         })
       : this.catalogApi.createProduct({
@@ -370,6 +376,7 @@ export class CatalogComponent implements OnInit {
           cost_price_2: normalizedCost2,
           margin_percent: safeMargin,
           sale_price: safeSale,
+          vat_rate: safeVat,
         });
 
     request$.subscribe({

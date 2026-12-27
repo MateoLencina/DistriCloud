@@ -20,6 +20,7 @@ export interface Product {
   margin_percent: string;
   suggested_sale_price: string;
   sale_price: string;
+  vat_rate?: string;
   is_active: boolean;
   created_at: string;
 }
@@ -33,6 +34,7 @@ export interface CreateProductRequest {
   cost_price_2: number | null;
   margin_percent: number;
   sale_price: number;
+  vat_rate?: number;
 }
 
 export interface UpdateProductRequest {
@@ -43,6 +45,7 @@ export interface UpdateProductRequest {
   cost_price_2: number | null;
   margin_percent: number;
   sale_price: number;
+  vat_rate?: number;
   is_active: boolean;
 }
 

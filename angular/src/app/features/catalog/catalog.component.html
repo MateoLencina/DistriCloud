@@ -187,6 +187,16 @@
           </small>
         </div>
 
+        <div class="field">
+          <label for="vat_rate">Alícuota IVA (opcional, módulo fiscal)</label>
+          <select id="vat_rate" formControlName="vat_rate">
+            <option [ngValue]="21">21% (General)</option>
+            <option [ngValue]="10.5">10.5% (Reducido)</option>
+            <option [ngValue]="27">27%</option>
+            <option [ngValue]="0">0% (Exento)</option>
+          </select>
+        </div>
+
         <div class="form-actions">
           <button
             type="submit"

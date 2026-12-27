@@ -9,6 +9,7 @@ const ROUTE_BY_KEY: Record<string, string> = {
   sales: '/ventas',
   'cash-expenses': '/cajas',
   reports: '/informes',
+  fiscal: '/fiscal',
 };
 
 @Component({
@@ -273,6 +274,13 @@ export class DashboardComponent implements OnInit {
       description: 'Ganancia neta real, cuentas corrientes, flujo de cajas, stock y rankings.',
       route: '/informes',
       status: 'Activo',
+    },
+    {
+      key: 'fiscal',
+      name: 'Datos Fiscales (Opcional)',
+      description: 'Configuración opcional ARCA: CUIT, condición frente al IVA y Facturas A/B/C/X.',
+      route: '/fiscal',
+      status: 'Opcional',
     },
   ]);
 

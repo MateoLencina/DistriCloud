@@ -45,6 +45,12 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
+    path: 'fiscal',
+    loadComponent: () =>
+      import('./features/fiscal/fiscal.component').then((m) => m.FiscalComponent),
+    canActivate: [authGuard],
+  },
+  {
     path: 'usuarios',
     loadComponent: () =>
       import('./features/users/users.component').then((m) => m.UsersComponent),

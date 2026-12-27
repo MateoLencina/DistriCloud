@@ -38,14 +38,26 @@
   @if (showSupplierForm()) {
     <section class="panel-card no-print">
       <form class="inline-row" (ngSubmit)="onCreateSupplier()">
-        <label for="sup_name">Nombre del proveedor:</label>
+        <label for="sup_name">Proveedor *:</label>
         <input
           id="sup_name"
           type="text"
           [(ngModel)]="newSupplierName"
           name="newSupplierName"
-          placeholder="Ej. Arcor, PepsiCo, Mayorista Centro..."
+          placeholder="Ej. Arcor, PepsiCo..."
         />
+        <input
+          type="text"
+          [(ngModel)]="newSupplierTaxId"
+          name="newSupplierTaxId"
+          placeholder="CUIT (opcional)"
+        />
+        <select [(ngModel)]="newSupplierTaxCondition" name="newSupplierTaxCondition">
+          <option value="">Condición IVA (opcional)</option>
+          <option value="RESPONSABLE_INSCRIPTO">Responsable Inscripto</option>
+          <option value="MONOTRIBUTO">Monotributo</option>
+          <option value="EXENTO">Exento</option>
+        </select>
         <button type="submit" class="btn-primary" [disabled]="newSupplierName.trim().length < 2">
           Guardar proveedor
         </button>
@@ -57,6 +69,7 @@
     <app-order-invoice-viewer
       mode="purchase"
       [invoices]="selectedInvoices()"
+      [fiscalProfile]="fiscalProfile()"
       (closed)="selectedInvoices.set([])"
     />
   }
@@ -108,6 +121,16 @@
             [ngModel]="globalDiscountAmount()"
             (ngModelChange)="globalDiscountAmount.set($event)"
           />
+        </div>
+
+        <div class="field">
+          <label for="p_inv_type">Tipo Comprobante (opcional)</label>
+          <select id="p_inv_type" [(ngModel)]="purchaseInvoiceType">
+            <option value="X">Remito / Pedido Interno (X)</option>
+            <option value="FACTURA_A">Factura A</option>
+            <option value="FACTURA_B">Factura B</option>
+            <option value="FACTURA_C">Factura C</option>
+          </select>
         </div>
 
         <div class="field">

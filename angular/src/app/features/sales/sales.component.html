@@ -23,7 +23,7 @@
       <button
         type="button"
         class="btn-secondary"
-        (click)="showCustomerForm.set(!showCustomerForm())"
+        (click)="showCustomerForm() ? showCustomerForm.set(false) : openNewCustomerForm()"
       >
         + Nuevo Cliente
       </button>
@@ -43,7 +43,7 @@
   @if (showCustomerForm()) {
     <section class="panel-card no-print">
       <div class="panel-top">
-        <h2>Registrar Cliente / Kiosco</h2>
+        <h2>{{ editingCustomerId() ? 'Editar Cliente' : 'Registrar Cliente / Kiosco' }}</h2>
         <button type="button" class="btn-link" (click)="showCustomerForm.set(false)">Cerrar</button>
       </div>
       <form class="top-fields" (ngSubmit)="onCreateCustomer()">
@@ -56,6 +56,26 @@
             name="customerName"
             placeholder="Ej. Kiosco El Sol"
           />
+        </div>
+        <div class="field">
+          <label for="cust_tax_id">CUIT / CUIL / DNI (opcional)</label>
+          <input
+            id="cust_tax_id"
+            type="text"
+            [(ngModel)]="customerTaxId"
+            name="customerTaxId"
+            placeholder="Ej. 20-12345678-6"
+          />
+        </div>
+        <div class="field">
+          <label for="cust_tax_cond">Condición IVA (opcional)</label>
+          <select id="cust_tax_cond" [(ngModel)]="customerTaxCondition" name="customerTaxCondition">
+            <option value="">Sin especificar / Consumidor Final</option>
+            <option value="CONSUMIDOR_FINAL">Consumidor Final</option>
+            <option value="MONOTRIBUTO">Responsable Monotributo</option>
+            <option value="RESPONSABLE_INSCRIPTO">IVA Responsable Inscripto</option>
+            <option value="EXENTO">IVA Sujeto Exento</option>
+          </select>
         </div>
         <div class="field">
           <label for="cust_addr">Dirección (opcional)</label>
@@ -89,7 +109,7 @@
         </div>
         <div class="form-end">
           <button type="submit" class="btn-primary" [disabled]="customerName.trim().length < 2">
-            Guardar cliente
+            {{ editingCustomerId() ? 'Actualizar cliente' : 'Guardar cliente' }}
           </button>
         </div>
       </form>
@@ -99,7 +119,7 @@
   @if (showAccountsReceivable()) {
     <section class="panel-card no-print">
       <div class="panel-top">
-        <h2>Estado de Cuentas Corrientes por Cliente</h2>
+        <h2>Clientes y Estado de Cuentas Corrientes</h2>
         <button type="button" class="btn-link" (click)="showAccountsReceivable.set(false)">
           Cerrar
         </button>
@@ -108,21 +128,27 @@
         <thead>
           <tr>
             <th>Cliente / Kiosco</th>
-            <th>Dirección</th>
-            <th>Teléfono</th>
-            <th>Email</th>
+            <th>CUIT / CUIL / DNI</th>
+            <th>Condición IVA</th>
+            <th>Contacto</th>
             <th class="num">Saldo Deudor</th>
+            <th></th>
           </tr>
         </thead>
         <tbody>
           @for (cust of customers(); track cust.id) {
             <tr>
               <td class="strong">{{ cust.name }}</td>
-              <td>{{ cust.address || '—' }}</td>
-              <td>{{ cust.phone || '—' }}</td>
-              <td>{{ cust.email || '—' }}</td>
+              <td>{{ cust.tax_id || '—' }}</td>
+              <td>{{ formatTaxCond(cust.tax_condition) }}</td>
+              <td>{{ cust.phone || cust.address || cust.email || '—' }}</td>
               <td class="num strong" [class.debt-text]="cust.pending_balance !== '0.00'">
                 {{ cust.pending_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td class="num">
+                <button type="button" class="btn-mini" (click)="openEditCustomerForm(cust)">
+                  Editar
+                </button>
               </td>
             </tr>
           }
@@ -135,6 +161,7 @@
     <app-order-invoice-viewer
       mode="sale"
       [invoices]="selectedInvoices()"
+      [fiscalProfile]="fiscalProfile()"
       (closed)="selectedInvoices.set([])"
     />
   }
@@ -546,6 +573,11 @@
                 </td>
                 <td>
                   <span class="order-num-code">{{ ord.order_number }}</span>
+                  @if (ord.invoice_type && ord.invoice_type !== 'X') {
+                    <span class="badge partial" style="margin-left: 0.35rem">
+                      {{ invoiceBadgeLabel(ord.invoice_type) }}
+                    </span>
+                  }
                 </td>
                 <td>{{ ord.created_at | date: 'dd/MM/yyyy HH:mm' }}</td>
                 <td class="strong">{{ ord.customer_name }}</td>

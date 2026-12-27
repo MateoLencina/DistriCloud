@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
+import { TaxCondition } from '../fiscal/fiscal.models';
 import {
   BatchPurchaseOperationResult,
   CreatePurchaseOrderRequest,
@@ -20,8 +21,19 @@ export class PurchasesApiService {
     return this.http.get<Supplier[]>(`${this.baseUrl}/suppliers`);
   }
 
-  createSupplier(name: string): Observable<Supplier> {
-    return this.http.post<Supplier>(`${this.baseUrl}/suppliers`, { name });
+  createSupplier(
+    name: string,
+    taxId?: string | null,
+    taxCondition?: TaxCondition | null,
+  ): Observable<Supplier> {
+    const body: Record<string, unknown> = { name };
+    if (taxId) {
+      body['tax_id'] = taxId;
+    }
+    if (taxCondition) {
+      body['tax_condition'] = taxCondition;
+    }
+    return this.http.post<Supplier>(`${this.baseUrl}/suppliers`, body);
   }
 
   renameSupplier(supplierId: string, name: string): Observable<Supplier> {
