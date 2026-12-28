@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.domain.entities.fiscal import FiscalProfile, build_arca_qr_url
 from app.domain.entities.sales import Customer, SaleOrder, SaleOrderLine
 from app.domain.enums import (
     ArgentineInvoiceType,
@@ -133,8 +134,10 @@ class SaleOrderResponseDto(BaseModel):
     id: UUID
     order_number: str
     invoice_type: ArgentineInvoiceType
+    fiscal_voucher_number: int | None = None
     cae: str | None = None
     cae_due_date: date | None = None
+    arca_qr_url: str | None = None
     customer_id: UUID
     customer_name: str
     customer_tax_id: str | None = None
@@ -164,6 +167,7 @@ class SaleOrderResponseDto(BaseModel):
         products_info: dict[UUID, tuple[str, str]],
         customer_tax_id: str | None = None,
         customer_tax_condition: TaxCondition | None = None,
+        fiscal_profile: FiscalProfile | None = None,
     ) -> "SaleOrderResponseDto":
         line_dtos = [
             SaleOrderLineResponseDto.from_entity(
@@ -173,12 +177,28 @@ class SaleOrderResponseDto(BaseModel):
             )
             for line in order.lines
         ]
+        qr_url = (
+            build_arca_qr_url(
+                issue_date=order.created_at.date(),
+                issuer_cuit=fiscal_profile.cuit,
+                point_of_sale=fiscal_profile.point_of_sale,
+                invoice_type=order.invoice_type,
+                fiscal_voucher_number=order.fiscal_voucher_number,
+                total_amount=order.total_amount,
+                customer_tax_id=customer_tax_id,
+                cae=order.cae,
+            )
+            if fiscal_profile is not None
+            else None
+        )
         return cls(
             id=order.id,
             order_number=order.order_number,
             invoice_type=order.invoice_type,
+            fiscal_voucher_number=order.fiscal_voucher_number,
             cae=order.cae,
             cae_due_date=order.cae_due_date,
+            arca_qr_url=qr_url,
             customer_id=order.customer_id,
             customer_name=customer_name,
             customer_tax_id=customer_tax_id,

@@ -115,6 +115,26 @@ class TaxCondition(StrEnum):
     RESPONSABLE_INSCRIPTO = "RESPONSABLE_INSCRIPTO"
     EXENTO = "EXENTO"
 
+    @property
+    def arca_receptor_id(self) -> int:
+        """Código oficial CondicionIVAReceptorId requerido por WSFEv1 (RG 5616 ARCA)."""
+        mapping = {
+            TaxCondition.RESPONSABLE_INSCRIPTO: 1,
+            TaxCondition.EXENTO: 4,
+            TaxCondition.CONSUMIDOR_FINAL: 5,
+            TaxCondition.MONOTRIBUTO: 6,
+        }
+        return mapping[self]
+
+
+class ArcaEnvironment(StrEnum):
+    """Modo de conexión electrónica con ARCA (100% opcional: DISABLED por defecto)."""
+
+    DISABLED = "DISABLED"
+    SIMULATION = "SIMULATION"
+    HOMOLOGATION = "HOMOLOGATION"
+    PRODUCTION = "PRODUCTION"
+
 
 class ArgentineInvoiceType(StrEnum):
     """Tipos de comprobantes comerciales y fiscales argentinos (RG 1415 ARCA)."""
@@ -123,6 +143,16 @@ class ArgentineInvoiceType(StrEnum):
     FACTURA_A = "FACTURA_A"
     FACTURA_B = "FACTURA_B"
     FACTURA_C = "FACTURA_C"
+
+    @property
+    def arca_cbte_tipo(self) -> int | None:
+        """Código numérico oficial de comprobante en WSFEv1 (1=A, 6=B, 11=C)."""
+        mapping = {
+            ArgentineInvoiceType.FACTURA_A: 1,
+            ArgentineInvoiceType.FACTURA_B: 6,
+            ArgentineInvoiceType.FACTURA_C: 11,
+        }
+        return mapping.get(self)
 
     @classmethod
     def resolve(

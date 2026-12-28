@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.domain.entities.sales import Customer, SaleOrder
-from app.domain.enums import OrderDeliveryStatus
+from app.domain.enums import ArgentineInvoiceType, OrderDeliveryStatus
 from app.infrastructure.db.models.sales_models import (
     CustomerModel,
     SaleOrderLineModel,
@@ -71,6 +71,13 @@ class SqlAlchemySaleOrderRepository:
                 max_seq = max(max_seq, int(num[1:]))
         return f"S{max_seq + 1:05d}"
 
+    def next_fiscal_voucher_number(self, invoice_type: ArgentineInvoiceType) -> int:
+        stmt = select(func.max(SaleOrderModel.fiscal_voucher_number)).where(
+            SaleOrderModel.invoice_type == invoice_type.value
+        )
+        current_max = self._session.scalar(stmt)
+        return int(current_max or 0) + 1
+
     def list_all(
         self,
         customer_id: UUID | None = None,
@@ -92,6 +99,7 @@ class SqlAlchemySaleOrderRepository:
                 id=order.id,
                 order_number=order_num,
                 invoice_type=order.invoice_type.value,
+                fiscal_voucher_number=order.fiscal_voucher_number,
                 cae=order.cae,
                 cae_due_date=order.cae_due_date,
                 customer_id=order.customer_id,
@@ -123,6 +131,7 @@ class SqlAlchemySaleOrderRepository:
             self._session.add(model)
         else:
             existing.invoice_type = order.invoice_type.value
+            existing.fiscal_voucher_number = order.fiscal_voucher_number
             existing.cae = order.cae
             existing.cae_due_date = order.cae_due_date
             existing.delivery_status = order.delivery_status.value

@@ -4,7 +4,7 @@ from typing import Protocol
 from uuid import UUID
 
 from app.domain.entities.sales import Customer, SaleOrder
-from app.domain.enums import OrderDeliveryStatus
+from app.domain.enums import ArgentineInvoiceType, OrderDeliveryStatus
 
 
 class CustomerRepository(Protocol):
@@ -21,6 +21,8 @@ class SaleOrderRepository(Protocol):
     def get_by_id(self, order_id: UUID) -> SaleOrder | None: ...
 
     def next_order_number(self) -> str: ...
+
+    def next_fiscal_voucher_number(self, invoice_type: ArgentineInvoiceType) -> int: ...
 
     def list_all(
         self,

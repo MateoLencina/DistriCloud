@@ -72,6 +72,7 @@ class SaleOrderModel(Base):
     invoice_type: Mapped[str] = mapped_column(
         String(16), nullable=False, default=ArgentineInvoiceType.COMPROBANTE_X.value
     )
+    fiscal_voucher_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
     cae: Mapped[str | None] = mapped_column(String(24), nullable=True)
     cae_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     customer_id: Mapped[UUID] = mapped_column(
@@ -128,6 +129,7 @@ class SaleOrderModel(Base):
             id=self.id,
             order_number=self.order_number,
             invoice_type=ArgentineInvoiceType(self.invoice_type),
+            fiscal_voucher_number=self.fiscal_voucher_number,
             cae=self.cae,
             cae_due_date=self.cae_due_date,
             customer_id=self.customer_id,
