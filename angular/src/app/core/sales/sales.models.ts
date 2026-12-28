@@ -39,8 +39,10 @@ export interface SaleOrder {
   id: string;
   order_number: string;
   invoice_type?: ArgentineInvoiceType;
+  fiscal_voucher_number?: number | null;
   cae?: string | null;
   cae_due_date?: string | null;
+  arca_qr_url?: string | null;
   customer_id: string;
   customer_name: string;
   customer_tax_id?: string | null;

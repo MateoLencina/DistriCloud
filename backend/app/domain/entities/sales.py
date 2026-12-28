@@ -132,6 +132,7 @@ class SaleOrder:
     created_by_id: UUID
     order_number: str = ""
     invoice_type: ArgentineInvoiceType = ArgentineInvoiceType.COMPROBANTE_X
+    fiscal_voucher_number: int | None = None
     cae: str | None = None
     cae_due_date: date | None = None
     global_discount_percent: Decimal = Decimal("0.00")
@@ -267,3 +268,30 @@ class SaleOrder:
             )
         self.paid_amount = quantize_money(self.paid_amount + clean_amount)
         return self.paid_amount
+
+    def record_arca_authorization(
+        self,
+        cae: str,
+        cae_due_date: date,
+        fiscal_voucher_number: int,
+    ) -> None:
+        if self.delivery_status == OrderDeliveryStatus.CANCELLED:
+            raise BusinessRuleViolationError(
+                "No se puede autorizar ante ARCA un pedido cancelado."
+            )
+        if self.invoice_type == ArgentineInvoiceType.COMPROBANTE_X:
+            raise BusinessRuleViolationError(
+                "Un Comprobante X interno no se autoriza ante ARCA. Activá Datos Fiscales para emitir Factura A, B o C."  # noqa: E501
+            )
+        if self.cae:
+            raise BusinessRuleViolationError(
+                f"El pedido {self.order_number} ya cuenta con CAE autorizado ({self.cae})."
+            )
+        clean_cae = cae.strip()
+        if not clean_cae or fiscal_voucher_number <= 0:
+            raise BusinessRuleViolationError(
+                "Datos de autorización CAE inválidos devueltos por el servicio."
+            )
+        self.cae = clean_cae
+        self.cae_due_date = cae_due_date
+        self.fiscal_voucher_number = fiscal_voucher_number

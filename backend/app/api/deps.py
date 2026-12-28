@@ -16,6 +16,7 @@ from app.application.services.sales_service import SalesService
 from app.core.config import Settings, get_settings
 from app.domain.entities.user import User
 from app.domain.exceptions import AuthenticationError
+from app.infrastructure.arca.arca_wsfe_gateway import ArcaWsfeGateway
 from app.infrastructure.db.session import get_db_session
 from app.infrastructure.repositories.sqlalchemy_cash_repository import (
     SqlAlchemyCashAccountRepository,
@@ -119,7 +120,7 @@ PurchaseServiceDep = Annotated[PurchaseService, Depends(get_purchase_service)]
 
 
 def get_sales_service(session: DbSessionDep) -> SalesService:
-    """Construye SalesService unificando Clientes, Stock, Cajas y Perfil Fiscal opcional."""
+    """Construye SalesService unificando Clientes, Stock, Cajas, Perfil Fiscal y ARCA."""
     return SalesService(
         customer_repo=SqlAlchemyCustomerRepository(session),
         order_repo=SqlAlchemySaleOrderRepository(session),
@@ -128,6 +129,7 @@ def get_sales_service(session: DbSessionDep) -> SalesService:
         cash_account_repo=SqlAlchemyCashAccountRepository(session),
         cash_movement_repo=SqlAlchemyCashMovementRepository(session),
         fiscal_repo=SqlAlchemyFiscalProfileRepository(session),
+        arca_gateway=ArcaWsfeGateway(),
     )
 
 
@@ -135,8 +137,11 @@ SalesServiceDep = Annotated[SalesService, Depends(get_sales_service)]
 
 
 def get_fiscal_service(session: DbSessionDep) -> FiscalService:
-    """Construye FiscalService sobre la sesión SQLAlchemy actual."""
-    return FiscalService(repo=SqlAlchemyFiscalProfileRepository(session))
+    """Construye FiscalService con soporte criptográfico CSR y WSAA ARCA."""
+    return FiscalService(
+        repo=SqlAlchemyFiscalProfileRepository(session),
+        arca_gateway=ArcaWsfeGateway(),
+    )
 
 
 FiscalServiceDep = Annotated[FiscalService, Depends(get_fiscal_service)]

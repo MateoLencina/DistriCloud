@@ -190,6 +190,56 @@ body {
   color: var(--dc-muted);
 }
 
+/* Pie oficial de autorización electrónica ARCA (CAE + QR RG 4892/2020) */
+.arca-cae-footer {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px dashed var(--dc-border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.arca-qr-block {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.arca-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  font-size: 0.78rem;
+  color: var(--dc-muted);
+}
+
+.arca-brand-text strong {
+  font-size: 0.86rem;
+  color: var(--dc-text);
+}
+
+.arca-cae-meta {
+  text-align: right;
+  font-size: 0.84rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.btn-arca-auth {
+  padding: 0.34rem 0.68rem;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid #0284c7;
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
 @media print {
   body {
     background: #ffffff !important;

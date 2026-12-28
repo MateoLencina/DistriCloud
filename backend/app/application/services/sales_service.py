@@ -15,6 +15,7 @@ from app.application.dtos.sales_dto import (
     SaleOrderResponseDto,
     UpdateCustomerDto,
 )
+from app.application.interfaces.arca_gateway import ArcaGateway
 from app.application.interfaces.cash_repository import (
     CashAccountRepository,
     CashMovementRepository,
@@ -30,8 +31,10 @@ from app.application.interfaces.sales_repository import (
 )
 from app.domain.entities.cash import CashMovement
 from app.domain.entities.catalog import Product, StockMovement, quantize_money
+from app.domain.entities.fiscal import FiscalProfile
 from app.domain.entities.sales import Customer, SaleOrder, SaleOrderLine
 from app.domain.enums import (
+    ArcaEnvironment,
     ArgentineInvoiceType,
     CashMovementType,
     OrderDeliveryStatus,
@@ -75,6 +78,7 @@ class SalesService:
         cash_account_repo: CashAccountRepository,
         cash_movement_repo: CashMovementRepository,
         fiscal_repo: FiscalProfileRepository | None = None,
+        arca_gateway: ArcaGateway | None = None,
     ) -> None:
         self._customer_repo = customer_repo
         self._order_repo = order_repo
@@ -83,6 +87,7 @@ class SalesService:
         self._cash_account_repo = cash_account_repo
         self._cash_movement_repo = cash_movement_repo
         self._fiscal_repo = fiscal_repo
+        self._arca_gateway = arca_gateway
 
     def create_customer(self, dto: CreateCustomerDto) -> CustomerResponseDto:
         clean_name = dto.name.strip()
@@ -438,6 +443,53 @@ class SalesService:
         customer = self._require_customer(order.customer_id)
         return self._to_response_dto(order, customer=customer)
 
+    def authorize_order_in_arca(self, order_id: UUID) -> SaleOrderResponseDto:
+        """Solicita CAE ante ARCA (o Simulación) para una Factura A, B o C y genera su QR."""
+        if self._fiscal_repo is None or self._arca_gateway is None:
+            raise BusinessRuleViolationError(
+                "El servicio de autorización electrónica ARCA no está configurado."
+            )
+        profile = self._fiscal_repo.get_singleton()
+        if (
+            profile is None
+            or not profile.is_fiscal_enabled
+            or profile.arca_environment == ArcaEnvironment.DISABLED
+        ):
+            raise BusinessRuleViolationError(
+                "Activá primero Datos Fiscales y elegí el modo ARCA (Simulación, Homologación o Producción)."  # noqa: E501
+            )
+
+        order = self._require_order(order_id)
+        customer = self._require_customer(order.customer_id)
+
+        # Si el pedido había quedado como X antes de activar Datos Fiscales, actualizar su letra
+        if order.invoice_type == ArgentineInvoiceType.COMPROBANTE_X:
+            order.invoice_type = ArgentineInvoiceType.resolve(
+                is_fiscal_enabled=True,
+                issuer_condition=profile.tax_condition,
+                receiver_condition=customer.tax_condition,
+            )
+
+        token, sign, expires_at = self._arca_gateway.authenticate_wsaa(profile)
+        if not profile.has_valid_wsaa_ticket():
+            profile.cache_wsaa_ticket(token, sign, expires_at)
+            profile = self._fiscal_repo.save(profile)
+
+        next_local_num = self._order_repo.next_fiscal_voucher_number(order.invoice_type)
+        cae, cae_due, fiscal_num = self._arca_gateway.authorize_sale_voucher(
+            profile=profile,
+            order=order,
+            customer=customer,
+            next_local_number=next_local_num,
+        )
+        order.record_arca_authorization(
+            cae=cae,
+            cae_due_date=cae_due,
+            fiscal_voucher_number=fiscal_num,
+        )
+        saved_order = self._order_repo.save(order, commit=True)
+        return self._to_response_dto(saved_order, customer=customer)
+
     def list_sale_orders(
         self,
         customer_id: UUID | None = None,
@@ -459,6 +511,7 @@ class SalesService:
             delivery_status=delivery_status,
         )
 
+        fiscal_prof = self._get_current_fiscal_profile()
         clean_search = search.strip() if search and search.strip() else None
         filtered: list[SaleOrderResponseDto] = []
         for order in orders:
@@ -488,6 +541,7 @@ class SalesService:
                     products_info=products_info,
                     customer_tax_id=cust.tax_id if cust is not None else None,
                     customer_tax_condition=cust.tax_condition if cust is not None else None,
+                    fiscal_profile=fiscal_prof,
                 )
             )
         return filtered
@@ -518,7 +572,11 @@ class SalesService:
             products_info=products_info,
             customer_tax_id=customer.tax_id,
             customer_tax_condition=customer.tax_condition,
+            fiscal_profile=self._get_current_fiscal_profile(),
         )
+
+    def _get_current_fiscal_profile(self) -> FiscalProfile | None:
+        return self._fiscal_repo.get_singleton() if self._fiscal_repo is not None else None
 
     def _resolve_sale_invoice_type(
         self, customer: Customer, force_x: bool

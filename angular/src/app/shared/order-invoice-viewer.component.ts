@@ -7,6 +7,7 @@ import {
   TaxCondition,
   taxConditionLabel,
 } from '../core/fiscal/fiscal.models';
+import { ArcaQrSvgComponent } from './arca-qr-svg.component';
 
 export interface InvoiceViewerLine {
   id: string;
@@ -23,8 +24,10 @@ export interface InvoiceViewerData {
   id: string;
   order_number: string;
   invoice_type?: ArgentineInvoiceType;
+  fiscal_voucher_number?: number | null;
   cae?: string | null;
   cae_due_date?: string | null;
+  arca_qr_url?: string | null;
   counterparty_name: string;
   counterparty_tax_id?: string | null;
   counterparty_tax_condition?: TaxCondition | null;
@@ -56,7 +59,7 @@ export interface InvoiceVisibleColumns {
 
 @Component({
   selector: 'app-order-invoice-viewer',
-  imports: [FormsModule, CurrencyPipe, DatePipe],
+  imports: [FormsModule, CurrencyPipe, DatePipe, ArcaQrSvgComponent],
   template: `
     <section class="invoice-wrapper" [class.sale-mode]="mode() === 'sale'">
       <div class="invoice-toolbar no-print">
@@ -148,7 +151,21 @@ export interface InvoiceVisibleColumns {
               </div>
               <div><strong>Fecha:</strong> {{ inv.created_at | date: 'dd/MM/yyyy HH:mm' }}</div>
               @if (inv.cae) {
-                <div><strong>CAE:</strong> {{ inv.cae }}</div>
+                <div><strong>CAE N°:</strong> {{ inv.cae }}</div>
+              } @else if (
+                mode() === 'sale' &&
+                isFiscalVoucher(inv.invoice_type) &&
+                inv.delivery_status !== 'CANCELLED'
+              ) {
+                <div class="no-print" style="margin-top: 0.35rem">
+                  <button
+                    type="button"
+                    class="btn-arca-auth"
+                    (click)="authorizeRequested.emit(inv.id)"
+                  >
+                    Autorizar CAE en ARCA
+                  </button>
+                </div>
               }
             </div>
           </header>
@@ -279,6 +296,29 @@ export interface InvoiceVisibleColumns {
               </strong>
             </div>
           </footer>
+
+          @if (inv.cae) {
+            <div class="arca-cae-footer">
+              <div class="arca-qr-block">
+                @if (inv.arca_qr_url) {
+                  <app-arca-qr-svg [url]="inv.arca_qr_url" />
+                }
+                <div class="arca-brand-text">
+                  <strong>Comprobante Autorizado — ARCA</strong>
+                  <span>Código QR Fiscal Oficial (RG 4892/2020)</span>
+                  <span>Agencia de Recaudación y Control Aduanero</span>
+                </div>
+              </div>
+              <div class="arca-cae-meta">
+                <div><strong>CAE N°:</strong> {{ inv.cae }}</div>
+                @if (inv.cae_due_date) {
+                  <div>
+                    <strong>Fecha Vto. CAE:</strong> {{ inv.cae_due_date | date: 'dd/MM/yyyy' }}
+                  </div>
+                }
+              </div>
+            </div>
+          }
         </article>
       }
     </section>
@@ -475,6 +515,7 @@ export class OrderInvoiceViewerComponent implements OnInit {
   readonly invoices = input.required<InvoiceViewerData[]>();
   readonly fiscalProfile = input<FiscalProfile | null>(null);
   readonly closed = output<void>();
+  readonly authorizeRequested = output<string>();
 
   readonly ready = signal(false);
 
@@ -541,6 +582,11 @@ export class OrderInvoiceViewerComponent implements OnInit {
 
   formatOrderNumber(inv: InvoiceViewerData): string {
     const fp = this.fiscalProfile();
+    if (inv.fiscal_voucher_number) {
+      const pos = String(fp?.point_of_sale ?? 1).padStart(5, '0');
+      const cbte = String(inv.fiscal_voucher_number).padStart(8, '0');
+      return `${pos}-${cbte}`;
+    }
     if (this.isFiscalVoucher(inv.invoice_type) && fp) {
       const pos = String(fp.point_of_sale).padStart(5, '0');
       return `${pos}-${inv.order_number}`;

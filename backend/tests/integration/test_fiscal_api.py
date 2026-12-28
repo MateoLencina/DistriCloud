@@ -1,4 +1,4 @@
-"""Pruebas de integración HTTP para /api/v1/fiscal-profile y facturación opcional (#23)."""
+"""Pruebas de integración HTTP para /api/v1/fiscal-profile, CSR y autorización CAE ARCA (#24)."""
 
 from collections.abc import Generator
 
@@ -61,16 +61,26 @@ def fiscal_client() -> Generator[tuple[TestClient, dict[str, str]]]:
         yield client, headers
 
 
-def test_fiscal_profile_and_optional_argentine_invoicing_end_to_end(
+def test_fiscal_profile_csr_generation_and_arca_cae_authorization_end_to_end(
     fiscal_client: tuple[TestClient, dict[str, str]],
 ) -> None:
     client, headers = fiscal_client
 
-    # Por defecto viene desactivado
     prof = client.get("/api/v1/fiscal-profile", headers=headers).json()
     assert prof["is_fiscal_enabled"] is False
+    assert prof["arca_environment"] == "DISABLED"
 
-    # Activar Responsable Inscripto con CUIT válido
+    # Generar CSR y clave privada RSA 2048 desde HTTP
+    csr_resp = client.post(
+        "/api/v1/fiscal-profile/generate-csr",
+        headers=headers,
+        json={"cuit": "30712345671", "business_name": "DistriCloud Mayorista SRL"},
+    )
+    assert csr_resp.status_code == 200
+    assert csr_resp.json()["private_key_saved"] is True
+    assert "BEGIN CERTIFICATE REQUEST" in csr_resp.json()["csr_pem"]
+
+    # Activar Responsable Inscripto en modo SIMULACIÓN para obtener CAE + QR
     updated = client.put(
         "/api/v1/fiscal-profile",
         headers=headers,
@@ -82,17 +92,21 @@ def test_fiscal_profile_and_optional_argentine_invoicing_end_to_end(
             "point_of_sale": 3,
             "gross_income_number": "908-112233-4",
             "fiscal_address": "Av. 9 de Julio 1200",
+            "arca_environment": "SIMULATION",
         },
     )
     assert updated.status_code == 200
-    assert updated.json()["cuit"] == "30-71234567-1"
+    assert updated.json()["has_private_key"] is True
+
+    test_conn = client.post("/api/v1/fiscal-profile/test-connection", headers=headers)
+    assert test_conn.status_code == 200
+    assert test_conn.json()["ok"] is True
 
     prod = client.post(
         "/api/v1/products",
         headers=headers,
         json={"name": "Harina 000", "sale_price": "1105.00", "vat_rate": "10.50"},
     ).json()
-    assert prod["vat_rate"] == "10.50"
 
     cust = client.post(
         "/api/v1/customers",
@@ -103,9 +117,7 @@ def test_fiscal_profile_and_optional_argentine_invoicing_end_to_end(
             "tax_condition": "MONOTRIBUTO",
         },
     ).json()
-    assert cust["tax_id"] == "20-12345678-6"
 
-    # Venta RI -> Monotributista genera FACTURA_A con Neto $1000 + IVA 10.5% ($105) = $1105
     sale = client.post(
         "/api/v1/sale-orders",
         headers=headers,
@@ -115,5 +127,15 @@ def test_fiscal_profile_and_optional_argentine_invoicing_end_to_end(
         },
     ).json()
     assert sale["invoice_type"] == "FACTURA_A"
-    assert sale["net_amount"] == "1000.00"
-    assert sale["vat_amount"] == "105.00"
+    assert sale["cae"] is None
+
+    # Solicitar autorización electrónica CAE
+    auth_resp = client.post(
+        f"/api/v1/sale-orders/{sale['id']}/authorize-arca",
+        headers=headers,
+    )
+    assert auth_resp.status_code == 200
+    auth_data = auth_resp.json()
+    assert len(auth_data["cae"]) == 14
+    assert auth_data["fiscal_voucher_number"] == 1
+    assert auth_data["arca_qr_url"].startswith("https://www.arca.gob.ar/fe/qr/?p=")

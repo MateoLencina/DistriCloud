@@ -19,7 +19,12 @@ from app.application.services.sales_service import SalesService
 from app.domain.entities.cash import CashAccount
 from app.domain.entities.catalog import Product
 from app.domain.entities.sales import Customer, SaleOrder
-from app.domain.enums import CashAccountType, OrderDeliveryStatus, PaymentStatus
+from app.domain.enums import (
+    ArgentineInvoiceType,
+    CashAccountType,
+    OrderDeliveryStatus,
+    PaymentStatus,
+)
 from app.domain.exceptions import (
     BusinessRuleViolationError,
     DuplicateEntityError,
@@ -64,6 +69,14 @@ class InMemorySaleOrderRepository:
     def next_order_number(self) -> str:
         self._seq += 1
         return f"S{self._seq:05d}"
+
+    def next_fiscal_voucher_number(self, invoice_type: ArgentineInvoiceType) -> int:
+        nums = [
+            o.fiscal_voucher_number or 0
+            for o in self._items.values()
+            if o.invoice_type == invoice_type
+        ]
+        return (max(nums) if nums else 0) + 1
 
     def list_all(
         self,

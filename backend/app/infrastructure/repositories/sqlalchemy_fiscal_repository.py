@@ -1,4 +1,4 @@
-"""Implementación SQLAlchemy 2.0 del repositorio de Perfil Fiscal opcional (#23)."""
+"""Implementación SQLAlchemy 2.0 del repositorio de Perfil Fiscal opcional (#23, #24)."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -32,6 +32,12 @@ class SqlAlchemyFiscalProfileRepository:
             existing.gross_income_number = profile.gross_income_number
             existing.fiscal_address = profile.fiscal_address
             existing.activity_start_date = profile.activity_start_date
+            existing.arca_environment = profile.arca_environment.value
+            existing.certificate_pem = profile.certificate_pem
+            existing.private_key_pem = profile.private_key_pem
+            existing.wsaa_token = profile.wsaa_token
+            existing.wsaa_sign = profile.wsaa_sign
+            existing.wsaa_expires_at = profile.wsaa_expires_at
             existing.updated_at = profile.updated_at
             model = existing
 

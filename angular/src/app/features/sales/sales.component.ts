@@ -733,6 +733,40 @@ export class SalesComponent implements OnInit {
     this.selectedInvoices.set([this.mapOrderToInvoice(order)]);
   }
 
+  onAuthorizeArcaById(orderId: string): void {
+    const target = this.orders().find((o) => o.id === orderId);
+    if (target) {
+      this.onAuthorizeArca(target);
+    }
+  }
+
+  onAuthorizeArca(order: SaleOrder): void {
+    if (this.isSubmitting()) {
+      return;
+    }
+    this.isSubmitting.set(true);
+    this.salesApi.authorizeOrderInArca(order.id).subscribe({
+      next: (updated) => {
+        this.isSubmitting.set(false);
+        this.orders.update((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+        this.ensureFiscalProfileIfNeeded([updated]);
+        if (this.selectedInvoices().some((inv) => inv.id === updated.id)) {
+          this.selectedInvoices.update((prev) =>
+            prev.map((inv) => (inv.id === updated.id ? this.mapOrderToInvoice(updated) : inv)),
+          );
+        }
+        this.setFeedback(
+          `CAE ${updated.cae} autorizado en ARCA para el pedido ${updated.order_number}.`,
+          false,
+        );
+      },
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        this.handleHttpError(err, 'No se pudo autorizar el comprobante en ARCA.');
+      },
+    });
+  }
+
   formatTaxCond(cond?: TaxCondition | null): string {
     return cond ? taxConditionLabel(cond) : '—';
   }
@@ -768,8 +802,10 @@ export class SalesComponent implements OnInit {
       id: order.id,
       order_number: order.order_number,
       invoice_type: order.invoice_type ?? 'X',
+      fiscal_voucher_number: order.fiscal_voucher_number ?? null,
       cae: order.cae ?? null,
       cae_due_date: order.cae_due_date ?? null,
+      arca_qr_url: order.arca_qr_url ?? null,
       counterparty_name: order.customer_name,
       counterparty_tax_id: order.customer_tax_id ?? null,
       counterparty_tax_condition: order.customer_tax_condition ?? null,

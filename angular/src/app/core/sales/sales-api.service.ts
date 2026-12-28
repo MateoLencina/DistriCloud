@@ -75,6 +75,10 @@ export class SalesApiService {
     return this.http.post<SaleOrder>(`${this.baseUrl}/sale-orders/${orderId}/payments`, payload);
   }
 
+  authorizeOrderInArca(orderId: string): Observable<SaleOrder> {
+    return this.http.post<SaleOrder>(`${this.baseUrl}/sale-orders/${orderId}/authorize-arca`, {});
+  }
+
   batchConfirmOrders(orderIds: string[]): Observable<BatchSaleOperationResult> {
     return this.http.post<BatchSaleOperationResult>(
       `${this.baseUrl}/sale-orders/batch/confirm`,

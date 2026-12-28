@@ -207,3 +207,16 @@ def pay_sale_order(
     service: SalesServiceDep,
 ) -> SaleOrderResponseDto:
     return service.register_order_payment(order_id, payload, actor_id=current_user.id)
+
+
+@router.post(
+    "/sale-orders/{order_id}/authorize-arca",
+    response_model=SaleOrderResponseDto,
+    summary="Solicitar autorización electrónica CAE ante ARCA (WSFEv1 / Simulación) y QR oficial",
+)
+def authorize_sale_order_in_arca(
+    order_id: UUID,
+    _current_user: CurrentUserDep,
+    service: SalesServiceDep,
+) -> SaleOrderResponseDto:
+    return service.authorize_order_in_arca(order_id)

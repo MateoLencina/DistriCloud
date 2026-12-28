@@ -1,12 +1,14 @@
-"""Entidades y reglas fiscales argentinas opcionales (CUIT/CUIL Módulo 11, IVA, ARCA)."""
+"""Entidades y reglas fiscales argentinas opcionales (CUIT Módulo 11, IVA, ARCA y QR)."""
 
+import base64
+import json
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
 from app.domain.entities.catalog import quantize_money
-from app.domain.enums import TaxCondition
+from app.domain.enums import ArcaEnvironment, ArgentineInvoiceType, TaxCondition
 from app.domain.exceptions import BusinessRuleViolationError
 
 ALLOWED_VAT_RATES: tuple[Decimal, ...] = (
@@ -84,9 +86,62 @@ def split_net_and_vat_from_final(
     return net, vat
 
 
+def resolve_arca_doc_receptor(tax_id: str | None) -> tuple[int, int]:
+    """Devuelve (DocTipo, DocNro) según tabla oficial de documentos de WSFEv1 ARCA."""
+    if not tax_id:
+        return 99, 0
+    digits = "".join(ch for ch in tax_id if ch.isdigit())
+    if len(digits) == 11:
+        return 80, int(digits)
+    if len(digits) in (7, 8):
+        return 96, int(digits)
+    return 99, 0
+
+
+def build_arca_qr_url(
+    *,
+    issue_date: date,
+    issuer_cuit: str | None,
+    point_of_sale: int,
+    invoice_type: ArgentineInvoiceType,
+    fiscal_voucher_number: int | None,
+    total_amount: Decimal,
+    customer_tax_id: str | None,
+    cae: str | None,
+) -> str | None:
+    """Construye la URL oficial del Código QR de ARCA conforme a la RG 4892/2020."""
+    cbte_tipo = invoice_type.arca_cbte_tipo
+    if not cae or not fiscal_voucher_number or cbte_tipo is None or not issuer_cuit:
+        return None
+    cuit_digits = "".join(ch for ch in issuer_cuit if ch.isdigit())
+    if len(cuit_digits) != 11:
+        return None
+
+    doc_tipo, doc_nro = resolve_arca_doc_receptor(customer_tax_id)
+    cod_aut: int | str = int(cae) if cae.isdigit() else cae
+    payload = {
+        "ver": 1,
+        "fecha": issue_date.isoformat(),
+        "cuit": int(cuit_digits),
+        "ptoVta": point_of_sale,
+        "tipoCmp": cbte_tipo,
+        "nroCmp": fiscal_voucher_number,
+        "importe": float(quantize_money(total_amount)),
+        "moneda": "PES",
+        "ctz": 1,
+        "tipoDocRec": doc_tipo,
+        "nroDocRec": doc_nro,
+        "tipoCodAut": "E",
+        "codAut": cod_aut,
+    }
+    raw_json = json.dumps(payload, separators=(",", ":")).encode()
+    encoded = base64.urlsafe_b64encode(raw_json).decode("ascii")
+    return f"https://www.arca.gob.ar/fe/qr/?p={encoded}"
+
+
 @dataclass
 class FiscalProfile:
-    """Configuración fiscal opcional del negocio emisor para Argentina (RG 1415 ARCA)."""
+    """Configuración fiscal opcional del negocio emisor + credenciales WSAA/WSFEv1 ARCA."""
 
     is_fiscal_enabled: bool = False
     business_name: str | None = None
@@ -96,6 +151,12 @@ class FiscalProfile:
     gross_income_number: str | None = None
     fiscal_address: str | None = None
     activity_start_date: date | None = None
+    arca_environment: ArcaEnvironment = ArcaEnvironment.DISABLED
+    certificate_pem: str | None = None
+    private_key_pem: str | None = None
+    wsaa_token: str | None = None
+    wsaa_sign: str | None = None
+    wsaa_expires_at: datetime | None = None
     id: UUID = field(default_factory=uuid4)
     updated_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -112,7 +173,13 @@ class FiscalProfile:
         gross_income_number: str | None = None,
         fiscal_address: str | None = None,
         activity_start_date: date | None = None,
+        arca_environment: ArcaEnvironment | None = None,
+        certificate_pem: str | None = None,
+        private_key_pem: str | None = None,
+        clear_credentials: bool = False,
     ) -> None:
+        prev_env = self.arca_environment
+        prev_cuit = self.cuit
         self.is_fiscal_enabled = is_fiscal_enabled
         self.business_name = business_name
         self.cuit = cuit
@@ -121,8 +188,48 @@ class FiscalProfile:
         self.gross_income_number = gross_income_number
         self.fiscal_address = fiscal_address
         self.activity_start_date = activity_start_date
+
+        if arca_environment is not None:
+            self.arca_environment = arca_environment
+
+        if clear_credentials:
+            self.certificate_pem = None
+            self.private_key_pem = None
+            self.clear_wsaa_ticket()
+        else:
+            if certificate_pem is not None and certificate_pem.strip():
+                self.certificate_pem = certificate_pem.strip()
+                self.clear_wsaa_ticket()
+            if private_key_pem is not None and private_key_pem.strip():
+                self.private_key_pem = private_key_pem.strip()
+                self.clear_wsaa_ticket()
+
         self.updated_at = datetime.now(UTC)
         self._normalize_and_validate()
+        if self.arca_environment != prev_env or self.cuit != prev_cuit:
+            self.clear_wsaa_ticket()
+
+    def cache_wsaa_ticket(self, token: str, sign: str, expires_at: datetime) -> None:
+        self.wsaa_token = token
+        self.wsaa_sign = sign
+        self.wsaa_expires_at = expires_at
+        self.updated_at = datetime.now(UTC)
+
+    def clear_wsaa_ticket(self) -> None:
+        self.wsaa_token = None
+        self.wsaa_sign = None
+        self.wsaa_expires_at = None
+
+    def has_valid_wsaa_ticket(self, now: datetime | None = None) -> bool:
+        ref = now or datetime.now(UTC)
+        if not self.wsaa_token or not self.wsaa_sign or self.wsaa_expires_at is None:
+            return False
+        exp = (
+            self.wsaa_expires_at.replace(tzinfo=UTC)
+            if self.wsaa_expires_at.tzinfo is None
+            else self.wsaa_expires_at
+        )
+        return (exp - ref).total_seconds() > 300
 
     def _normalize_and_validate(self) -> None:
         self.business_name = (
