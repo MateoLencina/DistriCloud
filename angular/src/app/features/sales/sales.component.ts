@@ -1182,6 +1182,7 @@ export class SalesComponent implements OnInit {
   }
 
   private mapOrderToInvoice(order: SaleOrder): InvoiceViewerData {
+    const cust = this.customers().find((c) => c.id === order.customer_id);
     return {
       id: order.id,
       order_number: order.order_number,
@@ -1191,8 +1192,11 @@ export class SalesComponent implements OnInit {
       cae_due_date: order.cae_due_date ?? null,
       arca_qr_url: order.arca_qr_url ?? null,
       counterparty_name: order.customer_name,
-      counterparty_tax_id: order.customer_tax_id ?? null,
-      counterparty_tax_condition: order.customer_tax_condition ?? null,
+      counterparty_tax_id: order.customer_tax_id ?? cust?.tax_id ?? null,
+      counterparty_tax_condition: order.customer_tax_condition ?? cust?.tax_condition ?? null,
+      counterparty_address: cust?.address ?? null,
+      counterparty_phone: cust?.phone ?? null,
+      account_balance: cust?.pending_balance ?? order.remaining_amount,
       created_at: order.created_at,
       delivery_status: order.delivery_status,
       payment_status: order.payment_status,

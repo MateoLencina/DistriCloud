@@ -4,8 +4,10 @@ import { Observable, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   AuditEvent,
+  InvoiceDesignSettings,
   SystemSettings,
   UpdateSystemSettingsRequest,
+  createDefaultInvoiceDesign,
 } from './settings.models';
 
 const SETTINGS_CACHE_KEY = 'districloud_system_settings';
@@ -17,6 +19,9 @@ export class SettingsApiService {
 
   readonly cachedSettings = signal<SystemSettings | null>(this.readStoredSettings());
   readonly companyName = computed(() => this.cachedSettings()?.company_name || 'DistriCloud');
+  readonly invoiceDesign = computed<InvoiceDesignSettings>(
+    () => this.cachedSettings()?.invoice_design ?? createDefaultInvoiceDesign(),
+  );
 
   getSettings(): Observable<SystemSettings> {
     return this.http
@@ -28,6 +33,16 @@ export class SettingsApiService {
     return this.http
       .put<SystemSettings>(this.baseUrl, payload)
       .pipe(tap((cfg) => this.persistCache(cfg)));
+  }
+
+  updateInvoiceDesign(payload: InvoiceDesignSettings): Observable<SystemSettings> {
+    return this.http.put<SystemSettings>(`${this.baseUrl}/invoice-design`, payload).pipe(
+      tap((cfg) => {
+        this.persistCache(cfg);
+        localStorage.removeItem('districloud_invoice_cols_sale');
+        localStorage.removeItem('districloud_invoice_cols_purchase');
+      }),
+    );
   }
 
   listAuditEvents(): Observable<AuditEvent[]> {

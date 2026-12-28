@@ -1,5 +1,5 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { Component, OnInit, input, output, signal } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   ArgentineInvoiceType,
@@ -7,6 +7,8 @@ import {
   TaxCondition,
   taxConditionLabel,
 } from '../core/fiscal/fiscal.models';
+import { SettingsApiService } from '../core/settings/settings-api.service';
+import { InvoiceColumnsConfig, InvoiceDesignSettings } from '../core/settings/settings.models';
 import { ArcaQrSvgComponent } from './arca-qr-svg.component';
 
 export interface InvoiceViewerLine {
@@ -31,6 +33,9 @@ export interface InvoiceViewerData {
   counterparty_name: string;
   counterparty_tax_id?: string | null;
   counterparty_tax_condition?: TaxCondition | null;
+  counterparty_address?: string | null;
+  counterparty_phone?: string | null;
+  account_balance?: string | null;
   created_at: string;
   delivery_status: string;
   payment_status: string;
@@ -47,6 +52,13 @@ export interface InvoiceViewerData {
   lines: InvoiceViewerLine[];
 }
 
+export interface InvoiceCompanySummary {
+  name: string;
+  phone: string | null;
+  address: string | null;
+  email: string | null;
+}
+
 export interface InvoiceVisibleColumns {
   code: boolean;
   name: boolean;
@@ -57,60 +69,146 @@ export interface InvoiceVisibleColumns {
   lineTotal: boolean;
 }
 
+function mapColumnsToVisible(cfg: InvoiceColumnsConfig): InvoiceVisibleColumns {
+  return {
+    code: cfg.show_code,
+    name: cfg.show_description,
+    quantity: cfg.show_quantity,
+    unitAmount: cfg.show_unit_price,
+    lineDiscount: cfg.show_discount,
+    vatRate: cfg.show_vat,
+    lineTotal: cfg.show_subtotal,
+  };
+}
+
 @Component({
   selector: 'app-order-invoice-viewer',
   imports: [FormsModule, CurrencyPipe, DatePipe, ArcaQrSvgComponent],
   template: `
     <section class="invoice-wrapper" [class.sale-mode]="mode() === 'sale'">
-      <div class="invoice-toolbar no-print">
-        <div class="col-toggles">
-          <span class="toggles-title">
-            Campos visibles ({{ invoices().length }} comprobante{{
-              invoices().length === 1 ? '' : 's'
-            }}):
-          </span>
-          <label><input type="checkbox" [(ngModel)]="cols.code" (change)="savePrefs()" /> ID</label>
-          <label>
-            <input type="checkbox" [(ngModel)]="cols.name" (change)="savePrefs()" /> Nombre
-          </label>
-          <label>
-            <input type="checkbox" [(ngModel)]="cols.quantity" (change)="savePrefs()" />
-            {{ mode() === 'sale' ? 'Cant. vendida' : 'Cant. comprada' }}
-          </label>
-          <label>
-            <input type="checkbox" [(ngModel)]="cols.unitAmount" (change)="savePrefs()" />
-            {{ mode() === 'sale' ? 'Precio venta' : 'Precio costo' }}
-          </label>
-          <label>
-            <input type="checkbox" [(ngModel)]="cols.lineDiscount" (change)="savePrefs()" /> % Dto.
-          </label>
-          <label>
-            <input type="checkbox" [(ngModel)]="cols.vatRate" (change)="savePrefs()" /> % IVA
-          </label>
-          <label>
-            <input type="checkbox" [(ngModel)]="cols.lineTotal" (change)="savePrefs()" /> Subtotal
-          </label>
-        </div>
+      @if (!previewMode()) {
+        <div class="invoice-toolbar no-print">
+          <div class="col-toggles">
+            <span class="toggles-title">
+              Campos visibles ({{ invoices().length }} comprobante{{
+                invoices().length === 1 ? '' : 's'
+              }}
+              • {{ paperFormatLabel() }}):
+            </span>
+            <label>
+              <input type="checkbox" [(ngModel)]="cols.code" (change)="savePrefs()" /> ID
+            </label>
+            <label>
+              <input type="checkbox" [(ngModel)]="cols.name" (change)="savePrefs()" /> Nombre
+            </label>
+            <label>
+              <input type="checkbox" [(ngModel)]="cols.quantity" (change)="savePrefs()" />
+              {{ mode() === 'sale' ? 'Cant. vendida' : 'Cant. comprada' }}
+            </label>
+            <label>
+              <input type="checkbox" [(ngModel)]="cols.unitAmount" (change)="savePrefs()" />
+              {{ mode() === 'sale' ? 'Precio venta' : 'Precio costo' }}
+            </label>
+            <label>
+              <input type="checkbox" [(ngModel)]="cols.lineDiscount" (change)="savePrefs()" /> % Dto.
+            </label>
+            <label>
+              <input type="checkbox" [(ngModel)]="cols.vatRate" (change)="savePrefs()" /> % IVA
+            </label>
+            <label>
+              <input type="checkbox" [(ngModel)]="cols.lineTotal" (change)="savePrefs()" /> Subtotal
+            </label>
+          </div>
 
-        <div class="toolbar-actions">
-          <button type="button" class="btn-print" (click)="printInvoice()">
-            Imprimir / PDF ({{ invoices().length }})
-          </button>
-          <button type="button" class="btn-close" (click)="closed.emit()">Cerrar</button>
+          <div class="toolbar-actions">
+            <button type="button" class="btn-print" (click)="printInvoice()">
+              Imprimir / PDF ({{ invoices().length }})
+            </button>
+            <button type="button" class="btn-close" (click)="closed.emit()">Cerrar</button>
+          </div>
         </div>
-      </div>
+      }
 
       @for (inv of invoices(); track inv.id; let isLast = $last) {
-        <article class="invoice-sheet" [class.page-break]="!isLast">
+        <article
+          class="invoice-sheet"
+          [class.page-break]="!isLast && !previewMode()"
+          [class.paper-a4]="effectiveDesign().paper_format === 'A4'"
+          [class.paper-a5]="effectiveDesign().paper_format === 'A5'"
+          [class.paper-thermal]="effectiveDesign().paper_format === 'THERMAL_80MM'"
+          [class.font-compact]="effectiveDesign().font_scale === 'COMPACT'"
+          [class.font-normal]="effectiveDesign().font_scale === 'NORMAL'"
+          [class.font-large]="effectiveDesign().font_scale === 'LARGE'"
+          [class.borders-full]="effectiveDesign().table_border_style === 'FULL_GRID'"
+          [class.borders-horizontal]="effectiveDesign().table_border_style === 'HORIZONTAL'"
+          [class.borders-minimal]="effectiveDesign().table_border_style === 'MINIMAL'"
+          [class.preset-modern]="effectiveDesign().template_preset === 'MODERN_BRAND'"
+          [style.--inv-accent]="effectiveDesign().accent_color"
+        >
+          @if (effectiveDesign().template_preset === 'MODERN_BRAND') {
+            <div class="modern-brand-banner">
+              <div style="display: flex; align-items: center; gap: 0.75rem">
+                @if (effectiveDesign().logo_data_url; as logoUrl) {
+                  <img
+                    [src]="logoUrl"
+                    alt="Logo del negocio"
+                    class="inv-logo-img"
+                    [class.logo-small]="effectiveDesign().logo_size === 'SMALL'"
+                    [class.logo-medium]="effectiveDesign().logo_size === 'MEDIUM'"
+                    [class.logo-large]="effectiveDesign().logo_size === 'LARGE'"
+                    style="background: #fff; padding: 3px 6px; border-radius: 6px"
+                  />
+                }
+                <div>
+                  <strong style="font-size: 1.05rem; display: block">
+                    {{ issuerDisplayName() }}
+                  </strong>
+                  @if (companySummaryLine()) {
+                    <span style="font-size: 0.78rem; opacity: 0.9">{{ companySummaryLine() }}</span>
+                  }
+                </div>
+              </div>
+              <div style="text-align: right; font-size: 0.82rem">
+                <strong>{{ voucherHeading(inv.invoice_type) }}</strong>
+                <div>N° {{ formatOrderNumber(inv) }}</div>
+              </div>
+            </div>
+          } @else {
+            <div
+              class="inv-brand-block"
+              [class.align-center]="
+                effectiveDesign().header_alignment === 'CENTER' ||
+                effectiveDesign().paper_format === 'THERMAL_80MM'
+              "
+              [class.align-right]="effectiveDesign().header_alignment === 'RIGHT'"
+            >
+              @if (effectiveDesign().logo_data_url; as logoUrl) {
+                <img
+                  [src]="logoUrl"
+                  alt="Logo del negocio"
+                  class="inv-logo-img"
+                  [class.logo-small]="effectiveDesign().logo_size === 'SMALL'"
+                  [class.logo-medium]="effectiveDesign().logo_size === 'MEDIUM'"
+                  [class.logo-large]="effectiveDesign().logo_size === 'LARGE'"
+                />
+              }
+              <div>
+                <div class="issuer-name">{{ issuerDisplayName() }}</div>
+                @if (companySummaryLine()) {
+                  <div class="inv-note">{{ companySummaryLine() }}</div>
+                }
+              </div>
+            </div>
+          }
+
           <header class="inv-header">
             <div class="inv-party">
-              <span class="inv-type">
-                {{ voucherHeading(inv.invoice_type) }}
-              </span>
+              @if (effectiveDesign().template_preset !== 'MODERN_BRAND') {
+                <span class="inv-type">
+                  {{ voucherHeading(inv.invoice_type) }}
+                </span>
+              }
               @if (isFiscalVoucher(inv.invoice_type) && fiscalProfile(); as fp) {
-                @if (fp.business_name) {
-                  <div class="issuer-name">{{ fp.business_name }}</div>
-                }
                 <div class="inv-note">
                   @if (fp.cuit) {
                     <span>CUIT Emisor: {{ fp.cuit }} | </span>
@@ -124,18 +222,36 @@ export interface InvoiceVisibleColumns {
                   <div class="inv-note">{{ fp.fiscal_address }}</div>
                 }
               }
+
               <h3>{{ mode() === 'sale' ? 'Cliente:' : 'Proveedor:' }} {{ inv.counterparty_name }}</h3>
-              @if (inv.counterparty_tax_id || inv.counterparty_tax_condition) {
-                <p class="inv-note">
-                  @if (inv.counterparty_tax_id) {
-                    <strong>CUIT/CUIL/DNI:</strong> {{ inv.counterparty_tax_id }}
-                  }
-                  @if (inv.counterparty_tax_condition) {
-                    <span> — {{ formatTaxCond(inv.counterparty_tax_condition) }}</span>
-                  }
-                </p>
+
+              @if (effectiveDesign().show_party_details) {
+                @if (inv.counterparty_tax_id || inv.counterparty_tax_condition) {
+                  <p class="inv-note">
+                    @if (inv.counterparty_tax_id) {
+                      <strong>CUIT/CUIL/DNI:</strong> {{ inv.counterparty_tax_id }}
+                    }
+                    @if (inv.counterparty_tax_condition) {
+                      <span> — {{ formatTaxCond(inv.counterparty_tax_condition) }}</span>
+                    }
+                  </p>
+                }
+                @if (inv.counterparty_address || inv.counterparty_phone) {
+                  <p class="inv-note">
+                    @if (inv.counterparty_address) {
+                      <span>{{ inv.counterparty_address }}</span>
+                    }
+                    @if (inv.counterparty_address && inv.counterparty_phone) {
+                      <span> • </span>
+                    }
+                    @if (inv.counterparty_phone) {
+                      <span>Tel: {{ inv.counterparty_phone }}</span>
+                    }
+                  </p>
+                }
               }
-              @if (inv.notes) {
+
+              @if (effectiveDesign().show_notes && inv.notes) {
                 <p class="inv-note">Nota: {{ inv.notes }}</p>
               }
             </div>
@@ -146,13 +262,12 @@ export interface InvoiceVisibleColumns {
             </div>
 
             <div class="inv-meta">
-              <div>
-                <strong>Comprobante:</strong> {{ formatOrderNumber(inv) }}
-              </div>
+              <div><strong>Comprobante:</strong> {{ formatOrderNumber(inv) }}</div>
               <div><strong>Fecha:</strong> {{ inv.created_at | date: 'dd/MM/yyyy HH:mm' }}</div>
               @if (inv.cae) {
                 <div><strong>CAE N°:</strong> {{ inv.cae }}</div>
               } @else if (
+                !previewMode() &&
                 mode() === 'sale' &&
                 isFiscalVoucher(inv.invoice_type) &&
                 inv.delivery_status !== 'CANCELLED'
@@ -181,12 +296,24 @@ export interface InvoiceVisibleColumns {
                 }
                 @if (cols.quantity) {
                   <th class="num">
-                    {{ mode() === 'sale' ? 'Cantidad Vendida' : 'Cantidad Comprada' }}
+                    {{
+                      effectiveDesign().paper_format === 'THERMAL_80MM'
+                        ? 'Cant.'
+                        : mode() === 'sale'
+                          ? 'Cantidad Vendida'
+                          : 'Cantidad Comprada'
+                    }}
                   </th>
                 }
                 @if (cols.unitAmount) {
                   <th class="num">
-                    {{ mode() === 'sale' ? 'Precio Venta' : 'Precio Costo' }}
+                    {{
+                      effectiveDesign().paper_format === 'THERMAL_80MM'
+                        ? 'P. Unit.'
+                        : mode() === 'sale'
+                          ? 'Precio Venta'
+                          : 'Precio Costo'
+                    }}
                   </th>
                 }
                 @if (cols.lineDiscount) {
@@ -268,7 +395,7 @@ export interface InvoiceVisibleColumns {
               </div>
             }
 
-            <div class="grand-total">
+            <div class="grand-total" [style.color]="effectiveDesign().accent_color">
               Total Comprobante:
               <strong>{{ inv.total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
             </div>
@@ -288,14 +415,47 @@ export interface InvoiceVisibleColumns {
               </div>
             }
 
-            <div class="payment-summary">
-              Abonado: {{ inv.paid_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Saldo
-              pendiente:
-              <strong>
-                {{ inv.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
-              </strong>
-            </div>
+            @if (effectiveDesign().show_account_balance) {
+              <div class="payment-summary">
+                Abonado: {{ inv.paid_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Saldo
+                comprobante:
+                <strong>
+                  {{ inv.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </strong>
+                @if (mode() === 'sale' && inv.account_balance) {
+                  <span>
+                    | Saldo Cta. Cte. Cliente:
+                    <strong>
+                      {{ inv.account_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                    </strong>
+                  </span>
+                }
+              </div>
+            }
           </footer>
+
+          @if (
+            (effectiveDesign().show_payment_details && effectiveDesign().payment_details_text) ||
+            effectiveDesign().show_signature_box
+          ) {
+            <div class="inv-extra-blocks">
+              @if (
+                effectiveDesign().show_payment_details &&
+                effectiveDesign().payment_details_text;
+                as payInfo
+              ) {
+                <div class="inv-payment-box">
+                  <strong style="display: block; margin-bottom: 0.2rem">
+                    Datos de Pago / Transferencia:
+                  </strong>
+                  <span>{{ payInfo }}</span>
+                </div>
+              }
+              @if (effectiveDesign().show_signature_box) {
+                <div class="inv-signature-box">Firma y Aclaración — Recibí conforme</div>
+              }
+            </div>
+          }
 
           @if (inv.cae) {
             <div class="arca-cae-footer">
@@ -318,6 +478,14 @@ export interface InvoiceVisibleColumns {
                 }
               </div>
             </div>
+          }
+
+          @if (
+            effectiveDesign().show_footer_legend &&
+            effectiveDesign().footer_legend_text;
+            as footerTxt
+          ) {
+            <div class="inv-footer-legend">{{ footerTxt }}</div>
           }
         </article>
       }
@@ -342,29 +510,17 @@ export interface InvoiceVisibleColumns {
       flex-wrap: wrap;
     }
 
-    .invoice-sheet {
-      background: var(--dc-surface);
-      border: 1px solid var(--dc-border);
-      border-top: 4px solid var(--dc-purchase);
-      border-radius: 10px;
-      padding: 1.25rem;
-    }
-
-    .sale-mode .invoice-sheet {
-      border-top-color: var(--dc-sale);
-    }
-
     .inv-header {
       display: grid;
       grid-template-columns: 1fr auto 1fr;
       align-items: start;
-      gap: 1rem;
+      gap: 0.85rem;
     }
 
     .inv-meta {
       text-align: right;
-      font-size: 0.85rem;
-      color: var(--dc-muted);
+      font-size: 0.84em;
+      color: #475569;
     }
 
     .letter-badge {
@@ -372,29 +528,29 @@ export interface InvoiceVisibleColumns {
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      min-width: 54px;
-      padding: 0.3rem 0.55rem;
-      border: 2px solid var(--dc-text);
+      min-width: 52px;
+      padding: 0.28rem 0.5rem;
+      border: 2px solid #0f172a;
       border-radius: 8px;
       background: #f8fafc;
+      color: #0f172a;
     }
 
     .letter-char {
-      font-size: 1.45rem;
+      font-size: 1.38rem;
       font-weight: 800;
       line-height: 1.1;
     }
 
     .letter-code {
-      font-size: 0.63rem;
+      font-size: 0.62rem;
       font-weight: 700;
-      color: var(--dc-muted);
+      color: #475569;
     }
 
     .issuer-name {
       font-weight: 700;
-      font-size: 0.96rem;
-      margin-top: 0.15rem;
+      font-size: 1.02em;
     }
 
     .col-toggles,
@@ -419,34 +575,33 @@ export interface InvoiceVisibleColumns {
     }
 
     .inv-type {
-      font-size: 0.74rem;
+      font-size: 0.75em;
       font-weight: 700;
       letter-spacing: 0.04em;
-      color: var(--dc-muted);
+      color: #475569;
     }
 
     .inv-header h3 {
       margin: 0.25rem 0 0.15rem;
-      font-size: 1.1rem;
+      font-size: 1.06em;
     }
 
     .inv-note {
       margin: 0.1rem 0;
-      font-size: 0.82rem;
-      color: var(--dc-muted);
+      font-size: 0.84em;
+      color: #475569;
     }
 
     .inv-table {
       width: 100%;
       border-collapse: collapse;
-      margin: 1rem 0;
-      font-size: 0.88rem;
+      margin: 0.9rem 0;
+      font-size: 0.94em;
     }
 
     .inv-table th,
     .inv-table td {
-      padding: 0.55rem 0.5rem;
-      border-bottom: 1px solid var(--dc-border);
+      padding: 0.5rem 0.45rem;
       text-align: left;
     }
 
@@ -458,8 +613,8 @@ export interface InvoiceVisibleColumns {
       display: flex;
       flex-direction: column;
       align-items: flex-end;
-      gap: 0.28rem;
-      font-size: 0.9rem;
+      gap: 0.26rem;
+      font-size: 0.95em;
     }
 
     .disc-line {
@@ -467,12 +622,13 @@ export interface InvoiceVisibleColumns {
     }
 
     .grand-total {
-      font-size: 1.12rem;
+      font-size: 1.14em;
+      font-weight: 700;
     }
 
     .payment-summary {
-      font-size: 0.82rem;
-      color: var(--dc-muted);
+      font-size: 0.84em;
+      color: #475569;
     }
 
     .strong {
@@ -487,7 +643,8 @@ export interface InvoiceVisibleColumns {
       font-weight: 600;
       cursor: pointer;
       border: 1px solid var(--dc-border);
-      background: #fff;
+      background: var(--dc-surface);
+      color: var(--dc-text);
     }
 
     .btn-print {
@@ -511,13 +668,50 @@ export interface InvoiceVisibleColumns {
   `,
 })
 export class OrderInvoiceViewerComponent implements OnInit {
+  private readonly settingsApi = inject(SettingsApiService);
+
   readonly mode = input.required<'sale' | 'purchase'>();
   readonly invoices = input.required<InvoiceViewerData[]>();
   readonly fiscalProfile = input<FiscalProfile | null>(null);
+  readonly previewMode = input<boolean>(false);
+  readonly designOverride = input<InvoiceDesignSettings | null>(null);
+  readonly companyOverride = input<InvoiceCompanySummary | null>(null);
   readonly closed = output<void>();
   readonly authorizeRequested = output<string>();
 
   readonly ready = signal(false);
+
+  readonly effectiveDesign = computed<InvoiceDesignSettings>(
+    () => this.designOverride() ?? this.settingsApi.invoiceDesign(),
+  );
+
+  readonly issuerDisplayName = computed(() => {
+    const fp = this.fiscalProfile();
+    if (fp?.business_name) {
+      return fp.business_name;
+    }
+    const comp = this.companyOverride();
+    if (comp?.name) {
+      return comp.name;
+    }
+    return this.settingsApi.companyName();
+  });
+
+  readonly companySummaryLine = computed(() => {
+    const comp = this.companyOverride();
+    const cached = this.settingsApi.cachedSettings();
+    const addr = comp ? comp.address : cached?.company_address;
+    const phone = comp ? comp.phone : cached?.company_phone;
+    const email = comp ? comp.email : cached?.company_email;
+    return [addr, phone ? `Tel: ${phone}` : null, email].filter(Boolean).join(' • ');
+  });
+
+  readonly paperFormatLabel = computed(() => {
+    const fmt = this.effectiveDesign().paper_format;
+    if (fmt === 'A5') return 'Media hoja A5';
+    if (fmt === 'THERMAL_80MM') return 'Ticket 80mm';
+    return 'Hoja A4';
+  });
 
   cols: InvoiceVisibleColumns = {
     code: true,
@@ -529,20 +723,40 @@ export class OrderInvoiceViewerComponent implements OnInit {
     lineTotal: true,
   };
 
+  constructor() {
+    effect(() => {
+      const design = this.effectiveDesign();
+      const targetCols = this.mode() === 'sale' ? design.sale_columns : design.purchase_columns;
+      if (this.previewMode()) {
+        this.cols = mapColumnsToVisible(targetCols);
+      }
+    });
+  }
+
   ngOnInit(): void {
-    const raw = localStorage.getItem(this.storageKey());
-    if (raw) {
-      try {
-        this.cols = { ...this.cols, ...(JSON.parse(raw) as Partial<InvoiceVisibleColumns>) };
-      } catch {
-        // Ignorar preferencias corruptas
+    const design = this.effectiveDesign();
+    const defaultCols = mapColumnsToVisible(
+      this.mode() === 'sale' ? design.sale_columns : design.purchase_columns,
+    );
+    this.cols = { ...defaultCols };
+
+    if (!this.previewMode()) {
+      const raw = localStorage.getItem(this.storageKey());
+      if (raw) {
+        try {
+          this.cols = { ...this.cols, ...(JSON.parse(raw) as Partial<InvoiceVisibleColumns>) };
+        } catch {
+          // Ignorar preferencias corruptas
+        }
       }
     }
     this.ready.set(true);
   }
 
   savePrefs(): void {
-    localStorage.setItem(this.storageKey(), JSON.stringify(this.cols));
+    if (!this.previewMode()) {
+      localStorage.setItem(this.storageKey(), JSON.stringify(this.cols));
+    }
   }
 
   printInvoice(): void {

@@ -737,3 +737,310 @@ body {
     margin: 0 !important;
   }
 }
+
+/* Diseñador Visual de Comprobantes (#40) y variantes de plantilla / hoja */
+.invoice-designer-grid {
+  display: grid;
+  grid-template-columns: minmax(340px, 1fr) minmax(360px, 1.15fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (max-width: 1180px) {
+  .invoice-designer-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.designer-preview-sticky {
+  position: sticky;
+  top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.preset-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+@media (max-width: 600px) {
+  .preset-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.preset-card-btn {
+  padding: 0.75rem 0.85rem;
+  border-radius: 9px;
+  border: 2px solid var(--dc-border);
+  background: var(--dc-surface);
+  color: var(--dc-text);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  font: inherit;
+}
+
+.preset-card-btn strong {
+  font-size: 0.86rem;
+}
+
+.preset-card-btn span {
+  font-size: 0.76rem;
+  color: var(--dc-muted);
+}
+
+.preset-card-btn.selected {
+  border-color: var(--dc-accent);
+  box-shadow: 0 0 0 2px rgba(20, 184, 166, 0.18);
+}
+
+.color-swatches-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.color-swatch-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 2px solid var(--dc-border);
+  cursor: pointer;
+  padding: 0;
+}
+
+.color-swatch-dot.active {
+  outline: 2px solid var(--dc-text);
+  outline-offset: 2px;
+}
+
+.cols-check-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem 0.9rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--dc-border);
+  border-radius: 8px;
+  font-size: 0.83rem;
+}
+
+.cols-check-grid label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  cursor: pointer;
+}
+
+.logo-upload-box {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 0.85rem;
+  border: 1px dashed var(--dc-border);
+  border-radius: 8px;
+}
+
+.logo-thumb-preview {
+  max-height: 44px;
+  max-width: 120px;
+  object-fit: contain;
+  border-radius: 4px;
+  background: #ffffff;
+  padding: 2px 4px;
+  border: 1px solid var(--dc-border);
+}
+
+/* Hoja de comprobante parametrizable (A4, A5, Ticket 80mm, bordes y escalas) */
+.invoice-sheet {
+  --inv-accent: #5c3d59;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-top: 5px solid var(--inv-accent);
+  border-radius: 10px;
+  padding: 1.25rem 1.35rem;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.invoice-sheet.paper-a4 {
+  max-width: 860px;
+}
+
+.invoice-sheet.paper-a5 {
+  max-width: 600px;
+  padding: 0.95rem 1.05rem;
+}
+
+.invoice-sheet.paper-thermal {
+  max-width: 315px;
+  padding: 0.75rem 0.65rem;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.invoice-sheet.font-compact {
+  font-size: 0.79rem;
+}
+
+.invoice-sheet.font-normal {
+  font-size: 0.9rem;
+}
+
+.invoice-sheet.font-large {
+  font-size: 0.99rem;
+}
+
+.invoice-sheet.preset-modern {
+  border-top-width: 0;
+  overflow: hidden;
+  padding-top: 0;
+}
+
+.invoice-sheet .modern-brand-banner {
+  background: var(--inv-accent);
+  color: #ffffff;
+  margin: 0 -1.35rem 1rem;
+  padding: 0.85rem 1.35rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+
+.invoice-sheet.paper-a5 .modern-brand-banner {
+  margin: 0 -1.05rem 0.85rem;
+  padding: 0.7rem 1.05rem;
+}
+
+.inv-brand-block {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.55rem;
+}
+
+.inv-brand-block.align-center {
+  flex-direction: column;
+  text-align: center;
+}
+
+.inv-brand-block.align-right {
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+  text-align: right;
+}
+
+.inv-logo-img {
+  object-fit: contain;
+  max-width: 180px;
+}
+
+.inv-logo-img.logo-small {
+  max-height: 34px;
+}
+
+.inv-logo-img.logo-medium {
+  max-height: 54px;
+}
+
+.inv-logo-img.logo-large {
+  max-height: 76px;
+}
+
+.invoice-sheet.borders-full .inv-table th,
+.invoice-sheet.borders-full .inv-table td {
+  border: 1px solid #cbd5e1;
+}
+
+.invoice-sheet.borders-full .inv-table th {
+  background: #f8fafc;
+}
+
+.invoice-sheet.borders-horizontal .inv-table th {
+  border-bottom: 2px solid var(--inv-accent);
+}
+
+.invoice-sheet.borders-horizontal .inv-table td {
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.invoice-sheet.borders-minimal .inv-table th {
+  border-bottom: 1.5px solid var(--inv-accent);
+}
+
+.invoice-sheet.borders-minimal .inv-table td {
+  border-bottom: none;
+  padding-top: 0.36rem;
+  padding-bottom: 0.36rem;
+}
+
+.invoice-sheet.font-compact .inv-table th,
+.invoice-sheet.font-compact .inv-table td {
+  padding: 0.32rem 0.38rem;
+}
+
+.invoice-sheet.paper-thermal .inv-header {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.45rem;
+}
+
+.invoice-sheet.paper-thermal .inv-meta {
+  text-align: center !important;
+}
+
+.invoice-sheet.paper-thermal .inv-table th,
+.invoice-sheet.paper-thermal .inv-table td {
+  padding: 0.25rem 0.2rem;
+  font-size: 0.75rem;
+}
+
+.inv-extra-blocks {
+  margin-top: 0.95rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #e2e8f0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0.85rem;
+  align-items: end;
+}
+
+.inv-payment-box {
+  padding: 0.55rem 0.75rem;
+  border-radius: 7px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  font-size: 0.8rem;
+  color: #1e293b;
+  white-space: pre-line;
+}
+
+.inv-signature-box {
+  border: 1px dashed #94a3b8;
+  border-radius: 7px;
+  padding: 1.55rem 0.75rem 0.45rem;
+  text-align: center;
+  font-size: 0.76rem;
+  color: #475569;
+}
+
+.inv-footer-legend {
+  margin-top: 0.8rem;
+  padding-top: 0.55rem;
+  border-top: 1px dotted #cbd5e1;
+  text-align: center;
+  font-size: 0.76rem;
+  color: #64748b;
+}
