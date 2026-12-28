@@ -152,8 +152,21 @@ describe('PurchasesComponent', () => {
     expect(batchDeliv.request.body.order_ids).toEqual(['o1', 'o2']);
     batchDeliv.flush({ processed_count: 2, orders: [] });
     httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders').flush([]);
-    httpMock.expectOne('http://localhost:8000/api/v1/suppliers').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/suppliers').flush([
+      { id: 's1', name: 'Arcor', created_at: '2026-12-24T12:00:00Z' },
+    ]);
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
+
+    // Confirmación antes de eliminar un proveedor
+    component.requestDeleteSupplier(component.suppliers()[0]);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.textContent).toContain('¿Estás seguro de que querés eliminar al proveedor');
+    (host.querySelector('.btn-confirm-dlg') as HTMLButtonElement).click();
+    const delSupReq = httpMock.expectOne('http://localhost:8000/api/v1/suppliers/s1');
+    expect(delSupReq.request.method).toBe('DELETE');
+    delSupReq.flush(null);
+    expect(component.suppliers().length).toBe(0);
   });
 });

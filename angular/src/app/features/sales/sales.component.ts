@@ -26,6 +26,10 @@ import {
   computeNetLineTotal,
 } from '../../core/sales/sales.models';
 import {
+  ConfirmDialogComponent,
+  ConfirmDialogState,
+} from '../../shared/confirm-dialog.component';
+import {
   InvoiceViewerData,
   OrderInvoiceViewerComponent,
 } from '../../shared/order-invoice-viewer.component';
@@ -61,6 +65,7 @@ function toIsoDate(d: Date): string {
     FormsModule,
     CurrencyPipe,
     DatePipe,
+    ConfirmDialogComponent,
     StockAvailabilityBadgeComponent,
     OrderInvoiceViewerComponent,
     ProductAutocompleteComponent,
@@ -81,6 +86,7 @@ export class SalesComponent implements OnInit {
 
   readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
   readonly isSubmitting = signal(false);
+  readonly pendingConfirmation = signal<ConfirmDialogState | null>(null);
 
   readonly showCustomerForm = signal(false);
   readonly editingCustomerId = signal<string | null>(null);
@@ -361,6 +367,52 @@ export class SalesComponent implements OnInit {
 
   clearSelection(): void {
     this.selectedIds.set([]);
+  }
+
+  executeConfirmedAction(): void {
+    const state = this.pendingConfirmation();
+    this.pendingConfirmation.set(null);
+    state?.onConfirm();
+  }
+
+  dismissConfirmation(): void {
+    this.pendingConfirmation.set(null);
+  }
+
+  requestDeleteCustomer(cust: Customer): void {
+    this.pendingConfirmation.set({
+      title: 'Eliminar cliente',
+      message: `¿Estás seguro de que querés eliminar al cliente "${cust.name}"?`,
+      confirmLabel: 'Sí, eliminar',
+      cancelLabel: 'No',
+      onConfirm: () => this.onDeleteCustomer(cust),
+    });
+  }
+
+  onDeleteCustomer(cust: Customer): void {
+    this.salesApi.deleteCustomer(cust.id).subscribe({
+      next: () => {
+        this.customers.update((prev) => prev.filter((c) => c.id !== cust.id));
+        if (this.selectedCustomerId === cust.id) {
+          this.selectedCustomerId = this.customers()[0]?.id ?? '';
+        }
+        if (this.filterCustomerId === cust.id) {
+          this.filterCustomerId = '';
+        }
+        this.setFeedback(`Cliente '${cust.name}' eliminado.`, false);
+      },
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudo eliminar el cliente.'),
+    });
+  }
+
+  requestCancelOrder(order: SaleOrder): void {
+    this.pendingConfirmation.set({
+      title: 'Cancelar pedido de venta',
+      message: `¿Estás seguro de que querés cancelar el pedido ${order.order_number} de "${order.customer_name}"?`,
+      confirmLabel: 'Sí, cancelar pedido',
+      cancelLabel: 'No',
+      onConfirm: () => this.onCancelOrder(order),
+    });
   }
 
   onBatchConfirm(): void {

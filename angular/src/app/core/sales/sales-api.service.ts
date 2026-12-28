@@ -29,6 +29,10 @@ export class SalesApiService {
     return this.http.put<Customer>(`${this.baseUrl}/customers/${customerId}`, payload);
   }
 
+  deleteCustomer(customerId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/customers/${customerId}`);
+  }
+
   listOrders(filters?: SaleOrderFilters): Observable<SaleOrder[]> {
     let params = new HttpParams();
     if (filters?.customerId) {

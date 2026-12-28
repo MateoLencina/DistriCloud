@@ -36,8 +36,21 @@ export class PurchasesApiService {
     return this.http.post<Supplier>(`${this.baseUrl}/suppliers`, body);
   }
 
-  renameSupplier(supplierId: string, name: string): Observable<Supplier> {
-    return this.http.put<Supplier>(`${this.baseUrl}/suppliers/${supplierId}`, { name });
+  renameSupplier(
+    supplierId: string,
+    name: string,
+    taxId?: string | null,
+    taxCondition?: TaxCondition | null,
+  ): Observable<Supplier> {
+    return this.http.put<Supplier>(`${this.baseUrl}/suppliers/${supplierId}`, {
+      name,
+      tax_id: taxId ?? null,
+      tax_condition: taxCondition ?? null,
+    });
+  }
+
+  deleteSupplier(supplierId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/suppliers/${supplierId}`);
   }
 
   listOrders(filters?: PurchaseOrderFilters): Observable<PurchaseOrder[]> {

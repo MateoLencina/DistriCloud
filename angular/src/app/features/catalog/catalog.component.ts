@@ -9,6 +9,10 @@ import {
   StockMovement,
   calculateSuggestedSalePrice,
 } from '../../core/catalog/catalog.models';
+import {
+  ConfirmDialogComponent,
+  ConfirmDialogState,
+} from '../../shared/confirm-dialog.component';
 
 export type ProductSortColumn =
   | 'code'
@@ -34,7 +38,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 
 @Component({
   selector: 'app-catalog',
-  imports: [ReactiveFormsModule, FormsModule, CurrencyPipe, DatePipe],
+  imports: [ReactiveFormsModule, FormsModule, CurrencyPipe, DatePipe, ConfirmDialogComponent],
   templateUrl: './catalog.component.html',
   styleUrl: './catalog.component.css',
 })
@@ -112,6 +116,7 @@ export class CatalogComponent implements OnInit {
   // Selección masiva para eliminación de productos
   readonly selectedIds = signal<string[]>([]);
   readonly isDeleting = signal(false);
+  readonly pendingConfirmation = signal<ConfirmDialogState | null>(null);
 
   // Panel de importación desde Odoo (.xlsx / .csv)
   readonly showImportPanel = signal(false);
@@ -206,6 +211,67 @@ export class CatalogComponent implements OnInit {
 
   clearSelection(): void {
     this.selectedIds.set([]);
+  }
+
+  executeConfirmedAction(): void {
+    const state = this.pendingConfirmation();
+    this.pendingConfirmation.set(null);
+    state?.onConfirm();
+  }
+
+  dismissConfirmation(): void {
+    this.pendingConfirmation.set(null);
+  }
+
+  requestDeleteProduct(product: Product): void {
+    this.pendingConfirmation.set({
+      title: 'Eliminar producto',
+      message: `¿Estás seguro de que querés eliminar este producto (${product.code} - ${product.name})?`,
+      confirmLabel: 'Sí, eliminar',
+      cancelLabel: 'No',
+      onConfirm: () => this.onDeleteProduct(product),
+    });
+  }
+
+  requestBatchDeleteSelected(): void {
+    const count = this.selectedIds().length;
+    if (count === 0) {
+      return;
+    }
+    this.pendingConfirmation.set({
+      title: 'Eliminar productos seleccionados',
+      message: `¿Estás seguro de que querés eliminar los ${count} producto(s) seleccionados?`,
+      confirmLabel: 'Sí, eliminar',
+      cancelLabel: 'No',
+      onConfirm: () => this.onBatchDeleteSelected(),
+    });
+  }
+
+  requestDeleteCategory(category: Category): void {
+    this.pendingConfirmation.set({
+      title: 'Eliminar categoría',
+      message: `¿Estás seguro de que querés eliminar la categoría "${category.name}"? Los productos asociados quedarán como "Sin categoría".`,
+      confirmLabel: 'Sí, eliminar',
+      cancelLabel: 'No',
+      onConfirm: () => this.onDeleteCategory(category),
+    });
+  }
+
+  onDeleteCategory(category: Category): void {
+    this.catalogApi.deleteCategory(category.id).subscribe({
+      next: () => {
+        this.categories.update((prev) => prev.filter((c) => c.id !== category.id));
+        if (this.selectedCategoryFilter === category.id) {
+          this.selectedCategoryFilter = '';
+        }
+        if (this.productForm.controls.category_id.value === category.id) {
+          this.productForm.controls.category_id.setValue('');
+        }
+        this.loadProducts();
+        this.setFeedback(`Categoría '${category.name}' eliminada.`, false);
+      },
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudo eliminar la categoría.'),
+    });
   }
 
   toggleSort(column: ProductSortColumn): void {

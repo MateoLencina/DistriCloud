@@ -289,6 +289,38 @@ body {
   opacity: 1;
 }
 
+/* Chips de categorías con botón de eliminación */
+.category-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--dc-border);
+}
+
+.category-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid var(--dc-border);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.chip-del-btn {
+  border: none;
+  background: transparent;
+  color: #b91c1c;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 0.15rem;
+  line-height: 1;
+}
+
 @media print {
   body {
     background: #ffffff !important;
