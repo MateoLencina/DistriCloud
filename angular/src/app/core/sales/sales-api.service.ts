@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
+  BatchDeleteOrdersResult,
   BatchSaleOperationResult,
   CreateCustomerRequest,
   CreateSaleOrderRequest,
@@ -78,6 +79,17 @@ export class SalesApiService {
 
   cancelOrder(orderId: string): Observable<SaleOrder> {
     return this.http.post<SaleOrder>(`${this.baseUrl}/sale-orders/${orderId}/cancel`, {});
+  }
+
+  deleteOrder(orderId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/sale-orders/${orderId}`);
+  }
+
+  batchDeleteOrders(orderIds: string[]): Observable<BatchDeleteOrdersResult> {
+    return this.http.post<BatchDeleteOrdersResult>(
+      `${this.baseUrl}/sale-orders/batch/delete`,
+      { order_ids: orderIds },
+    );
   }
 
   registerPayment(orderId: string, payload: RegisterSalePaymentRequest): Observable<SaleOrder> {

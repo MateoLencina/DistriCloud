@@ -1,0 +1,798 @@
+<div class="settings-page">
+  @if (pendingConfirmation(); as dlg) {
+    <app-confirm-dialog
+      [title]="dlg.title"
+      [message]="dlg.message"
+      [confirmLabel]="dlg.confirmLabel ?? 'Sí, eliminar'"
+      [cancelLabel]="dlg.cancelLabel ?? 'No'"
+      (confirmed)="executeConfirmedAction()"
+      (cancelled)="dismissConfirmation()"
+    />
+  }
+
+  <header class="settings-header">
+    <h1>⚙️ Ajustes Generales del Sistema</h1>
+    <p class="settings-subtitle">
+      Personalizá la apariencia, reglas comerciales, cajas, facturación ARCA, usuarios y respaldos
+      en un solo lugar.
+    </p>
+  </header>
+
+  @if (feedback(); as msg) {
+    <div class="feedback-banner" [class.error]="msg.isError" role="status">
+      <span>{{ msg.text }}</span>
+      <button type="button" class="btn-mini" (click)="feedback.set(null)">✕</button>
+    </div>
+  }
+
+  <div class="settings-shell">
+    <nav class="settings-nav" aria-label="Secciones de Ajustes">
+      <button
+        type="button"
+        class="settings-tab-btn"
+        [class.active]="activeTab() === 'apariencia'"
+        (click)="selectTab('apariencia')"
+      >
+        <span>🎨 Apariencia</span>
+      </button>
+      <button
+        type="button"
+        class="settings-tab-btn"
+        [class.active]="activeTab() === 'negocio'"
+        (click)="selectTab('negocio')"
+      >
+        <span>🏢 Negocio y Reglas</span>
+      </button>
+      <button
+        type="button"
+        class="settings-tab-btn"
+        [class.active]="activeTab() === 'cajas'"
+        (click)="selectTab('cajas')"
+      >
+        <span>💳 Cajas y Finanzas</span>
+      </button>
+      <button
+        type="button"
+        class="settings-tab-btn"
+        [class.active]="activeTab() === 'fiscal'"
+        (click)="selectTab('fiscal')"
+      >
+        <span>🧾 Facturación y ARCA</span>
+      </button>
+      <button
+        type="button"
+        class="settings-tab-btn"
+        [class.active]="activeTab() === 'usuarios'"
+        (click)="selectTab('usuarios')"
+      >
+        <span>👤 Mi Perfil y Equipo</span>
+      </button>
+      <button
+        type="button"
+        class="settings-tab-btn"
+        [class.active]="activeTab() === 'respaldos'"
+        (click)="selectTab('respaldos')"
+      >
+        <span>💾 Respaldos y Auditoría</span>
+      </button>
+    </nav>
+
+    <div>
+      @switch (activeTab()) {
+        @case ('apariencia') {
+          <section class="settings-panel">
+            <div>
+              <h2>Apariencia y Tema Visual</h2>
+              <p class="section-desc">
+                Elegí cómo querés ver DistriCloud en este dispositivo. Al imprimir comprobantes o
+                facturas en PDF, el sistema usa siempre fondo blanco limpio para papel.
+              </p>
+            </div>
+
+            <div class="theme-cards-grid">
+              <button
+                type="button"
+                class="theme-choice-card"
+                [class.selected]="theme.mode() === 'light'"
+                (click)="setThemeMode('light')"
+              >
+                <strong>☀️ Modo Claro</strong>
+                <span class="section-desc">
+                  Fondo claro de alto contraste ideal para ambientes muy iluminados.
+                </span>
+              </button>
+
+              <button
+                type="button"
+                class="theme-choice-card"
+                [class.selected]="theme.mode() === 'dark'"
+                (click)="setThemeMode('dark')"
+              >
+                <strong>🌙 Modo Oscuro</strong>
+                <span class="section-desc">
+                  Descansa la vista durante jornadas largas con tonos pizarra oscuros.
+                </span>
+              </button>
+
+              <button
+                type="button"
+                class="theme-choice-card"
+                [class.selected]="theme.mode() === 'system'"
+                (click)="setThemeMode('system')"
+              >
+                <strong>💻 Automático del sistema</strong>
+                <span class="section-desc">
+                  Sigue automáticamente el tema claro u oscuro configurado en Windows / celular.
+                </span>
+              </button>
+            </div>
+          </section>
+        }
+
+        @case ('negocio') {
+          <form class="settings-panel" (ngSubmit)="onSaveSettings()">
+            <div>
+              <h2>Datos del Negocio y Reglas Comerciales</h2>
+              <p class="section-desc">
+                Configuración centralizada sincronizada en la nube para todos los integrantes.
+              </p>
+            </div>
+
+            <h3>1. Datos Generales de la Distribuidora</h3>
+            <div class="form-grid">
+              <div class="field">
+                <label for="cfg_name">Nombre comercial *</label>
+                <input
+                  id="cfg_name"
+                  type="text"
+                  [(ngModel)]="companyName"
+                  name="companyName"
+                  placeholder="Ej. DistriCloud"
+                />
+              </div>
+              <div class="field">
+                <label for="cfg_phone">Teléfono / WhatsApp</label>
+                <input
+                  id="cfg_phone"
+                  type="text"
+                  [(ngModel)]="companyPhone"
+                  name="companyPhone"
+                  placeholder="Ej. 3442-555000"
+                />
+              </div>
+              <div class="field">
+                <label for="cfg_addr">Dirección / Ciudad</label>
+                <input
+                  id="cfg_addr"
+                  type="text"
+                  [(ngModel)]="companyAddress"
+                  name="companyAddress"
+                  placeholder="Ej. Entre Ríos, Argentina"
+                />
+              </div>
+              <div class="field">
+                <label for="cfg_mail">Email de contacto</label>
+                <input
+                  id="cfg_mail"
+                  type="email"
+                  [(ngModel)]="companyEmail"
+                  name="companyEmail"
+                  placeholder="ventas@negocio.com"
+                />
+              </div>
+            </div>
+
+            <hr class="divider" />
+
+            <h3>2. Reglas de Precios Sugeridos</h3>
+            <div class="form-grid">
+              <div class="field">
+                <label for="cfg_margin">% de margen sugerido por defecto</label>
+                <input
+                  id="cfg_margin"
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  [(ngModel)]="defaultMarginPercent"
+                  name="defaultMarginPercent"
+                />
+              </div>
+              <div class="field">
+                <label for="cfg_round">Redondeo automático del precio sugerido</label>
+                <select id="cfg_round" [(ngModel)]="priceRoundingStep" name="priceRoundingStep">
+                  <option [ngValue]="1">Sin redondeo (exacto con centavos)</option>
+                  <option [ngValue]="10">Redondear a múltiplo de $10</option>
+                  <option [ngValue]="50">Redondear a múltiplo de $50</option>
+                  <option [ngValue]="100">Redondear a múltiplo de $100</option>
+                </select>
+              </div>
+            </div>
+
+            <hr class="divider" />
+
+            <h3>3. Reglas de Pedidos y Stock</h3>
+            <div class="form-grid">
+              <div class="field">
+                <label for="cfg_init_st">Estado inicial predeterminado al crear pedidos</label>
+                <select
+                  id="cfg_init_st"
+                  [(ngModel)]="defaultOrderInitialStatus"
+                  name="defaultOrderInitialStatus"
+                >
+                  <option value="DRAFT">Por confirmar (Presupuesto / Borrador)</option>
+                  <option value="CONFIRMED">Confirmado directo</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="cfg_min_stk">Stock mínimo por defecto para alertas</label>
+                <input
+                  id="cfg_min_stk"
+                  type="number"
+                  min="0"
+                  [(ngModel)]="defaultMinStockAlert"
+                  name="defaultMinStockAlert"
+                />
+              </div>
+              <div class="field">
+                <label for="cfg_s_pref">Prefijo de Pedidos de Venta (ej. S o PV-)</label>
+                <input
+                  id="cfg_s_pref"
+                  type="text"
+                  maxlength="10"
+                  [(ngModel)]="saleOrderPrefix"
+                  name="saleOrderPrefix"
+                />
+              </div>
+              <div class="field">
+                <label for="cfg_p_pref">Prefijo de Pedidos de Compra (ej. P o PC-)</label>
+                <input
+                  id="cfg_p_pref"
+                  type="text"
+                  maxlength="10"
+                  [(ngModel)]="purchaseOrderPrefix"
+                  name="purchaseOrderPrefix"
+                />
+              </div>
+            </div>
+
+            <label class="switch-row">
+              <input
+                type="checkbox"
+                [(ngModel)]="allowNegativeStockDelivery"
+                name="allowNegativeStockDelivery"
+              />
+              <div>
+                <strong>Permitir entregas con stock negativo</strong>
+                <p class="section-desc">
+                  Recomendado si a veces vendés mercadería física que aún no se cargó al sistema. Si
+                  lo desactivás, no se podrán entregar pedidos que superen el stock registrado.
+                </p>
+              </div>
+            </label>
+
+            <label class="switch-row">
+              <input
+                type="checkbox"
+                [(ngModel)]="hideCancelledOrdersByDefault"
+                name="hideCancelledOrdersByDefault"
+              />
+              <div>
+                <strong>Ocultar pedidos cancelados de los paneles principales</strong>
+                <p class="section-desc">
+                  Mantiene limpios los listados diarios de Ventas y Compras.
+                </p>
+              </div>
+            </label>
+
+            <div class="actions-end">
+              <button
+                type="submit"
+                class="btn-primary"
+                [disabled]="isSaving() || companyName.trim().length < 2"
+              >
+                {{ isSaving() ? 'Guardando...' : 'Guardar Reglas Comerciales' }}
+              </button>
+            </div>
+          </form>
+        }
+
+        @case ('cajas') {
+          <section class="settings-panel">
+            <div>
+              <h2>Cajas, Cuentas y Categorías de Gastos</h2>
+              <p class="section-desc">
+                Elegí la cuenta predeterminada para cobros/pagos, agregá nuevas billeteras o bancos
+                y administrá tus categorías de gastos.
+              </p>
+            </div>
+
+            <div class="inline-bar">
+              <label for="def_cash_acc" style="font-weight: 600; font-size: 0.86rem">
+                Caja / Cuenta predeterminada al cobrar o pagar:
+              </label>
+              <select id="def_cash_acc" [(ngModel)]="defaultCashAccountId">
+                <option value="">Primera cuenta activa disponible</option>
+                @for (acc of cashAccounts(); track acc.id) {
+                  @if (acc.is_active) {
+                    <option [value]="acc.id">{{ acc.name }}</option>
+                  }
+                }
+              </select>
+              <button type="button" class="btn-primary" (click)="onSaveSettings()">
+                Guardar predeterminada
+              </button>
+            </div>
+
+            <hr class="divider" />
+
+            <h3>Cuentas y Cajas del Negocio</h3>
+            <form class="inline-bar" (ngSubmit)="onCreateCashAccount()">
+              <input
+                type="text"
+                [(ngModel)]="newAccountName"
+                name="newAccountName"
+                placeholder="Nombre nueva cuenta (ej. Banco Nación, MP Socio...)"
+              />
+              <select [(ngModel)]="newAccountType" name="newAccountType">
+                <option value="CASH">Efectivo físico</option>
+                <option value="DIGITAL_WALLET">Billetera Digital / MP</option>
+                <option value="BANK_ACCOUNT">Cuenta Bancaria</option>
+              </select>
+              <button
+                type="submit"
+                class="btn-secondary"
+                [disabled]="newAccountName.trim().length < 2"
+              >
+                + Crear Cuenta
+              </button>
+            </form>
+
+            <table class="erp-table">
+              <thead>
+                <tr>
+                  <th>Cuenta / Caja</th>
+                  <th>Tipo</th>
+                  <th class="num">Saldo Actual</th>
+                  <th>Estado</th>
+                  <th class="num">Opciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (acc of cashAccounts(); track acc.id) {
+                  <tr>
+                    <td>
+                      @if (editingAccountId() === acc.id) {
+                        <div class="inline-bar">
+                          <input type="text" [(ngModel)]="renameAccountDraft" />
+                          <button
+                            type="button"
+                            class="btn-mini"
+                            (click)="saveRenameAccount(acc.id)"
+                          >
+                            Guardar
+                          </button>
+                          <button
+                            type="button"
+                            class="btn-mini"
+                            (click)="editingAccountId.set(null)"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      } @else {
+                        <strong>{{ acc.name }}</strong>
+                      }
+                    </td>
+                    <td>{{ acc.account_type }}</td>
+                    <td class="num">
+                      {{ acc.current_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                    </td>
+                    <td>
+                      <span class="badge" [class.inactive]="!acc.is_active">
+                        {{ acc.is_active ? 'Activa' : 'Inactiva' }}
+                      </span>
+                    </td>
+                    <td class="num">
+                      <button
+                        type="button"
+                        class="btn-mini"
+                        (click)="startRenameAccount(acc)"
+                      >
+                        Renombrar
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-mini"
+                        style="margin-left: 0.35rem"
+                        (click)="onToggleAccountStatus(acc)"
+                      >
+                        {{ acc.is_active ? 'Desactivar' : 'Activar' }}
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+
+            <hr class="divider" />
+
+            <h3>Categorías de Gastos</h3>
+            <form class="inline-bar" (ngSubmit)="onCreateExpenseCategory()">
+              <input
+                type="text"
+                [(ngModel)]="newExpenseCatName"
+                name="newExpenseCatName"
+                placeholder="Nueva categoría de gasto (ej. Alquiler, Bolsas...)"
+              />
+              <button
+                type="submit"
+                class="btn-secondary"
+                [disabled]="newExpenseCatName.trim().length < 2"
+              >
+                + Agregar Categoría
+              </button>
+            </form>
+
+            <div class="category-chips-row">
+              @for (cat of expenseCategories(); track cat.id) {
+                <span class="category-chip">
+                  <span>{{ cat.name }}</span>
+                  @if (cat.name.toLowerCase() !== 'compra de mercadería') {
+                    <button
+                      type="button"
+                      class="chip-del-btn"
+                      [title]="'Eliminar ' + cat.name"
+                      (click)="requestDeleteExpenseCategory(cat)"
+                    >
+                      ✕
+                    </button>
+                  }
+                </span>
+              }
+            </div>
+          </section>
+        }
+
+        @case ('fiscal') {
+          <app-fiscal />
+        }
+
+        @case ('usuarios') {
+          <section class="settings-panel">
+            <div>
+              <h2>Mi Perfil</h2>
+              <p class="section-desc">
+                Actualizá tu nombre visible o cambiá tu contraseña de acceso ({{
+                  auth.currentUser()?.email
+                }}).
+              </p>
+            </div>
+
+            <form class="inline-bar" (ngSubmit)="onSaveOwnProfile()">
+              <label for="me_name" style="font-weight: 600; font-size: 0.85rem">
+                Nombre y apellido:
+              </label>
+              <input
+                id="me_name"
+                type="text"
+                [(ngModel)]="profileFullName"
+                name="profileFullName"
+              />
+              <button
+                type="submit"
+                class="btn-primary"
+                [disabled]="profileFullName.trim().length < 2"
+              >
+                Guardar mi nombre
+              </button>
+            </form>
+
+            <form class="form-grid" (ngSubmit)="onChangeOwnPassword()">
+              <div class="field">
+                <label for="pwd_curr">Contraseña actual</label>
+                <input
+                  id="pwd_curr"
+                  type="password"
+                  [(ngModel)]="currentPassword"
+                  name="currentPassword"
+                />
+              </div>
+              <div class="field">
+                <label for="pwd_new">Nueva contraseña (mín. 8 caracteres)</label>
+                <input
+                  id="pwd_new"
+                  type="password"
+                  [(ngModel)]="newPassword"
+                  name="newPassword"
+                />
+              </div>
+              <div class="field" style="justify-content: flex-end">
+                <button
+                  type="submit"
+                  class="btn-secondary"
+                  [disabled]="!currentPassword || newPassword.length < 8"
+                >
+                  Cambiar contraseña
+                </button>
+              </div>
+            </form>
+
+            @if (auth.isAdmin()) {
+              <hr class="divider" />
+
+              <div>
+                <h2>Equipo y Permisos (Solo Administradores)</h2>
+                <p class="section-desc">
+                  Registrá nuevos socios/integrantes o gestioná sus roles y acceso al sistema.
+                </p>
+              </div>
+
+              <form class="form-grid" (ngSubmit)="onCreateMember()">
+                <div class="field">
+                  <label for="m_name">Nombre completo</label>
+                  <input
+                    id="m_name"
+                    type="text"
+                    [(ngModel)]="newMemberName"
+                    name="newMemberName"
+                    placeholder="Ej. Socio Reparto"
+                  />
+                </div>
+                <div class="field">
+                  <label for="m_mail">Email</label>
+                  <input
+                    id="m_mail"
+                    type="email"
+                    [(ngModel)]="newMemberEmail"
+                    name="newMemberEmail"
+                    placeholder="socio@districloud.com"
+                  />
+                </div>
+                <div class="field">
+                  <label for="m_pwd">Contraseña inicial (mín. 8)</label>
+                  <input
+                    id="m_pwd"
+                    type="password"
+                    [(ngModel)]="newMemberPassword"
+                    name="newMemberPassword"
+                  />
+                </div>
+                <div class="field">
+                  <label for="m_role">Rol</label>
+                  <select id="m_role" [(ngModel)]="newMemberRole" name="newMemberRole">
+                    <option value="PARTNER">Socio (Operación diaria)</option>
+                    <option value="ADMIN">Administrador</option>
+                  </select>
+                </div>
+                <div class="actions-end" style="grid-column: 1 / -1">
+                  <button
+                    type="submit"
+                    class="btn-primary"
+                    [disabled]="
+                      newMemberName.trim().length < 2 ||
+                      !newMemberEmail.trim() ||
+                      newMemberPassword.length < 8
+                    "
+                  >
+                    + Registrar Integrante
+                  </button>
+                </div>
+              </form>
+
+              <table class="erp-table">
+                <thead>
+                  <tr>
+                    <th class="th-sortable" [attr.aria-sort]="userSorter.ariaSort('full_name')">
+                      <button
+                        type="button"
+                        class="sort-btn"
+                        [class.active]="userSorter.isActive('full_name')"
+                        (click)="userSorter.toggle('full_name')"
+                      >
+                        <span>Nombre</span>
+                        <span class="sort-arrow">{{ userSorter.icon('full_name') }}</span>
+                      </button>
+                    </th>
+                    <th class="th-sortable" [attr.aria-sort]="userSorter.ariaSort('email')">
+                      <button
+                        type="button"
+                        class="sort-btn"
+                        [class.active]="userSorter.isActive('email')"
+                        (click)="userSorter.toggle('email')"
+                      >
+                        <span>Email</span>
+                        <span class="sort-arrow">{{ userSorter.icon('email') }}</span>
+                      </button>
+                    </th>
+                    <th class="th-sortable" [attr.aria-sort]="userSorter.ariaSort('role')">
+                      <button
+                        type="button"
+                        class="sort-btn"
+                        [class.active]="userSorter.isActive('role')"
+                        (click)="userSorter.toggle('role')"
+                      >
+                        <span>Rol</span>
+                        <span class="sort-arrow">{{ userSorter.icon('role') }}</span>
+                      </button>
+                    </th>
+                    <th class="th-sortable" [attr.aria-sort]="userSorter.ariaSort('status')">
+                      <button
+                        type="button"
+                        class="sort-btn"
+                        [class.active]="userSorter.isActive('status')"
+                        (click)="userSorter.toggle('status')"
+                      >
+                        <span>Estado</span>
+                        <span class="sort-arrow">{{ userSorter.icon('status') }}</span>
+                      </button>
+                    </th>
+                    <th class="num">Permisos</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (u of sortedUsers(); track u.id) {
+                    <tr>
+                      <td><strong>{{ u.full_name }}</strong></td>
+                      <td>{{ u.email }}</td>
+                      <td>{{ u.role === 'ADMIN' ? 'Administrador' : 'Socio' }}</td>
+                      <td>
+                        <span class="badge" [class.inactive]="!u.is_active">
+                          {{ u.is_active ? 'Activo' : 'Inactivo' }}
+                        </span>
+                      </td>
+                      <td class="num">
+                        @if (u.id !== auth.currentUser()?.id) {
+                          <button
+                            type="button"
+                            class="btn-mini"
+                            (click)="onToggleUserRole(u)"
+                          >
+                            Hacer {{ u.role === 'ADMIN' ? 'Socio' : 'Admin' }}
+                          </button>
+                          <button
+                            type="button"
+                            class="btn-mini danger"
+                            style="margin-left: 0.35rem"
+                            (click)="onToggleUserActive(u)"
+                          >
+                            {{ u.is_active ? 'Desactivar' : 'Activar' }}
+                          </button>
+                        } @else {
+                          <span class="section-desc">Sesión actual</span>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            }
+          </section>
+        }
+
+        @case ('respaldos') {
+          <section class="settings-panel">
+            <div class="inline-bar" style="justify-content: space-between">
+              <div>
+                <h2>Backup Integral del Negocio (.zip)</h2>
+                <p class="section-desc">
+                  Descargá en 1 clic un archivo ZIP con 5 planillas Excel (<code>.xlsx</code>):
+                  Productos y Stock, Clientes y Cuentas Corrientes, Proveedores, Pedidos y Libro
+                  Diario de Cajas.
+                </p>
+              </div>
+              <button
+                type="button"
+                class="btn-primary"
+                [disabled]="isDownloadingBackup()"
+                (click)="onDownloadBackup()"
+              >
+                {{
+                  isDownloadingBackup()
+                    ? 'Generando respaldo...'
+                    : '⬇️ Descargar Backup Completo (.zip)'
+                }}
+              </button>
+            </div>
+
+            <hr class="divider" />
+
+            <div class="inline-bar" style="justify-content: space-between">
+              <div>
+                <h3>Últimos Eventos y Auditoría</h3>
+                <p class="section-desc">
+                  Registro cronológico de ventas, compras y movimientos monetarios con usuario
+                  responsable.
+                </p>
+              </div>
+              <button type="button" class="btn-secondary" (click)="loadAuditEvents()">
+                Actualizar
+              </button>
+            </div>
+
+            <table class="erp-table">
+              <thead>
+                <tr>
+                  <th class="th-sortable" [attr.aria-sort]="auditSorter.ariaSort('occurred_at')">
+                    <button
+                      type="button"
+                      class="sort-btn"
+                      [class.active]="auditSorter.isActive('occurred_at')"
+                      (click)="auditSorter.toggle('occurred_at')"
+                    >
+                      <span>Fecha y Hora</span>
+                      <span class="sort-arrow">{{ auditSorter.icon('occurred_at') }}</span>
+                    </button>
+                  </th>
+                  <th class="th-sortable" [attr.aria-sort]="auditSorter.ariaSort('category')">
+                    <button
+                      type="button"
+                      class="sort-btn"
+                      [class.active]="auditSorter.isActive('category')"
+                      (click)="auditSorter.toggle('category')"
+                    >
+                      <span>Módulo</span>
+                      <span class="sort-arrow">{{ auditSorter.icon('category') }}</span>
+                    </button>
+                  </th>
+                  <th class="th-sortable" [attr.aria-sort]="auditSorter.ariaSort('title')">
+                    <button
+                      type="button"
+                      class="sort-btn"
+                      [class.active]="auditSorter.isActive('title')"
+                      (click)="auditSorter.toggle('title')"
+                    >
+                      <span>Evento</span>
+                      <span class="sort-arrow">{{ auditSorter.icon('title') }}</span>
+                    </button>
+                  </th>
+                  <th class="th-sortable" [attr.aria-sort]="auditSorter.ariaSort('detail')">
+                    <button
+                      type="button"
+                      class="sort-btn"
+                      [class.active]="auditSorter.isActive('detail')"
+                      (click)="auditSorter.toggle('detail')"
+                    >
+                      <span>Detalle</span>
+                      <span class="sort-arrow">{{ auditSorter.icon('detail') }}</span>
+                    </button>
+                  </th>
+                  <th class="th-sortable" [attr.aria-sort]="auditSorter.ariaSort('actor_name')">
+                    <button
+                      type="button"
+                      class="sort-btn"
+                      [class.active]="auditSorter.isActive('actor_name')"
+                      (click)="auditSorter.toggle('actor_name')"
+                    >
+                      <span>Usuario</span>
+                      <span class="sort-arrow">{{ auditSorter.icon('actor_name') }}</span>
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                @if (sortedAuditEvents().length === 0) {
+                  <tr>
+                    <td colspan="5" class="section-desc" style="text-align: center; padding: 1rem">
+                      Sin eventos recientes registrados.
+                    </td>
+                  </tr>
+                }
+                @for (ev of sortedAuditEvents(); track ev.occurred_at + ev.title) {
+                  <tr>
+                    <td>{{ ev.occurred_at | date: 'dd/MM/yyyy HH:mm' }}</td>
+                    <td>
+                      <span class="badge">{{ auditCategoryLabel(ev.category) }}</span>
+                    </td>
+                    <td><strong>{{ ev.title }}</strong></td>
+                    <td>{{ ev.detail }}</td>
+                    <td>{{ ev.actor_name }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </section>
+        }
+      }
+    </div>
+  </div>
+</div>

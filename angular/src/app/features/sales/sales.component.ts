@@ -25,6 +25,7 @@ import {
   SaleOrderFilters,
   computeNetLineTotal,
 } from '../../core/sales/sales.models';
+import { SettingsApiService } from '../../core/settings/settings-api.service';
 import {
   ConfirmDialogComponent,
   ConfirmDialogState,
@@ -84,10 +85,18 @@ export class SalesComponent implements OnInit {
   private readonly catalogApi = inject(CatalogApiService);
   private readonly cashApi = inject(CashApiService);
   private readonly fiscalApi = inject(FiscalApiService);
+  private readonly settingsApi = inject(SettingsApiService);
 
   readonly customers = signal<Customer[]>([]);
   readonly products = signal<Product[]>([]);
   readonly cashAccounts = signal<CashAccount[]>([]);
+  readonly activeCashAccounts = computed(() => {
+    const active = this.cashAccounts().filter((a) => a.is_active);
+    return active.length > 0 ? active : this.cashAccounts();
+  });
+  readonly defaultInitialOrderStatus = computed<OrderDeliveryStatus>(
+    () => this.settingsApi.cachedSettings()?.default_order_initial_status ?? 'DRAFT',
+  );
   readonly orders = signal<SaleOrder[]>([]);
 
   readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
@@ -333,11 +342,16 @@ export class SalesComponent implements OnInit {
       next: (accs) => {
         this.cashAccounts.set(accs);
         if (accs.length > 0) {
-          if (!this.collectionAccountId) {
-            this.collectionAccountId = accs[0].id;
+          const active = accs.filter((a) => a.is_active);
+          const pool = active.length > 0 ? active : accs;
+          const preferredId = this.settingsApi.cachedSettings()?.default_cash_account_id;
+          const defaultId =
+            preferredId && pool.some((a) => a.id === preferredId) ? preferredId : pool[0].id;
+          if (!this.collectionAccountId || !pool.some((a) => a.id === this.collectionAccountId)) {
+            this.collectionAccountId = defaultId;
           }
-          if (!this.batchCashAccountId) {
-            this.batchCashAccountId = accs[0].id;
+          if (!this.batchCashAccountId || !pool.some((a) => a.id === this.batchCashAccountId)) {
+            this.batchCashAccountId = defaultId;
           }
         }
       },
@@ -367,7 +381,11 @@ export class SalesComponent implements OnInit {
 
     this.salesApi.listOrders(filters).subscribe({
       next: (list) => {
-        const activeList = list.filter((o) => o.delivery_status !== 'CANCELLED');
+        const hideCancelled =
+          this.settingsApi.cachedSettings()?.hide_cancelled_orders_by_default ?? true;
+        const activeList = hideCancelled
+          ? list.filter((o) => o.delivery_status !== 'CANCELLED')
+          : list;
         this.orders.set(activeList);
         const visibleIds = new Set(activeList.map((o) => o.id));
         this.selectedIds.update((prev) => prev.filter((id) => visibleIds.has(id)));
@@ -477,6 +495,85 @@ export class SalesComponent implements OnInit {
       confirmLabel: 'Sí, cancelar pedido',
       cancelLabel: 'No',
       onConfirm: () => this.onCancelOrder(order),
+    });
+  }
+
+  requestDeleteOrder(order: SaleOrder): void {
+    this.pendingConfirmation.set({
+      title: 'Eliminar pedido de venta',
+      message: `¿Estás seguro de que querés eliminar definitivamente el pedido ${order.order_number} de "${order.customer_name}"? No se devolverá ni modificará el stock.`,
+      confirmLabel: 'Sí, eliminar pedido',
+      cancelLabel: 'No',
+      onConfirm: () => this.onDeleteOrder(order),
+    });
+  }
+
+  onDeleteOrder(order: SaleOrder): void {
+    if (this.isSubmitting()) {
+      return;
+    }
+    this.isSubmitting.set(true);
+    this.salesApi.deleteOrder(order.id).subscribe({
+      next: () => {
+        this.isSubmitting.set(false);
+        this.orders.update((prev) => prev.filter((o) => o.id !== order.id));
+        this.selectedIds.update((prev) => prev.filter((id) => id !== order.id));
+        this.selectedInvoices.update((prev) => prev.filter((inv) => inv.id !== order.id));
+        this.loadReferenceData();
+        this.setFeedback(
+          `Pedido ${order.order_number} eliminado definitivamente (sin modificar el stock).`,
+          false,
+        );
+      },
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        this.handleHttpError(err, 'No se pudo eliminar el pedido de venta.');
+      },
+    });
+  }
+
+  requestBatchDeleteOrders(): void {
+    const count = this.selectedIds().length;
+    if (count === 0) {
+      return;
+    }
+    this.pendingConfirmation.set({
+      title: 'Eliminar pedidos de venta seleccionados',
+      message: `¿Estás seguro de que querés eliminar definitivamente los ${count} pedido(s) seleccionados? No se devolverá ni modificará el stock.`,
+      confirmLabel: 'Sí, eliminar seleccionados',
+      cancelLabel: 'No',
+      onConfirm: () => this.onBatchDeleteOrders(),
+    });
+  }
+
+  onBatchDeleteOrders(): void {
+    const ids = this.selectedIds();
+    if (ids.length === 0 || this.isSubmitting()) {
+      return;
+    }
+    this.isSubmitting.set(true);
+    this.salesApi.batchDeleteOrders(ids).subscribe({
+      next: (res) => {
+        this.isSubmitting.set(false);
+        this.clearSelection();
+        this.loadOrders();
+        this.loadReferenceData();
+        if (res.skipped.length > 0) {
+          this.setFeedback(
+            `Se eliminaron ${res.deleted_count} pedido(s) sin devolver stock. Omitidos con CAE fiscal: ${res.skipped.join(', ')}.`,
+            false,
+          );
+        } else {
+          this.setFeedback(
+            `${res.deleted_count} pedido(s) de venta eliminados definitivamente (sin modificar stock).`,
+            false,
+          );
+        }
+      },
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        this.handleHttpError(err, 'No se pudieron eliminar los pedidos seleccionados.');
+      },
     });
   }
 
@@ -797,6 +894,9 @@ export class SalesComponent implements OnInit {
     if (clean.length < 2) {
       return;
     }
+    const defaultMargin = Number(
+      this.settingsApi.cachedSettings()?.default_margin_percent ?? 30,
+    );
     this.catalogApi
       .createProduct({
         name: clean,
@@ -805,7 +905,7 @@ export class SalesComponent implements OnInit {
         initial_stock: 0,
         cost_price_1: 0,
         cost_price_2: null,
-        margin_percent: 30,
+        margin_percent: defaultMargin,
         sale_price: 0,
       })
       .subscribe({
@@ -853,7 +953,9 @@ export class SalesComponent implements OnInit {
     );
   }
 
-  onSubmitOrder(initialStatus: OrderDeliveryStatus = 'DRAFT'): void {
+  onSubmitOrder(
+    initialStatus: OrderDeliveryStatus = this.defaultInitialOrderStatus(),
+  ): void {
     if (!this.canSaveOrder()) {
       return;
     }

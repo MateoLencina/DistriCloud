@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { TaxCondition } from '../fiscal/fiscal.models';
 import {
+  BatchDeletePurchaseOrdersResult,
   BatchPurchaseOperationResult,
   CreatePurchaseOrderRequest,
   PurchaseOrder,
@@ -104,6 +105,17 @@ export class PurchasesApiService {
 
   cancelOrder(orderId: string): Observable<PurchaseOrder> {
     return this.http.post<PurchaseOrder>(`${this.baseUrl}/purchase-orders/${orderId}/cancel`, {});
+  }
+
+  deleteOrder(orderId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/purchase-orders/${orderId}`);
+  }
+
+  batchDeleteOrders(orderIds: string[]): Observable<BatchDeletePurchaseOrdersResult> {
+    return this.http.post<BatchDeletePurchaseOrdersResult>(
+      `${this.baseUrl}/purchase-orders/batch/delete`,
+      { order_ids: orderIds },
+    );
   }
 
   registerPayment(

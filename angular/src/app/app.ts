@@ -2,6 +2,8 @@ import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angula
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from './core/auth/auth.service';
 import { SystemApiService } from './core/services/system-api.service';
+import { SettingsApiService } from './core/settings/settings-api.service';
+import { ThemeService } from './core/theme/theme.service';
 
 export type ApiConnectionState = 'online' | 'waking' | 'offline';
 
@@ -13,10 +15,11 @@ export type ApiConnectionState = 'online' | 'waking' | 'offline';
 })
 export class App implements OnInit {
   readonly auth = inject(AuthService);
+  readonly theme = inject(ThemeService);
+  readonly settingsApi = inject(SettingsApiService);
   private readonly systemApi = inject(SystemApiService);
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly brandName = 'DistriCloud';
   readonly apiState = signal<ApiConnectionState>('waking');
   readonly apiConnected = computed(() => this.apiState() === 'online');
 

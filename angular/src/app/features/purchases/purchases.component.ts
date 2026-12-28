@@ -23,6 +23,7 @@ import {
   Supplier,
 } from '../../core/purchases/purchases.models';
 import { computeNetLineTotal } from '../../core/sales/sales.models';
+import { SettingsApiService } from '../../core/settings/settings-api.service';
 import {
   ConfirmDialogComponent,
   ConfirmDialogState,
@@ -83,10 +84,18 @@ export class PurchasesComponent implements OnInit {
   private readonly catalogApi = inject(CatalogApiService);
   private readonly cashApi = inject(CashApiService);
   private readonly fiscalApi = inject(FiscalApiService);
+  private readonly settingsApi = inject(SettingsApiService);
 
   readonly suppliers = signal<Supplier[]>([]);
   readonly products = signal<Product[]>([]);
   readonly cashAccounts = signal<CashAccount[]>([]);
+  readonly activeCashAccounts = computed(() => {
+    const active = this.cashAccounts().filter((a) => a.is_active);
+    return active.length > 0 ? active : this.cashAccounts();
+  });
+  readonly defaultInitialOrderStatus = computed<OrderDeliveryStatus>(
+    () => this.settingsApi.cachedSettings()?.default_order_initial_status ?? 'DRAFT',
+  );
   readonly orders = signal<PurchaseOrder[]>([]);
 
   readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
@@ -317,11 +326,16 @@ export class PurchasesComponent implements OnInit {
       next: (accs) => {
         this.cashAccounts.set(accs);
         if (accs.length > 0) {
-          if (!this.paymentAccountId) {
-            this.paymentAccountId = accs[0].id;
+          const active = accs.filter((a) => a.is_active);
+          const pool = active.length > 0 ? active : accs;
+          const preferredId = this.settingsApi.cachedSettings()?.default_cash_account_id;
+          const defaultId =
+            preferredId && pool.some((a) => a.id === preferredId) ? preferredId : pool[0].id;
+          if (!this.paymentAccountId || !pool.some((a) => a.id === this.paymentAccountId)) {
+            this.paymentAccountId = defaultId;
           }
-          if (!this.batchCashAccountId) {
-            this.batchCashAccountId = accs[0].id;
+          if (!this.batchCashAccountId || !pool.some((a) => a.id === this.batchCashAccountId)) {
+            this.batchCashAccountId = defaultId;
           }
         }
       },
@@ -351,7 +365,11 @@ export class PurchasesComponent implements OnInit {
 
     this.purchasesApi.listOrders(filters).subscribe({
       next: (list) => {
-        const activeList = list.filter((o) => o.delivery_status !== 'CANCELLED');
+        const hideCancelled =
+          this.settingsApi.cachedSettings()?.hide_cancelled_orders_by_default ?? true;
+        const activeList = hideCancelled
+          ? list.filter((o) => o.delivery_status !== 'CANCELLED')
+          : list;
         this.orders.set(activeList);
         const visibleIds = new Set(activeList.map((o) => o.id));
         this.selectedIds.update((prev) => prev.filter((id) => visibleIds.has(id)));
@@ -477,6 +495,76 @@ export class PurchasesComponent implements OnInit {
       confirmLabel: 'Sí, cancelar pedido',
       cancelLabel: 'No',
       onConfirm: () => this.onCancelOrder(order),
+    });
+  }
+
+  requestDeleteOrder(order: PurchaseOrder): void {
+    this.pendingConfirmation.set({
+      title: 'Eliminar pedido de compra',
+      message: `¿Estás seguro de que querés eliminar definitivamente el pedido ${order.order_number} de "${order.supplier_name}"? No se devolverá ni modificará el stock.`,
+      confirmLabel: 'Sí, eliminar pedido',
+      cancelLabel: 'No',
+      onConfirm: () => this.onDeleteOrder(order),
+    });
+  }
+
+  onDeleteOrder(order: PurchaseOrder): void {
+    if (this.isSubmitting()) {
+      return;
+    }
+    this.isSubmitting.set(true);
+    this.purchasesApi.deleteOrder(order.id).subscribe({
+      next: () => {
+        this.isSubmitting.set(false);
+        this.orders.update((prev) => prev.filter((o) => o.id !== order.id));
+        this.selectedIds.update((prev) => prev.filter((id) => id !== order.id));
+        this.selectedInvoices.update((prev) => prev.filter((inv) => inv.id !== order.id));
+        this.setFeedback(
+          `Pedido ${order.order_number} eliminado definitivamente (sin modificar el stock).`,
+          false,
+        );
+      },
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        this.handleHttpError(err, 'No se pudo eliminar el pedido de compra.');
+      },
+    });
+  }
+
+  requestBatchDeleteOrders(): void {
+    const count = this.selectedIds().length;
+    if (count === 0) {
+      return;
+    }
+    this.pendingConfirmation.set({
+      title: 'Eliminar pedidos de compra seleccionados',
+      message: `¿Estás seguro de que querés eliminar definitivamente los ${count} pedido(s) seleccionados? No se devolverá ni modificará el stock.`,
+      confirmLabel: 'Sí, eliminar seleccionados',
+      cancelLabel: 'No',
+      onConfirm: () => this.onBatchDeleteOrders(),
+    });
+  }
+
+  onBatchDeleteOrders(): void {
+    const ids = this.selectedIds();
+    if (ids.length === 0 || this.isSubmitting()) {
+      return;
+    }
+    this.isSubmitting.set(true);
+    this.purchasesApi.batchDeleteOrders(ids).subscribe({
+      next: (res) => {
+        this.isSubmitting.set(false);
+        this.clearSelection();
+        this.loadOrders();
+        this.setFeedback(
+          `${res.deleted_count} pedido(s) de compra eliminados definitivamente (sin modificar stock).`,
+          false,
+        );
+      },
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        this.handleHttpError(err, 'No se pudieron eliminar los pedidos seleccionados.');
+      },
     });
   }
 
@@ -776,6 +864,9 @@ export class PurchasesComponent implements OnInit {
     if (clean.length < 2) {
       return;
     }
+    const defaultMargin = Number(
+      this.settingsApi.cachedSettings()?.default_margin_percent ?? 30,
+    );
     this.catalogApi
       .createProduct({
         name: clean,
@@ -784,7 +875,7 @@ export class PurchasesComponent implements OnInit {
         initial_stock: 0,
         cost_price_1: 0,
         cost_price_2: null,
-        margin_percent: 30,
+        margin_percent: defaultMargin,
         sale_price: 0,
       })
       .subscribe({
@@ -832,7 +923,9 @@ export class PurchasesComponent implements OnInit {
     );
   }
 
-  onSubmitOrder(initialStatus: OrderDeliveryStatus = 'DRAFT'): void {
+  onSubmitOrder(
+    initialStatus: OrderDeliveryStatus = this.defaultInitialOrderStatus(),
+  ): void {
     if (!this.canSaveOrder()) {
       return;
     }

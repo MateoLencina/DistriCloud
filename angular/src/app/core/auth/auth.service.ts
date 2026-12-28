@@ -8,6 +8,7 @@ import {
   LoginRequest,
   TokenResponse,
   UserProfile,
+  UserRole,
 } from './auth.models';
 
 const TOKEN_STORAGE_KEY = 'districloud_access_token';
@@ -53,6 +54,29 @@ export class AuthService {
 
   createUser(payload: CreateUserRequest): Observable<UserProfile> {
     return this.http.post<UserProfile>(`${this.baseUrl}/users`, payload);
+  }
+
+  updateOwnProfile(fullName: string): Observable<UserProfile> {
+    return this.http.put<UserProfile>(`${this.baseUrl}/me`, { full_name: fullName }).pipe(
+      tap((profile) => {
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(profile));
+        this.userSignal.set(profile);
+      }),
+    );
+  }
+
+  changeOwnPassword(currentPassword: string, newPassword: string): Observable<UserProfile> {
+    return this.http.put<UserProfile>(`${this.baseUrl}/me/password`, {
+      current_password: currentPassword,
+      new_password: newPassword,
+    });
+  }
+
+  adminUpdateUser(
+    userId: string,
+    payload: { full_name?: string; role?: UserRole; is_active?: boolean },
+  ): Observable<UserProfile> {
+    return this.http.patch<UserProfile>(`${this.baseUrl}/users/${userId}`, payload);
   }
 
   logout(redirectToLogin = true): void {
