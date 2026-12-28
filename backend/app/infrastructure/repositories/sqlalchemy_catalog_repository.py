@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.domain.entities.catalog import Category, Product, StockMovement
@@ -47,6 +47,15 @@ class SqlAlchemyCategoryRepository:
         self._session.commit()
         self._session.refresh(model)
         return model.to_entity()
+
+    def delete(self, category_id: UUID) -> None:
+        self._session.execute(
+            update(ProductModel)
+            .where(ProductModel.category_id == category_id)
+            .values(category_id=None)
+        )
+        self._session.execute(delete(CategoryModel).where(CategoryModel.id == category_id))
+        self._session.commit()
 
 
 class SqlAlchemyProductRepository:

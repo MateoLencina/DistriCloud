@@ -257,5 +257,25 @@ describe('CatalogComponent', () => {
     cost2Btn.click();
     fixture.detectChanges();
     expect(component.sortedProducts().map((p) => p.id)).toEqual(['p1', 'p2', 'p10']);
+
+    // Al tocar Eliminar en un producto aparece el cartel de confirmación (Sí / No) antes de borrar
+    component.requestDeleteProduct(component.sortedProducts()[0]);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.textContent).toContain('¿Estás seguro de que querés eliminar este producto');
+
+    // Elegir "No" cierra el cartel sin disparar ningún DELETE HTTP
+    (host.querySelector('.btn-cancel-dlg') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(component.pendingConfirmation()).toBeNull();
+
+    // Tocar Eliminar de nuevo y confirmar con "Sí, eliminar" dispara el DELETE HTTP
+    component.requestDeleteProduct(component.sortedProducts()[0]);
+    fixture.detectChanges();
+    (host.querySelector('.btn-confirm-dlg') as HTMLButtonElement).click();
+    const delProdReq = httpMock.expectOne('http://localhost:8000/api/v1/products/p1');
+    expect(delProdReq.request.method).toBe('DELETE');
+    delProdReq.flush(null);
+    expect(component.products().length).toBe(2);
   });
 });

@@ -28,6 +28,10 @@ export class CatalogApiService {
     return this.http.post<Category>(`${this.baseUrl}/categories`, payload);
   }
 
+  deleteCategory(categoryId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/categories/${categoryId}`);
+  }
+
   listProducts(filters?: { categoryId?: string; search?: string }): Observable<Product[]> {
     let params = new HttpParams();
     if (filters?.categoryId) {

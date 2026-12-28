@@ -11,6 +11,7 @@ import {
   ArgentineInvoiceType,
   FiscalProfile,
   TaxCondition,
+  taxConditionLabel,
 } from '../../core/fiscal/fiscal.models';
 import { PurchasesApiService } from '../../core/purchases/purchases-api.service';
 import {
@@ -22,6 +23,10 @@ import {
   Supplier,
 } from '../../core/purchases/purchases.models';
 import { computeNetLineTotal } from '../../core/sales/sales.models';
+import {
+  ConfirmDialogComponent,
+  ConfirmDialogState,
+} from '../../shared/confirm-dialog.component';
 import {
   InvoiceViewerData,
   OrderInvoiceViewerComponent,
@@ -59,6 +64,7 @@ function toIsoDate(d: Date): string {
     FormsModule,
     CurrencyPipe,
     DatePipe,
+    ConfirmDialogComponent,
     StockAvailabilityBadgeComponent,
     OrderInvoiceViewerComponent,
     ProductAutocompleteComponent,
@@ -79,8 +85,10 @@ export class PurchasesComponent implements OnInit {
 
   readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
   readonly isSubmitting = signal(false);
+  readonly pendingConfirmation = signal<ConfirmDialogState | null>(null);
 
   readonly showSupplierForm = signal(false);
+  readonly editingSupplierId = signal<string | null>(null);
   newSupplierName = '';
   newSupplierTaxId = '';
   newSupplierTaxCondition: '' | TaxCondition = '';
@@ -352,6 +360,72 @@ export class PurchasesComponent implements OnInit {
     this.selectedIds.set([]);
   }
 
+  executeConfirmedAction(): void {
+    const state = this.pendingConfirmation();
+    this.pendingConfirmation.set(null);
+    state?.onConfirm();
+  }
+
+  dismissConfirmation(): void {
+    this.pendingConfirmation.set(null);
+  }
+
+  openNewSupplierForm(): void {
+    this.editingSupplierId.set(null);
+    this.newSupplierName = '';
+    this.newSupplierTaxId = '';
+    this.newSupplierTaxCondition = '';
+    this.showSupplierForm.set(true);
+  }
+
+  openEditSupplierForm(sup: Supplier): void {
+    this.editingSupplierId.set(sup.id);
+    this.newSupplierName = sup.name;
+    this.newSupplierTaxId = sup.tax_id ?? '';
+    this.newSupplierTaxCondition = sup.tax_condition ?? '';
+    this.showSupplierForm.set(true);
+  }
+
+  requestDeleteSupplier(sup: Supplier): void {
+    this.pendingConfirmation.set({
+      title: 'Eliminar proveedor',
+      message: `¿Estás seguro de que querés eliminar al proveedor "${sup.name}"?`,
+      confirmLabel: 'Sí, eliminar',
+      cancelLabel: 'No',
+      onConfirm: () => this.onDeleteSupplier(sup),
+    });
+  }
+
+  onDeleteSupplier(sup: Supplier): void {
+    this.purchasesApi.deleteSupplier(sup.id).subscribe({
+      next: () => {
+        this.suppliers.update((prev) => prev.filter((s) => s.id !== sup.id));
+        if (this.selectedSupplierId === sup.id) {
+          this.selectedSupplierId = this.suppliers()[0]?.id ?? '';
+        }
+        if (this.filterSupplierId === sup.id) {
+          this.filterSupplierId = '';
+        }
+        this.setFeedback(`Proveedor '${sup.name}' eliminado.`, false);
+      },
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudo eliminar el proveedor.'),
+    });
+  }
+
+  requestCancelOrder(order: PurchaseOrder): void {
+    this.pendingConfirmation.set({
+      title: 'Cancelar pedido de compra',
+      message: `¿Estás seguro de que querés cancelar el pedido ${order.order_number} de "${order.supplier_name}"?`,
+      confirmLabel: 'Sí, cancelar pedido',
+      cancelLabel: 'No',
+      onConfirm: () => this.onCancelOrder(order),
+    });
+  }
+
+  formatTaxCond(cond?: TaxCondition | null): string {
+    return cond ? taxConditionLabel(cond) : '—';
+  }
+
   onBatchConfirm(): void {
     const ids = this.selectedIds();
     if (ids.length === 0 || this.isSubmitting()) {
@@ -437,26 +511,38 @@ export class PurchasesComponent implements OnInit {
     if (clean.length < 2) {
       return;
     }
-    this.purchasesApi
-      .createSupplier(
-        clean,
-        this.newSupplierTaxId.trim() || null,
-        this.newSupplierTaxCondition || null,
-      )
-      .subscribe({
-        next: (created) => {
-          this.suppliers.update((prev) =>
-            [...prev, created].sort((a, b) => a.name.localeCompare(b.name)),
-          );
-          this.selectedSupplierId = created.id;
-          this.newSupplierName = '';
-          this.newSupplierTaxId = '';
-          this.newSupplierTaxCondition = '';
-          this.showSupplierForm.set(false);
-          this.setFeedback(`Proveedor '${created.name}' registrado.`, false);
-        },
-        error: (err: unknown) => this.handleHttpError(err, 'No se pudo registrar el proveedor.'),
-      });
+    const editId = this.editingSupplierId();
+    const req$ = editId
+      ? this.purchasesApi.renameSupplier(
+          editId,
+          clean,
+          this.newSupplierTaxId.trim() || null,
+          this.newSupplierTaxCondition || null,
+        )
+      : this.purchasesApi.createSupplier(
+          clean,
+          this.newSupplierTaxId.trim() || null,
+          this.newSupplierTaxCondition || null,
+        );
+
+    req$.subscribe({
+      next: (saved) => {
+        this.suppliers.update((prev) => {
+          const filtered = prev.filter((s) => s.id !== saved.id);
+          return [...filtered, saved].sort((a, b) => a.name.localeCompare(b.name));
+        });
+        this.selectedSupplierId = saved.id;
+        this.editingSupplierId.set(null);
+        this.newSupplierName = '';
+        this.newSupplierTaxId = '';
+        this.newSupplierTaxCondition = '';
+        this.setFeedback(
+          editId ? `Proveedor '${saved.name}' actualizado.` : `Proveedor '${saved.name}' registrado.`,
+          false,
+        );
+      },
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudo guardar el proveedor.'),
+    });
   }
 
   openNewOrderForm(): void {

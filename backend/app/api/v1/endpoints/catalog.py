@@ -49,6 +49,20 @@ def create_category(
     return service.create_category(payload)
 
 
+@router.delete(
+    "/categories/{category_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar una categoría de productos (los productos quedan Sin categoría)",
+)
+def delete_category(
+    category_id: UUID,
+    _current_user: CurrentUserDep,
+    service: CatalogServiceDep,
+) -> Response:
+    service.delete_category(category_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get(
     "/products",
     response_model=list[ProductResponseDto],

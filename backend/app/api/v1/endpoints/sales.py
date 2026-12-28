@@ -4,7 +4,7 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import CurrentUserDep, SalesServiceDep
 from app.application.dtos.sales_dto import (
@@ -61,6 +61,20 @@ def update_customer(
     service: SalesServiceDep,
 ) -> CustomerResponseDto:
     return service.update_customer(customer_id, payload)
+
+
+@router.delete(
+    "/customers/{customer_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar un cliente sin pedidos de venta activos",
+)
+def delete_customer(
+    customer_id: UUID,
+    _current_user: CurrentUserDep,
+    service: SalesServiceDep,
+) -> Response:
+    service.delete_customer(customer_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

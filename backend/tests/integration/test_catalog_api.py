@@ -137,3 +137,13 @@ def test_catalog_import_export_and_delete_endpoints_end_to_end(
     del_resp = client.delete(f"/api/v1/products/{product_id}", headers=headers)
     assert del_resp.status_code == 204
     assert len(client.get("/api/v1/products", headers=headers).json()) == 2
+
+    # Eliminar una categoría deja los productos asociados como "Sin categoría"
+    cats = client.get("/api/v1/categories", headers=headers).json()
+    farmacia_cat = next(c for c in cats if c["name"] == "Farmacia")
+    del_cat = client.delete(f"/api/v1/categories/{farmacia_cat['id']}", headers=headers)
+    assert del_cat.status_code == 204
+    prods_after_cat = client.get("/api/v1/products", headers=headers).json()
+    agua_prod = next(p for p in prods_after_cat if p["name"] == "Agua oxigenada")
+    assert agua_prod["category_id"] is None
+    assert agua_prod["category_name"] == "Sin categoría"

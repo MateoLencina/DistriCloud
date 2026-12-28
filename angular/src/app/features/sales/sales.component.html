@@ -33,6 +33,18 @@
     </div>
   </header>
 
+  @if (pendingConfirmation(); as dlg) {
+    <app-confirm-dialog
+      [title]="dlg.title"
+      [message]="dlg.message"
+      [confirmLabel]="dlg.confirmLabel ?? 'Sí, eliminar'"
+      [cancelLabel]="dlg.cancelLabel ?? 'No'"
+      [busy]="isSubmitting()"
+      (confirmed)="executeConfirmedAction()"
+      (cancelled)="dismissConfirmation()"
+    />
+  }
+
   @if (feedback(); as msg) {
     <div class="feedback-banner no-print" [class.error]="msg.isError" role="status">
       <span>{{ msg.text }}</span>
@@ -148,6 +160,14 @@
               <td class="num">
                 <button type="button" class="btn-mini" (click)="openEditCustomerForm(cust)">
                   Editar
+                </button>
+                <button
+                  type="button"
+                  class="btn-mini danger"
+                  style="margin-left: 0.35rem"
+                  (click)="requestDeleteCustomer(cust)"
+                >
+                  Eliminar
                 </button>
               </td>
             </tr>
@@ -668,7 +688,7 @@
                     (ord.delivery_status === 'DRAFT' || ord.delivery_status === 'CONFIRMED') &&
                     ord.paid_amount === '0.00'
                   ) {
-                    <button type="button" class="btn-mini danger" (click)="onCancelOrder(ord)">
+                    <button type="button" class="btn-mini danger" (click)="requestCancelOrder(ord)">
                       Cancelar
                     </button>
                   }

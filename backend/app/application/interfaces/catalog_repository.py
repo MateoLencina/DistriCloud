@@ -17,6 +17,8 @@ class CategoryRepository(Protocol):
 
     def save(self, category: Category) -> Category: ...
 
+    def delete(self, category_id: UUID) -> None: ...
+
 
 class ProductRepository(Protocol):
     """Repositorio del catálogo de productos."""

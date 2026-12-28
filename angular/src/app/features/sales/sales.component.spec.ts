@@ -260,5 +260,22 @@ describe('SalesComponent', () => {
     expect(host.textContent).toContain('75123456789012');
     expect(host.textContent).toContain('Comprobante Autorizado — ARCA');
     expect(host.querySelector('svg.arca-qr')).not.toBeNull();
+
+    // Confirmación antes de eliminar un cliente
+    component.requestDeleteCustomer({
+      id: 'c-del',
+      name: 'Kiosco Temporal',
+      address: null,
+      phone: null,
+      email: null,
+      pending_balance: '0.00',
+      created_at: '2026-12-28T10:00:00Z',
+    });
+    fixture.detectChanges();
+    expect(host.textContent).toContain('¿Estás seguro de que querés eliminar al cliente');
+    (host.querySelector('.btn-confirm-dlg') as HTMLButtonElement).click();
+    const delCustReq = httpMock.expectOne('http://localhost:8000/api/v1/customers/c-del');
+    expect(delCustReq.request.method).toBe('DELETE');
+    delCustReq.flush(null);
   });
 });

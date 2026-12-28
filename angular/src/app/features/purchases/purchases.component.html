@@ -18,15 +18,27 @@
       <button
         type="button"
         class="btn-secondary"
-        (click)="showSupplierForm.set(!showSupplierForm())"
+        (click)="showSupplierForm() ? showSupplierForm.set(false) : openNewSupplierForm()"
       >
-        + Nuevo Proveedor
+        Proveedores ({{ suppliers().length }})
       </button>
       <button type="button" class="btn-primary" (click)="openNewOrderForm()">
         + Nuevo Pedido de Compra
       </button>
     </div>
   </header>
+
+  @if (pendingConfirmation(); as dlg) {
+    <app-confirm-dialog
+      [title]="dlg.title"
+      [message]="dlg.message"
+      [confirmLabel]="dlg.confirmLabel ?? 'Sí, eliminar'"
+      [cancelLabel]="dlg.cancelLabel ?? 'No'"
+      [busy]="isSubmitting()"
+      (confirmed)="executeConfirmedAction()"
+      (cancelled)="dismissConfirmation()"
+    />
+  }
 
   @if (feedback(); as msg) {
     <div class="feedback-banner no-print" [class.error]="msg.isError" role="status">
@@ -37,6 +49,10 @@
 
   @if (showSupplierForm()) {
     <section class="panel-card no-print">
+      <div class="panel-top">
+        <h2>{{ editingSupplierId() ? 'Editar Proveedor' : 'Proveedores Registrados y Alta' }}</h2>
+        <button type="button" class="btn-link" (click)="showSupplierForm.set(false)">Cerrar</button>
+      </div>
       <form class="inline-row" (ngSubmit)="onCreateSupplier()">
         <label for="sup_name">Proveedor *:</label>
         <input
@@ -59,9 +75,49 @@
           <option value="EXENTO">Exento</option>
         </select>
         <button type="submit" class="btn-primary" [disabled]="newSupplierName.trim().length < 2">
-          Guardar proveedor
+          {{ editingSupplierId() ? 'Actualizar proveedor' : 'Guardar proveedor' }}
         </button>
+        @if (editingSupplierId()) {
+          <button type="button" class="btn-secondary" (click)="openNewSupplierForm()">
+            Cancelar edición
+          </button>
+        }
       </form>
+
+      @if (suppliers().length > 0) {
+        <table class="erp-table" style="margin-top: 0.9rem">
+          <thead>
+            <tr>
+              <th>Proveedor</th>
+              <th>CUIT</th>
+              <th>Condición IVA</th>
+              <th class="num">Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (sup of suppliers(); track sup.id) {
+              <tr>
+                <td class="strong">{{ sup.name }}</td>
+                <td>{{ sup.tax_id || '—' }}</td>
+                <td>{{ formatTaxCond(sup.tax_condition) }}</td>
+                <td class="num">
+                  <button type="button" class="btn-mini" (click)="openEditSupplierForm(sup)">
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-mini danger"
+                    style="margin-left: 0.35rem"
+                    (click)="requestDeleteSupplier(sup)"
+                  >
+                    Eliminar
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
     </section>
   }
 
@@ -563,7 +619,7 @@
                     (ord.delivery_status === 'DRAFT' || ord.delivery_status === 'CONFIRMED') &&
                     ord.paid_amount === '0.00'
                   ) {
-                    <button type="button" class="btn-mini danger" (click)="onCancelOrder(ord)">
+                    <button type="button" class="btn-mini danger" (click)="requestCancelOrder(ord)">
                       Cancelar
                     </button>
                   }

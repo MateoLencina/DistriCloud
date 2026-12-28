@@ -27,13 +27,25 @@
         class="btn-secondary"
         (click)="showCategoryForm.set(!showCategoryForm())"
       >
-        + Nueva Categoría
+        Categorías ({{ categories().length }})
       </button>
       <button type="button" class="btn-primary" (click)="openNewProductForm()">
         + Nuevo Producto
       </button>
     </div>
   </header>
+
+  @if (pendingConfirmation(); as dlg) {
+    <app-confirm-dialog
+      [title]="dlg.title"
+      [message]="dlg.message"
+      [confirmLabel]="dlg.confirmLabel ?? 'Sí, eliminar'"
+      [cancelLabel]="dlg.cancelLabel ?? 'No'"
+      [busy]="isDeleting()"
+      (confirmed)="executeConfirmedAction()"
+      (cancelled)="dismissConfirmation()"
+    />
+  }
 
   @if (feedback(); as msg) {
     <div class="feedback-banner" [class.error]="msg.isError" role="status">
@@ -91,7 +103,28 @@
         <button type="submit" class="btn-primary" [disabled]="newCategoryName.trim().length < 2">
           Guardar categoría
         </button>
+        <button type="button" class="btn-close" (click)="showCategoryForm.set(false)">
+          Cerrar
+        </button>
       </form>
+
+      @if (categories().length > 0) {
+        <div class="category-chips-row">
+          @for (cat of categories(); track cat.id) {
+            <span class="category-chip">
+              <span>{{ cat.name }}</span>
+              <button
+                type="button"
+                class="chip-del-btn"
+                [title]="'Eliminar categoría ' + cat.name"
+                (click)="requestDeleteCategory(cat)"
+              >
+                ✕
+              </button>
+            </span>
+          }
+        </div>
+      }
     </section>
   }
 
@@ -242,7 +275,7 @@
             type="button"
             class="btn-mini danger"
             [disabled]="isDeleting()"
-            (click)="onBatchDeleteSelected()"
+            (click)="requestBatchDeleteSelected()"
           >
             Eliminar seleccionados ({{ selectedIds().length }})
           </button>
@@ -415,7 +448,7 @@
                   type="button"
                   class="btn-mini danger"
                   [disabled]="isDeleting()"
-                  (click)="onDeleteProduct(prod)"
+                  (click)="requestDeleteProduct(prod)"
                 >
                   Eliminar
                 </button>
