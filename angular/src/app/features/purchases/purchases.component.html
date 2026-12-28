@@ -415,45 +415,108 @@
   }
 
   @if (payingOrder(); as targetOrder) {
-    <section class="panel-card payment-border no-print">
-      <div class="panel-top">
-        <h2>
-          Registrar Pago {{ targetOrder.order_number }} — {{ targetOrder.supplier_name }} (Pendiente:
-          {{ targetOrder.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }})
-        </h2>
-        <button type="button" class="btn-link" (click)="payingOrder.set(null)">Cerrar</button>
-      </div>
+    <div class="erp-modal-backdrop no-print" (click)="onPaymentBackdrop($event)">
+      <section
+        class="erp-modal-card payment-modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="purchase-pay-modal-title"
+      >
+        <div class="panel-top">
+          <h2 id="purchase-pay-modal-title">
+            Registrar Pago — {{ targetOrder.order_number }} ({{ targetOrder.supplier_name }})
+          </h2>
+          <button
+            type="button"
+            class="btn-link"
+            [disabled]="isSubmitting()"
+            (click)="payingOrder.set(null)"
+          >
+            ✕ Cerrar
+          </button>
+        </div>
 
-      <form class="inline-row" (ngSubmit)="onSubmitPayment()">
-        <label for="pay_acc">Pagar desde:</label>
-        <select id="pay_acc" [(ngModel)]="paymentAccountId" name="paymentAccountId">
-          @for (acc of cashAccounts(); track acc.id) {
-            <option [value]="acc.id">{{ acc.name }}</option>
+        <div class="payment-summary-box">
+          <div>
+            Total pedido:
+            <strong>
+              {{ targetOrder.total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+            </strong>
+          </div>
+          @if (targetOrder.paid_amount !== '0.00') {
+            <div>
+              Ya pagado:
+              <strong>
+                {{ targetOrder.paid_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </strong>
+            </div>
           }
-        </select>
+          <div>
+            Saldo pendiente:
+            <strong class="debt-text">
+              {{ targetOrder.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+            </strong>
+          </div>
+        </div>
 
-        <label for="pay_amt">Monto ($):</label>
-        <input
-          id="pay_amt"
-          type="number"
-          min="0.01"
-          step="0.01"
-          [(ngModel)]="paymentAmount"
-          name="paymentAmount"
-        />
+        <form class="payment-modal-fields" (ngSubmit)="onSubmitPayment()">
+          <div class="field">
+            <label for="pay_acc">Cuenta desde donde se paga</label>
+            <select id="pay_acc" [(ngModel)]="paymentAccountId" name="paymentAccountId">
+              @for (acc of cashAccounts(); track acc.id) {
+                <option [value]="acc.id">{{ acc.name }}</option>
+              }
+            </select>
+          </div>
 
-        <input
-          type="text"
-          [(ngModel)]="paymentNotes"
-          name="paymentNotes"
-          placeholder="Nota opcional"
-        />
+          <div class="field">
+            <label for="pay_amt">Monto abonado al proveedor ($)</label>
+            <input
+              id="pay_amt"
+              type="number"
+              min="0.01"
+              [max]="targetOrder.remaining_amount"
+              step="0.01"
+              [(ngModel)]="paymentAmount"
+              name="paymentAmount"
+            />
+            <p class="payment-hint">
+              Por defecto se carga el total del pedido. Si pagás un monto parcial, tipeá el importe
+              entregado (se registrará automáticamente en Gastos).
+            </p>
+          </div>
 
-        <button type="submit" class="btn-primary" [disabled]="paymentAmount <= 0 || isSubmitting()">
-          Confirmar Pago (-Caja)
-        </button>
-      </form>
-    </section>
+          <div class="field">
+            <label for="pay_notes">Nota (opcional)</label>
+            <input
+              id="pay_notes"
+              type="text"
+              [(ngModel)]="paymentNotes"
+              name="paymentNotes"
+              placeholder="Ej. Pago parcial / transferencia"
+            />
+          </div>
+
+          <div class="erp-modal-footer">
+            <button
+              type="button"
+              class="btn-secondary"
+              [disabled]="isSubmitting()"
+              (click)="payingOrder.set(null)"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              class="btn-primary"
+              [disabled]="paymentAmount <= 0 || isSubmitting()"
+            >
+              Confirmar Pago (-Caja)
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
   }
 
   <section class="panel-card no-print">
@@ -593,7 +656,7 @@
       </div>
     }
 
-    <div class="table-wrapper">
+    <div class="orders-table-wrapper">
       <table class="erp-table">
         <thead>
           <tr>
@@ -636,17 +699,6 @@
               >
                 <span>Proveedor</span>
                 <span class="sort-arrow">{{ orderSorter.icon('supplier_name') }}</span>
-              </button>
-            </th>
-            <th class="th-sortable" [attr.aria-sort]="orderSorter.ariaSort('products')">
-              <button
-                type="button"
-                class="sort-btn"
-                [class.active]="orderSorter.isActive('products')"
-                (click)="orderSorter.toggle('products')"
-              >
-                <span>Productos</span>
-                <span class="sort-arrow">{{ orderSorter.icon('products') }}</span>
               </button>
             </th>
             <th class="th-sortable" [attr.aria-sort]="orderSorter.ariaSort('delivery_status')">
@@ -704,13 +756,13 @@
                 <span class="sort-arrow">{{ orderSorter.icon('remaining_amount') }}</span>
               </button>
             </th>
-            <th>Acciones</th>
+            <th class="col-kebab" aria-label="Opciones del pedido"></th>
           </tr>
         </thead>
         <tbody>
           @if (orders().length === 0) {
             <tr>
-              <td colspan="11" class="empty-hint">
+              <td colspan="10" class="empty-hint">
                 No hay pedidos de compra para los filtros seleccionados.
               </td>
             </tr>
@@ -718,7 +770,7 @@
           @for (grp of orderGroups(); track grp.key) {
             @if (groupBy() !== 'NONE' && grp.orders.length > 0) {
               <tr class="odoo-group-row">
-                <td colspan="11">
+                <td colspan="10">
                   {{ grp.label }}
                   <span class="group-summary-meta">
                     ({{ grp.orders.length }} pedidos • Total:
@@ -729,8 +781,13 @@
               </tr>
             }
             @for (ord of grp.orders; track ord.id) {
-              <tr [class.row-selected]="isSelected(ord.id)">
-                <td class="col-check">
+              <tr
+                class="order-row-clickable"
+                [class.row-selected]="isSelected(ord.id)"
+                (click)="onOrderRowClick(ord)"
+                title="Clic para abrir el detalle del pedido"
+              >
+                <td class="col-check" (click)="$event.stopPropagation()">
                   <input
                     type="checkbox"
                     [checked]="isSelected(ord.id)"
@@ -742,15 +799,6 @@
                 </td>
                 <td>{{ ord.created_at | date: 'dd/MM/yyyy HH:mm' }}</td>
                 <td class="strong">{{ ord.supplier_name }}</td>
-                <td>
-                  @for (line of ord.lines; track line.id) {
-                    <div class="line-pill">
-                      {{ line.quantity }}x {{ line.product_name }} ({{
-                        line.unit_cost | currency: 'ARS' : 'symbol-narrow' : '1.0-2'
-                      }})
-                    </div>
-                  }
-                </td>
                 <td>
                   <span
                     class="badge"
@@ -779,40 +827,90 @@
                 <td class="num strong" [class.debt-text]="ord.remaining_amount !== '0.00'">
                   {{ ord.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
                 </td>
-                <td class="actions-cell">
-                  <button type="button" class="btn-mini" (click)="openInvoiceViewer(ord)">
-                    Imprimir
-                  </button>
-                  @if (ord.delivery_status === 'DRAFT' || ord.delivery_status === 'CONFIRMED') {
-                    <button type="button" class="btn-mini" (click)="openEditOrderForm(ord)">
-                      Editar
+                <td class="col-kebab" (click)="$event.stopPropagation()">
+                  <div class="kebab-wrap">
+                    <button
+                      type="button"
+                      class="kebab-btn"
+                      [class.open]="openActionMenuId() === ord.id"
+                      aria-label="Opciones del pedido"
+                      title="Opciones"
+                      (click)="toggleActionMenu($event, ord.id)"
+                    >
+                      ⋮
                     </button>
-                  }
-                  @if (ord.delivery_status === 'DRAFT') {
-                    <button type="button" class="btn-mini" (click)="onConfirmOrder(ord)">
-                      Confirmar
-                    </button>
-                  }
-                  @if (
-                    ord.delivery_status === 'DRAFT' || ord.delivery_status === 'CONFIRMED'
-                  ) {
-                    <button type="button" class="btn-mini primary" (click)="onDeliverOrder(ord)">
-                      Entregar (+Stock)
-                    </button>
-                  }
-                  @if (ord.delivery_status !== 'CANCELLED' && ord.payment_status !== 'PAID') {
-                    <button type="button" class="btn-mini" (click)="openPaymentPanel(ord)">
-                      Pagar (-Caja)
-                    </button>
-                  }
-                  @if (
-                    (ord.delivery_status === 'DRAFT' || ord.delivery_status === 'CONFIRMED') &&
-                    ord.paid_amount === '0.00'
-                  ) {
-                    <button type="button" class="btn-mini danger" (click)="requestCancelOrder(ord)">
-                      Cancelar
-                    </button>
-                  }
+
+                    @if (openActionMenuId() === ord.id) {
+                      <div class="kebab-menu" role="menu">
+                        @if (
+                          ord.delivery_status === 'DRAFT' || ord.delivery_status === 'CONFIRMED'
+                        ) {
+                          <button
+                            type="button"
+                            class="kebab-item"
+                            role="menuitem"
+                            (click)="openActionMenuId.set(null); openEditOrderForm(ord)"
+                          >
+                            Editar pedido
+                          </button>
+                        }
+                        <button
+                          type="button"
+                          class="kebab-item"
+                          role="menuitem"
+                          (click)="openActionMenuId.set(null); openInvoiceViewer(ord)"
+                        >
+                          Ver / Imprimir comprobante
+                        </button>
+                        @if (ord.delivery_status === 'DRAFT') {
+                          <button
+                            type="button"
+                            class="kebab-item"
+                            role="menuitem"
+                            (click)="openActionMenuId.set(null); onConfirmOrder(ord)"
+                          >
+                            Confirmar pedido
+                          </button>
+                        }
+                        @if (
+                          ord.delivery_status === 'DRAFT' || ord.delivery_status === 'CONFIRMED'
+                        ) {
+                          <button
+                            type="button"
+                            class="kebab-item highlight"
+                            role="menuitem"
+                            (click)="openActionMenuId.set(null); onDeliverOrder(ord)"
+                          >
+                            Entregar (+Stock)
+                          </button>
+                        }
+                        @if (ord.delivery_status !== 'CANCELLED' && ord.payment_status !== 'PAID') {
+                          <button
+                            type="button"
+                            class="kebab-item"
+                            role="menuitem"
+                            (click)="openActionMenuId.set(null); openPaymentPanel(ord)"
+                          >
+                            Registrar pago (-Caja)
+                          </button>
+                        }
+                        @if (
+                          (ord.delivery_status === 'DRAFT' ||
+                            ord.delivery_status === 'CONFIRMED') &&
+                          ord.paid_amount === '0.00'
+                        ) {
+                          <button
+                            type="button"
+                            class="kebab-item danger"
+                            role="menuitem"
+                            (click)="openActionMenuId.set(null); requestCancelOrder(ord)"
+                          >
+                            Cancelar pedido
+                          </button>
+                        }
+                      </div>
+                    }
+                  </div>
                 </td>
               </tr>
             }

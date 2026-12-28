@@ -379,6 +379,151 @@ body {
   border-top: 1px solid var(--dc-border);
 }
 
+/* Filas compactas de pedidos estilo Odoo + menú desplegable de 3 puntitos (⋮) */
+.orders-table-wrapper {
+  overflow: visible;
+  margin-top: 0.8rem;
+}
+
+@media (max-width: 960px) {
+  .orders-table-wrapper {
+    overflow-x: auto;
+  }
+}
+
+.order-row-clickable {
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.order-row-clickable:hover {
+  background-color: #f8fafc;
+}
+
+.order-row-clickable.row-selected:hover {
+  background-color: #f3e8ff;
+}
+
+.col-kebab {
+  width: 44px;
+  text-align: right !important;
+  padding: 0.35rem 0.4rem !important;
+}
+
+.kebab-wrap {
+  position: relative;
+  display: inline-block;
+}
+
+.kebab-btn {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--dc-muted);
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.kebab-btn:hover,
+.kebab-btn.open {
+  background: #f1f5f9;
+  border-color: var(--dc-border);
+  color: var(--dc-text);
+}
+
+.kebab-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 120;
+  min-width: 215px;
+  margin: 0;
+  padding: 0.35rem 0;
+  list-style: none;
+  background: #ffffff;
+  border: 1px solid var(--dc-border);
+  border-radius: 9px;
+  box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.2);
+  text-align: left;
+}
+
+.kebab-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.52rem 0.85rem;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--dc-text);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.kebab-item:hover:not(:disabled) {
+  background: #f3e8ff;
+  color: var(--dc-topbar-bg);
+}
+
+.kebab-item.highlight {
+  font-weight: 600;
+  color: #047857;
+}
+
+.kebab-item.danger {
+  color: #b91c1c;
+  border-top: 1px solid var(--dc-border);
+  margin-top: 0.2rem;
+  padding-top: 0.55rem;
+}
+
+.kebab-item.danger:hover:not(:disabled) {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+/* Modal compacto de Cobro / Pago */
+.erp-modal-card.payment-modal-card {
+  max-width: 500px;
+  border-top-color: var(--dc-accent);
+}
+
+.payment-summary-box {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 0.95rem;
+  margin: 0.85rem 0 1rem;
+  background: #f8fafc;
+  border: 1px solid var(--dc-border);
+  border-radius: 8px;
+  font-size: 0.85rem;
+}
+
+.payment-modal-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.payment-hint {
+  font-size: 0.78rem;
+  color: var(--dc-muted);
+  margin: 0;
+}
+
 .erp-modal-card.sale-top {
   border-top-color: var(--dc-sale);
 }

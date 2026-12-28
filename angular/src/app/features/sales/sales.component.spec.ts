@@ -309,6 +309,55 @@ describe('SalesComponent', () => {
     expect(putReq.request.method).toBe('PUT');
     expect(putReq.request.body.lines[0].quantity).toBe(7);
     putReq.flush({ ...editableOrder, total_amount: '7000.00' });
+    httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([editableOrder]);
+    httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([
+      {
+        id: 'c1',
+        name: 'Kiosco Centro',
+        address: null,
+        phone: null,
+        email: null,
+        pending_balance: '5000.00',
+        created_at: '2026-12-28T10:00:00Z',
+      },
+    ]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([
+      {
+        id: 'a1',
+        name: 'Caja (Efectivo)',
+        account_type: 'CASH',
+        current_balance: '0.00',
+        is_active: true,
+        created_at: '2026-12-28T10:00:00Z',
+      },
+    ]);
+    fixture.detectChanges();
+
+    // La tabla compacta ya no muestra columnas "Productos" ni "Acciones", y usa menú ⋮
+    const thTexts = Array.from(host.querySelectorAll('table.erp-table thead th')).map((th) =>
+      (th.textContent ?? '').trim(),
+    );
+    expect(thTexts.some((t) => t.includes('Productos'))).toBe(false);
+    expect(thTexts.some((t) => t.includes('Acciones'))).toBe(false);
+
+    const kebabBtn = host.querySelector('.kebab-btn') as HTMLButtonElement;
+    expect(kebabBtn).not.toBeNull();
+    kebabBtn.click();
+    fixture.detectChanges();
+    expect(host.querySelector('.kebab-menu')).not.toBeNull();
+
+    // Al elegir Registrar cobro, precarga por defecto el monto total (5000) y permite pago parcial
+    component.openCollectionPanel(editableOrder);
+    fixture.detectChanges();
+    expect(component.collectionAmount).toBe(5000);
+    component.collectionAmount = 2000;
+    component.onSubmitCollection();
+    const payReq = httpMock.expectOne(
+      'http://localhost:8000/api/v1/sale-orders/so-edit-1/payments',
+    );
+    expect(payReq.request.body.amount).toBe(2000);
+    payReq.flush({ ...editableOrder, paid_amount: '2000.00', remaining_amount: '3000.00' });
     httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);

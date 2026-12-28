@@ -112,6 +112,7 @@ export class PurchasesComponent implements OnInit {
 
   // Selección masiva con checkbox a la izquierda
   readonly selectedIds = signal<string[]>([]);
+  readonly openActionMenuId = signal<string | null>(null);
   batchCashAccountId = '';
 
   readonly lineProductInputs = viewChildren(ProductAutocompleteComponent);
@@ -166,7 +167,6 @@ export class PurchasesComponent implements OnInit {
     | 'order_number'
     | 'created_at'
     | 'supplier_name'
-    | 'products'
     | 'delivery_status'
     | 'payment_status'
     | 'total_amount'
@@ -177,8 +177,6 @@ export class PurchasesComponent implements OnInit {
       order_number: (a, b, f) => compareText(a.order_number, b.order_number) * f,
       created_at: (a, b, f) => compareText(a.created_at, b.created_at) * f,
       supplier_name: (a, b, f) => compareText(a.supplier_name, b.supplier_name) * f,
-      products: (a, b, f) =>
-        compareText(a.lines[0]?.product_name ?? '', b.lines[0]?.product_name ?? '') * f,
       delivery_status: (a, b, f) =>
         compareText(this.deliveryLabel(a.delivery_status), this.deliveryLabel(b.delivery_status)) *
         f,
@@ -658,13 +656,48 @@ export class PurchasesComponent implements OnInit {
     this.editingOrderNumber.set('');
   }
 
+  @HostListener('document:click')
+  onDocumentClick(): void {
+    if (this.openActionMenuId() !== null) {
+      this.openActionMenuId.set(null);
+    }
+  }
+
   @HostListener('document:keydown.escape')
   onEscapePressed(): void {
+    if (this.openActionMenuId() !== null) {
+      this.openActionMenuId.set(null);
+      return;
+    }
     if (this.pendingConfirmation()) {
+      return;
+    }
+    if (this.payingOrder() && !this.isSubmitting()) {
+      this.payingOrder.set(null);
       return;
     }
     if (this.showOrderForm() && !this.isSubmitting()) {
       this.closeOrderForm();
+    }
+  }
+
+  toggleActionMenu(event: MouseEvent, orderId: string): void {
+    event.stopPropagation();
+    this.openActionMenuId.update((curr) => (curr === orderId ? null : orderId));
+  }
+
+  onOrderRowClick(order: PurchaseOrder): void {
+    this.openActionMenuId.set(null);
+    if (order.delivery_status === 'DRAFT' || order.delivery_status === 'CONFIRMED') {
+      this.openEditOrderForm(order);
+    } else {
+      this.openInvoiceViewer(order);
+    }
+  }
+
+  onPaymentBackdrop(event: MouseEvent): void {
+    if (event.target === event.currentTarget && !this.isSubmitting()) {
+      this.payingOrder.set(null);
     }
   }
 
