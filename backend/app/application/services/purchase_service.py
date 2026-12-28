@@ -14,6 +14,7 @@ from app.application.dtos.purchase_dto import (
     RegisterPurchasePaymentDto,
     RenameSupplierDto,
     SupplierResponseDto,
+    UpdatePurchaseOrderDto,
 )
 from app.application.interfaces.cash_repository import (
     CashAccountRepository,
@@ -167,6 +168,76 @@ class PurchaseService:
         )
 
         # RF-07: Actualización opcional de costo 1 y recálculo opcional de precio de venta
+        if dto.update_product_costs:
+            for line in order.lines:
+                prod = products_by_id[line.product_id]
+                if line.unit_cost > Decimal("0.00") and line.unit_cost != prod.cost_price_1:
+                    new_sale_price = (
+                        Product.calculate_suggested_sale_price(
+                            line.unit_cost, prod.margin_percent
+                        )
+                        if dto.recalculate_sale_prices
+                        else prod.sale_price
+                    )
+                    updated_prod = Product(
+                        id=prod.id,
+                        code=prod.code,
+                        name=prod.name,
+                        category_id=prod.category_id,
+                        cost_price_1=line.unit_cost,
+                        cost_price_2=prod.cost_price_2,
+                        margin_percent=prod.margin_percent,
+                        sale_price=new_sale_price,
+                        vat_rate=prod.vat_rate,
+                        current_stock=prod.current_stock,
+                        is_active=prod.is_active,
+                        created_at=prod.created_at,
+                    )
+                    products_by_id[prod.id] = self._product_repo.save(
+                        updated_prod, commit=False
+                    )
+
+        saved_order = self._order_repo.save(order, commit=True)
+        products_info = {pid: (p.code, p.name) for pid, p in products_by_id.items()}
+        return PurchaseOrderResponseDto.from_entity(
+            saved_order,
+            supplier_name=supplier.name,
+            products_info=products_info,
+            supplier_tax_id=supplier.tax_id,
+            supplier_tax_condition=supplier.tax_condition,
+        )
+
+    def update_purchase_order(
+        self, order_id: UUID, dto: UpdatePurchaseOrderDto
+    ) -> PurchaseOrderResponseDto:
+        """Actualiza proveedor, líneas y descuentos de una compra aún no entregada."""
+        order = self._require_order(order_id)
+        supplier = self._require_supplier(dto.supplier_id)
+
+        products_by_id: dict[UUID, Product] = {}
+        order_lines: list[PurchaseOrderLine] = []
+        for line_dto in dto.lines:
+            product = self._require_product(line_dto.product_id)
+            products_by_id[product.id] = product
+            order_lines.append(
+                PurchaseOrderLine(
+                    product_id=product.id,
+                    quantity=line_dto.quantity,
+                    unit_cost=line_dto.unit_cost,
+                    discount_percent=line_dto.discount_percent,
+                    vat_rate=product.vat_rate,
+                )
+            )
+
+        order.update_details(
+            supplier_id=supplier.id,
+            lines=order_lines,
+            invoice_type=dto.invoice_type,
+            global_discount_percent=dto.global_discount_percent,
+            global_discount_amount=dto.global_discount_amount,
+            notes=dto.notes,
+        )
+
         if dto.update_product_costs:
             for line in order.lines:
                 prod = products_by_id[line.product_id]

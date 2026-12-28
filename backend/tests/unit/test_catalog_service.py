@@ -86,6 +86,16 @@ class InMemoryProductRepository:
     def has_active_order_references(self, product_id: UUID) -> bool:
         return product_id in self.referenced_ids
 
+    def get_many_by_ids(self, product_ids: list[UUID]) -> list[Product]:
+        return [self._items[pid] for pid in product_ids if pid in self._items]
+
+    def find_ids_with_active_order_references(self, product_ids: list[UUID]) -> set[UUID]:
+        return {pid for pid in product_ids if pid in self.referenced_ids}
+
+    def delete_many(self, product_ids: list[UUID]) -> None:
+        for pid in product_ids:
+            self._items.pop(pid, None)
+
     def delete(self, product_id: UUID, commit: bool = True) -> None:
         _ = commit
         self._items.pop(product_id, None)

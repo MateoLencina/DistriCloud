@@ -1,5 +1,6 @@
 """Implementación SQLAlchemy 2.0 de repositorios de Categorías, Productos y Kardex."""
 
+from collections.abc import Iterator
 from uuid import UUID
 
 from sqlalchemy import delete, func, or_, select, update
@@ -20,6 +21,14 @@ from app.infrastructure.db.models.sales_models import (
     SaleOrderLineModel,
     SaleOrderModel,
 )
+
+_BULK_CHUNK_SIZE = 500
+
+
+def _chunks(ids: list[UUID]) -> Iterator[list[UUID]]:
+    """Divide listas grandes de IDs para no superar el límite de parámetros SQL."""
+    for start in range(0, len(ids), _BULK_CHUNK_SIZE):
+        yield ids[start : start + _BULK_CHUNK_SIZE]
 
 
 class SqlAlchemyCategoryRepository:
@@ -156,6 +165,103 @@ class SqlAlchemyProductRepository:
             )
         )
         return (self._session.scalar(s_stmt) or 0) > 0
+
+    def get_many_by_ids(self, product_ids: list[UUID]) -> list[Product]:
+        found: list[Product] = []
+        for chunk in _chunks(product_ids):
+            stmt = select(ProductModel).where(ProductModel.id.in_(chunk))
+            found.extend(m.to_entity() for m in self._session.scalars(stmt).all())
+        return found
+
+    def find_ids_with_active_order_references(self, product_ids: list[UUID]) -> set[UUID]:
+        """Devuelve en 2 consultas por bloque los productos usados en pedidos NO cancelados."""
+        cancelled = OrderDeliveryStatus.CANCELLED.value
+        referenced: set[UUID] = set()
+        for chunk in _chunks(product_ids):
+            p_stmt = (
+                select(PurchaseOrderLineModel.product_id)
+                .join(
+                    PurchaseOrderModel,
+                    PurchaseOrderLineModel.purchase_order_id == PurchaseOrderModel.id,
+                )
+                .where(
+                    PurchaseOrderLineModel.product_id.in_(chunk),
+                    PurchaseOrderModel.delivery_status != cancelled,
+                )
+                .distinct()
+            )
+            referenced.update(self._session.scalars(p_stmt).all())
+            s_stmt = (
+                select(SaleOrderLineModel.product_id)
+                .join(SaleOrderModel, SaleOrderLineModel.sale_order_id == SaleOrderModel.id)
+                .where(
+                    SaleOrderLineModel.product_id.in_(chunk),
+                    SaleOrderModel.delivery_status != cancelled,
+                )
+                .distinct()
+            )
+            referenced.update(self._session.scalars(s_stmt).all())
+        return referenced
+
+    def delete_many(self, product_ids: list[UUID]) -> None:
+        """Borrado masivo set-based: limpia pedidos cancelados de prueba, Kardex y productos."""
+        cancelled = OrderDeliveryStatus.CANCELLED.value
+        for chunk in _chunks(product_ids):
+            p_order_ids = set(
+                self._session.scalars(
+                    select(PurchaseOrderLineModel.purchase_order_id)
+                    .join(PurchaseOrderModel)
+                    .where(
+                        PurchaseOrderLineModel.product_id.in_(chunk),
+                        PurchaseOrderModel.delivery_status == cancelled,
+                    )
+                ).all()
+            )
+            if p_order_ids:
+                self._session.execute(
+                    delete(PurchaseOrderLineModel).where(
+                        PurchaseOrderLineModel.product_id.in_(chunk),
+                        PurchaseOrderLineModel.purchase_order_id.in_(p_order_ids),
+                    )
+                )
+                still_used = select(PurchaseOrderLineModel.purchase_order_id).distinct()
+                self._session.execute(
+                    delete(PurchaseOrderModel).where(
+                        PurchaseOrderModel.id.in_(p_order_ids),
+                        PurchaseOrderModel.id.not_in(still_used),
+                    )
+                )
+
+            s_order_ids = set(
+                self._session.scalars(
+                    select(SaleOrderLineModel.sale_order_id)
+                    .join(SaleOrderModel)
+                    .where(
+                        SaleOrderLineModel.product_id.in_(chunk),
+                        SaleOrderModel.delivery_status == cancelled,
+                    )
+                ).all()
+            )
+            if s_order_ids:
+                self._session.execute(
+                    delete(SaleOrderLineModel).where(
+                        SaleOrderLineModel.product_id.in_(chunk),
+                        SaleOrderLineModel.sale_order_id.in_(s_order_ids),
+                    )
+                )
+                still_used_s = select(SaleOrderLineModel.sale_order_id).distinct()
+                self._session.execute(
+                    delete(SaleOrderModel).where(
+                        SaleOrderModel.id.in_(s_order_ids),
+                        SaleOrderModel.id.not_in(still_used_s),
+                    )
+                )
+
+            self._session.execute(
+                delete(StockMovementModel).where(StockMovementModel.product_id.in_(chunk))
+            )
+            self._session.execute(delete(ProductModel).where(ProductModel.id.in_(chunk)))
+        self._session.commit()
 
     def delete(self, product_id: UUID, commit: bool = True) -> None:
         """Elimina el producto limpiando líneas de pedidos cancelados de prueba y su Kardex."""

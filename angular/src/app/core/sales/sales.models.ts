@@ -82,6 +82,15 @@ export interface CreateSaleOrderRequest {
   notes: string | null;
 }
 
+export interface UpdateSaleOrderRequest {
+  customer_id: string;
+  lines: CreateSaleOrderLineRequest[];
+  force_comprobante_x?: boolean;
+  global_discount_percent: number;
+  global_discount_amount: number;
+  notes: string | null;
+}
+
 export interface RegisterSalePaymentRequest {
   cash_account_id: string;
   amount: number;

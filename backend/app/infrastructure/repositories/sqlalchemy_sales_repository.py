@@ -165,6 +165,7 @@ class SqlAlchemySaleOrderRepository:
             )
             self._session.add(model)
         else:
+            existing.customer_id = order.customer_id
             existing.invoice_type = order.invoice_type.value
             existing.fiscal_voucher_number = order.fiscal_voucher_number
             existing.cae = order.cae
@@ -178,6 +179,24 @@ class SqlAlchemySaleOrderRepository:
             existing.paid_amount = order.paid_amount
             existing.notes = order.notes
             existing.delivered_at = order.delivered_at
+            existing_line_ids = [ln.id for ln in existing.lines]
+            incoming_line_ids = [ln.id for ln in order.lines]
+            if existing_line_ids != incoming_line_ids or len(existing.lines) != len(order.lines):
+                existing.lines.clear()
+                self._session.flush()
+                existing.lines.extend(
+                    SaleOrderLineModel(
+                        id=line.id,
+                        sale_order_id=order.id,
+                        product_id=line.product_id,
+                        quantity=line.quantity,
+                        unit_price=line.unit_price,
+                        discount_percent=line.discount_percent,
+                        unit_cost_snapshot=line.unit_cost_snapshot,
+                        vat_rate=line.vat_rate,
+                    )
+                    for line in order.lines
+                )
             model = existing
 
         if commit:

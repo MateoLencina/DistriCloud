@@ -129,12 +129,35 @@
           <table class="erp-table">
             <thead>
               <tr>
-                <th>Categoría de Gasto</th>
-                <th class="num">Total Gastado</th>
+                <th class="th-sortable" [attr.aria-sort]="expensesSorter.ariaSort('category_name')">
+                  <button
+                    type="button"
+                    class="sort-btn"
+                    [class.active]="expensesSorter.isActive('category_name')"
+                    (click)="expensesSorter.toggle('category_name')"
+                  >
+                    <span>Categoría de Gasto</span>
+                    <span class="sort-arrow">{{ expensesSorter.icon('category_name') }}</span>
+                  </button>
+                </th>
+                <th
+                  class="num th-sortable"
+                  [attr.aria-sort]="expensesSorter.ariaSort('total_amount')"
+                >
+                  <button
+                    type="button"
+                    class="sort-btn"
+                    [class.active]="expensesSorter.isActive('total_amount')"
+                    (click)="expensesSorter.toggle('total_amount')"
+                  >
+                    <span>Total Gastado</span>
+                    <span class="sort-arrow">{{ expensesSorter.icon('total_amount') }}</span>
+                  </button>
+                </th>
               </tr>
             </thead>
             <tbody>
-              @for (exp of r.profit.expenses_by_category; track exp.category_name) {
+              @for (exp of sortedExpenses(); track exp.category_name) {
                 <tr>
                   <td>{{ exp.category_name }}</td>
                   <td class="num">
@@ -153,18 +176,54 @@
         <table class="erp-table">
           <thead>
             <tr>
-              <th>Cliente / Kiosco</th>
-              <th class="num">Pedidos</th>
-              <th class="num">Saldo a Cobrar</th>
+              <th class="th-sortable" [attr.aria-sort]="debtorSorter.ariaSort('customer_name')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="debtorSorter.isActive('customer_name')"
+                  (click)="debtorSorter.toggle('customer_name')"
+                >
+                  <span>Cliente / Kiosco</span>
+                  <span class="sort-arrow">{{ debtorSorter.icon('customer_name') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="debtorSorter.ariaSort('pending_orders_count')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="debtorSorter.isActive('pending_orders_count')"
+                  (click)="debtorSorter.toggle('pending_orders_count')"
+                >
+                  <span>Pedidos</span>
+                  <span class="sort-arrow">{{ debtorSorter.icon('pending_orders_count') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="debtorSorter.ariaSort('pending_balance')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="debtorSorter.isActive('pending_balance')"
+                  (click)="debtorSorter.toggle('pending_balance')"
+                >
+                  <span>Saldo a Cobrar</span>
+                  <span class="sort-arrow">{{ debtorSorter.icon('pending_balance') }}</span>
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
-            @if (r.credit_balances.debtor_customers.length === 0) {
+            @if (sortedDebtors().length === 0) {
               <tr>
                 <td colspan="3" class="empty">Ningún cliente registra deuda pendiente.</td>
               </tr>
             }
-            @for (c of r.credit_balances.debtor_customers; track c.customer_id) {
+            @for (c of sortedDebtors(); track c.customer_id) {
               <tr>
                 <td class="strong">{{ c.customer_name }}</td>
                 <td class="num">{{ c.pending_orders_count }}</td>
@@ -180,18 +239,54 @@
         <table class="erp-table">
           <thead>
             <tr>
-              <th>Proveedor</th>
-              <th class="num">Pedidos</th>
-              <th class="num">Saldo a Pagar</th>
+              <th class="th-sortable" [attr.aria-sort]="creditorSorter.ariaSort('supplier_name')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="creditorSorter.isActive('supplier_name')"
+                  (click)="creditorSorter.toggle('supplier_name')"
+                >
+                  <span>Proveedor</span>
+                  <span class="sort-arrow">{{ creditorSorter.icon('supplier_name') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="creditorSorter.ariaSort('pending_orders_count')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="creditorSorter.isActive('pending_orders_count')"
+                  (click)="creditorSorter.toggle('pending_orders_count')"
+                >
+                  <span>Pedidos</span>
+                  <span class="sort-arrow">{{ creditorSorter.icon('pending_orders_count') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="creditorSorter.ariaSort('pending_balance')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="creditorSorter.isActive('pending_balance')"
+                  (click)="creditorSorter.toggle('pending_balance')"
+                >
+                  <span>Saldo a Pagar</span>
+                  <span class="sort-arrow">{{ creditorSorter.icon('pending_balance') }}</span>
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
-            @if (r.credit_balances.creditor_suppliers.length === 0) {
+            @if (sortedCreditors().length === 0) {
               <tr>
                 <td colspan="3" class="empty">Sin facturas pendientes con proveedores.</td>
               </tr>
             }
-            @for (s of r.credit_balances.creditor_suppliers; track s.supplier_id) {
+            @for (s of sortedCreditors(); track s.supplier_id) {
               <tr>
                 <td class="strong">{{ s.supplier_name }}</td>
                 <td class="num">{{ s.pending_orders_count }}</td>
@@ -211,12 +306,35 @@
         <table class="erp-table">
           <thead>
             <tr>
-              <th>Cuenta / Caja</th>
-              <th class="num">Saldo Actual</th>
+              <th class="th-sortable" [attr.aria-sort]="cashAccSorter.ariaSort('name')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="cashAccSorter.isActive('name')"
+                  (click)="cashAccSorter.toggle('name')"
+                >
+                  <span>Cuenta / Caja</span>
+                  <span class="sort-arrow">{{ cashAccSorter.icon('name') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="cashAccSorter.ariaSort('current_balance')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="cashAccSorter.isActive('current_balance')"
+                  (click)="cashAccSorter.toggle('current_balance')"
+                >
+                  <span>Saldo Actual</span>
+                  <span class="sort-arrow">{{ cashAccSorter.icon('current_balance') }}</span>
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
-            @for (acc of r.cash_flow.accounts; track acc.account_id) {
+            @for (acc of sortedCashAccounts(); track acc.account_id) {
               <tr>
                 <td class="strong">{{ acc.name }}</td>
                 <td class="num strong" [class.neg]="isNegative(acc.current_balance)">
@@ -233,19 +351,62 @@
         <table class="erp-table">
           <thead>
             <tr>
-              <th>Código</th>
-              <th>Producto</th>
-              <th class="num">En Sistema</th>
-              <th>Situación</th>
+              <th class="th-sortable" [attr.aria-sort]="stockAlertSorter.ariaSort('code')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="stockAlertSorter.isActive('code')"
+                  (click)="stockAlertSorter.toggle('code')"
+                >
+                  <span>Código</span>
+                  <span class="sort-arrow">{{ stockAlertSorter.icon('code') }}</span>
+                </button>
+              </th>
+              <th class="th-sortable" [attr.aria-sort]="stockAlertSorter.ariaSort('name')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="stockAlertSorter.isActive('name')"
+                  (click)="stockAlertSorter.toggle('name')"
+                >
+                  <span>Producto</span>
+                  <span class="sort-arrow">{{ stockAlertSorter.icon('name') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="stockAlertSorter.ariaSort('current_stock')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="stockAlertSorter.isActive('current_stock')"
+                  (click)="stockAlertSorter.toggle('current_stock')"
+                >
+                  <span>En Sistema</span>
+                  <span class="sort-arrow">{{ stockAlertSorter.icon('current_stock') }}</span>
+                </button>
+              </th>
+              <th class="th-sortable" [attr.aria-sort]="stockAlertSorter.ariaSort('alert_type')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="stockAlertSorter.isActive('alert_type')"
+                  (click)="stockAlertSorter.toggle('alert_type')"
+                >
+                  <span>Situación</span>
+                  <span class="sort-arrow">{{ stockAlertSorter.icon('alert_type') }}</span>
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
-            @if (r.stock_valuation.attention_products.length === 0) {
+            @if (sortedStockAlerts().length === 0) {
               <tr>
                 <td colspan="4" class="empty">Todos los productos tienen stock positivo.</td>
               </tr>
             }
-            @for (item of r.stock_valuation.attention_products; track item.product_id) {
+            @for (item of sortedStockAlerts(); track item.product_id) {
               <tr>
                 <td><code>{{ item.code }}</code></td>
                 <td class="strong">{{ item.name }}</td>
@@ -270,19 +431,70 @@
         <table class="erp-table">
           <thead>
             <tr>
-              <th>Producto</th>
-              <th class="num">Unid.</th>
-              <th class="num">Facturado</th>
-              <th class="num">Ganancia</th>
+              <th class="th-sortable" [attr.aria-sort]="topProductsSorter.ariaSort('product_name')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="topProductsSorter.isActive('product_name')"
+                  (click)="topProductsSorter.toggle('product_name')"
+                >
+                  <span>Producto</span>
+                  <span class="sort-arrow">{{ topProductsSorter.icon('product_name') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="topProductsSorter.ariaSort('units_sold')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="topProductsSorter.isActive('units_sold')"
+                  (click)="topProductsSorter.toggle('units_sold')"
+                >
+                  <span>Unid.</span>
+                  <span class="sort-arrow">{{ topProductsSorter.icon('units_sold') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="topProductsSorter.ariaSort('net_revenue')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="topProductsSorter.isActive('net_revenue')"
+                  (click)="topProductsSorter.toggle('net_revenue')"
+                >
+                  <span>Facturado</span>
+                  <span class="sort-arrow">{{ topProductsSorter.icon('net_revenue') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="topProductsSorter.ariaSort('estimated_gross_profit')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="topProductsSorter.isActive('estimated_gross_profit')"
+                  (click)="topProductsSorter.toggle('estimated_gross_profit')"
+                >
+                  <span>Ganancia</span>
+                  <span class="sort-arrow">
+                    {{ topProductsSorter.icon('estimated_gross_profit') }}
+                  </span>
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
-            @if (r.rankings.top_products.length === 0) {
+            @if (sortedTopProducts().length === 0) {
               <tr>
                 <td colspan="4" class="empty">Sin entregas registradas en este período.</td>
               </tr>
             }
-            @for (p of r.rankings.top_products; track p.product_id) {
+            @for (p of sortedTopProducts(); track p.product_id) {
               <tr>
                 <td class="strong">{{ p.product_code }} - {{ p.product_name }}</td>
                 <td class="num">{{ p.units_sold }}</td>
@@ -303,18 +515,59 @@
         <table class="erp-table">
           <thead>
             <tr>
-              <th>Cliente / Kiosco</th>
-              <th class="num">Entregas</th>
-              <th class="num">Total Comprado</th>
+              <th
+                class="th-sortable"
+                [attr.aria-sort]="topCustomersSorter.ariaSort('customer_name')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="topCustomersSorter.isActive('customer_name')"
+                  (click)="topCustomersSorter.toggle('customer_name')"
+                >
+                  <span>Cliente / Kiosco</span>
+                  <span class="sort-arrow">{{ topCustomersSorter.icon('customer_name') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="topCustomersSorter.ariaSort('delivered_orders_count')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="topCustomersSorter.isActive('delivered_orders_count')"
+                  (click)="topCustomersSorter.toggle('delivered_orders_count')"
+                >
+                  <span>Entregas</span>
+                  <span class="sort-arrow">
+                    {{ topCustomersSorter.icon('delivered_orders_count') }}
+                  </span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="topCustomersSorter.ariaSort('total_purchased')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="topCustomersSorter.isActive('total_purchased')"
+                  (click)="topCustomersSorter.toggle('total_purchased')"
+                >
+                  <span>Total Comprado</span>
+                  <span class="sort-arrow">{{ topCustomersSorter.icon('total_purchased') }}</span>
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
-            @if (r.rankings.top_customers.length === 0) {
+            @if (sortedTopCustomers().length === 0) {
               <tr>
                 <td colspan="3" class="empty">Sin entregas registradas en este período.</td>
               </tr>
             }
-            @for (cust of r.rankings.top_customers; track cust.customer_id) {
+            @for (cust of sortedTopCustomers(); track cust.customer_id) {
               <tr>
                 <td class="strong">{{ cust.customer_name }}</td>
                 <td class="num">{{ cust.delivered_orders_count }}</td>

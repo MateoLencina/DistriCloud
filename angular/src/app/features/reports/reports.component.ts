@@ -1,10 +1,20 @@
 import { CurrencyPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ReportsApiService } from '../../core/reports/reports-api.service';
-import { ManagementReport } from '../../core/reports/reports.models';
+import {
+  CashAccountBalanceItem,
+  CustomerDebtItem,
+  CustomerRankingItem,
+  ExpenseByCategoryItem,
+  ManagementReport,
+  ProductRankingItem,
+  StockAlertItem,
+  SupplierDebtItem,
+} from '../../core/reports/reports.models';
+import { compareNumber, compareText, createTableSorter } from '../../shared/table-sort';
 
 @Component({
   selector: 'app-reports',
@@ -21,6 +31,91 @@ export class ReportsComponent implements OnInit {
 
   startDate = '';
   endDate = '';
+
+  readonly expensesSorter = createTableSorter<ExpenseByCategoryItem, 'category_name' | 'total_amount'>(
+    {
+      category_name: (a, b, f) => compareText(a.category_name, b.category_name) * f,
+      total_amount: (a, b, f) => compareNumber(a.total_amount, b.total_amount) * f,
+    },
+  );
+  readonly sortedExpenses = computed(() =>
+    this.expensesSorter.sort(this.report()?.profit.expenses_by_category ?? []),
+  );
+
+  readonly debtorSorter = createTableSorter<
+    CustomerDebtItem,
+    'customer_name' | 'pending_orders_count' | 'pending_balance'
+  >({
+    customer_name: (a, b, f) => compareText(a.customer_name, b.customer_name) * f,
+    pending_orders_count: (a, b, f) =>
+      compareNumber(a.pending_orders_count, b.pending_orders_count) * f,
+    pending_balance: (a, b, f) => compareNumber(a.pending_balance, b.pending_balance) * f,
+  });
+  readonly sortedDebtors = computed(() =>
+    this.debtorSorter.sort(this.report()?.credit_balances.debtor_customers ?? []),
+  );
+
+  readonly creditorSorter = createTableSorter<
+    SupplierDebtItem,
+    'supplier_name' | 'pending_orders_count' | 'pending_balance'
+  >({
+    supplier_name: (a, b, f) => compareText(a.supplier_name, b.supplier_name) * f,
+    pending_orders_count: (a, b, f) =>
+      compareNumber(a.pending_orders_count, b.pending_orders_count) * f,
+    pending_balance: (a, b, f) => compareNumber(a.pending_balance, b.pending_balance) * f,
+  });
+  readonly sortedCreditors = computed(() =>
+    this.creditorSorter.sort(this.report()?.credit_balances.creditor_suppliers ?? []),
+  );
+
+  readonly cashAccSorter = createTableSorter<CashAccountBalanceItem, 'name' | 'current_balance'>({
+    name: (a, b, f) => compareText(a.name, b.name) * f,
+    current_balance: (a, b, f) => compareNumber(a.current_balance, b.current_balance) * f,
+  });
+  readonly sortedCashAccounts = computed(() =>
+    this.cashAccSorter.sort(this.report()?.cash_flow.accounts ?? []),
+  );
+
+  readonly stockAlertSorter = createTableSorter<
+    StockAlertItem,
+    'code' | 'name' | 'current_stock' | 'alert_type'
+  >({
+    code: (a, b, f) => compareText(a.code, b.code) * f,
+    name: (a, b, f) => compareText(a.name, b.name) * f,
+    current_stock: (a, b, f) => compareNumber(a.current_stock, b.current_stock) * f,
+    alert_type: (a, b, f) => compareText(a.alert_type, b.alert_type) * f,
+  });
+  readonly sortedStockAlerts = computed(() =>
+    this.stockAlertSorter.sort(this.report()?.stock_valuation.attention_products ?? []),
+  );
+
+  readonly topProductsSorter = createTableSorter<
+    ProductRankingItem,
+    'product_name' | 'units_sold' | 'net_revenue' | 'estimated_gross_profit'
+  >({
+    product_name: (a, b, f) =>
+      compareText(`${a.product_code} ${a.product_name}`, `${b.product_code} ${b.product_name}`) * f,
+    units_sold: (a, b, f) => compareNumber(a.units_sold, b.units_sold) * f,
+    net_revenue: (a, b, f) => compareNumber(a.net_revenue, b.net_revenue) * f,
+    estimated_gross_profit: (a, b, f) =>
+      compareNumber(a.estimated_gross_profit, b.estimated_gross_profit) * f,
+  });
+  readonly sortedTopProducts = computed(() =>
+    this.topProductsSorter.sort(this.report()?.rankings.top_products ?? []),
+  );
+
+  readonly topCustomersSorter = createTableSorter<
+    CustomerRankingItem,
+    'customer_name' | 'delivered_orders_count' | 'total_purchased'
+  >({
+    customer_name: (a, b, f) => compareText(a.customer_name, b.customer_name) * f,
+    delivered_orders_count: (a, b, f) =>
+      compareNumber(a.delivered_orders_count, b.delivered_orders_count) * f,
+    total_purchased: (a, b, f) => compareNumber(a.total_purchased, b.total_purchased) * f,
+  });
+  readonly sortedTopCustomers = computed(() =>
+    this.topCustomersSorter.sort(this.report()?.rankings.top_customers ?? []),
+  );
 
   ngOnInit(): void {
     this.loadReport();

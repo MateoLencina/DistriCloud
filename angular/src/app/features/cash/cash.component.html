@@ -315,22 +315,98 @@
       <table class="erp-table">
         <thead>
           <tr>
-            <th>Fecha y Hora</th>
-            <th>Cuenta</th>
-            <th>Operación</th>
-            <th>Categoría Gasto</th>
-            <th>Detalle</th>
-            <th class="num">Importe</th>
-            <th class="num">Saldo Cuenta</th>
+            <th class="th-sortable" [attr.aria-sort]="movementSorter.ariaSort('occurred_at')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="movementSorter.isActive('occurred_at')"
+                (click)="movementSorter.toggle('occurred_at')"
+              >
+                <span>Fecha y Hora</span>
+                <span class="sort-arrow">{{ movementSorter.icon('occurred_at') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="movementSorter.ariaSort('cash_account_name')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="movementSorter.isActive('cash_account_name')"
+                (click)="movementSorter.toggle('cash_account_name')"
+              >
+                <span>Cuenta</span>
+                <span class="sort-arrow">{{ movementSorter.icon('cash_account_name') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="movementSorter.ariaSort('movement_type')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="movementSorter.isActive('movement_type')"
+                (click)="movementSorter.toggle('movement_type')"
+              >
+                <span>Operación</span>
+                <span class="sort-arrow">{{ movementSorter.icon('movement_type') }}</span>
+              </button>
+            </th>
+            <th
+              class="th-sortable"
+              [attr.aria-sort]="movementSorter.ariaSort('expense_category_name')"
+            >
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="movementSorter.isActive('expense_category_name')"
+                (click)="movementSorter.toggle('expense_category_name')"
+              >
+                <span>Categoría Gasto</span>
+                <span class="sort-arrow">{{ movementSorter.icon('expense_category_name') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="movementSorter.ariaSort('description')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="movementSorter.isActive('description')"
+                (click)="movementSorter.toggle('description')"
+              >
+                <span>Detalle</span>
+                <span class="sort-arrow">{{ movementSorter.icon('description') }}</span>
+              </button>
+            </th>
+            <th class="num th-sortable" [attr.aria-sort]="movementSorter.ariaSort('amount')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="movementSorter.isActive('amount')"
+                (click)="movementSorter.toggle('amount')"
+              >
+                <span>Importe</span>
+                <span class="sort-arrow">{{ movementSorter.icon('amount') }}</span>
+              </button>
+            </th>
+            <th
+              class="num th-sortable"
+              [attr.aria-sort]="movementSorter.ariaSort('resulting_balance')"
+            >
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="movementSorter.isActive('resulting_balance')"
+                (click)="movementSorter.toggle('resulting_balance')"
+              >
+                <span>Saldo Cuenta</span>
+                <span class="sort-arrow">{{ movementSorter.icon('resulting_balance') }}</span>
+              </button>
+            </th>
           </tr>
         </thead>
         <tbody>
-          @if (movements().length === 0) {
+          @if (sortedMovements().length === 0) {
             <tr>
               <td colspan="7" class="empty-cell">Aún no hay movimientos registrados.</td>
             </tr>
           }
-          @for (mov of movements(); track mov.id) {
+          @for (mov of sortedMovements(); track mov.id) {
             <tr>
               <td>{{ mov.occurred_at | date: 'dd/MM/yyyy HH:mm' }}</td>
               <td class="strong">{{ mov.cash_account_name }}</td>

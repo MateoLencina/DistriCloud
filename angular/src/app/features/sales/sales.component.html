@@ -139,16 +139,66 @@
       <table class="erp-table">
         <thead>
           <tr>
-            <th>Cliente / Kiosco</th>
-            <th>CUIT / CUIL / DNI</th>
-            <th>Condición IVA</th>
-            <th>Contacto</th>
-            <th class="num">Saldo Deudor</th>
+            <th class="th-sortable" [attr.aria-sort]="customerSorter.ariaSort('name')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="customerSorter.isActive('name')"
+                (click)="customerSorter.toggle('name')"
+              >
+                <span>Cliente / Kiosco</span>
+                <span class="sort-arrow">{{ customerSorter.icon('name') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="customerSorter.ariaSort('tax_id')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="customerSorter.isActive('tax_id')"
+                (click)="customerSorter.toggle('tax_id')"
+              >
+                <span>CUIT / CUIL / DNI</span>
+                <span class="sort-arrow">{{ customerSorter.icon('tax_id') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="customerSorter.ariaSort('tax_condition')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="customerSorter.isActive('tax_condition')"
+                (click)="customerSorter.toggle('tax_condition')"
+              >
+                <span>Condición IVA</span>
+                <span class="sort-arrow">{{ customerSorter.icon('tax_condition') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="customerSorter.ariaSort('contact')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="customerSorter.isActive('contact')"
+                (click)="customerSorter.toggle('contact')"
+              >
+                <span>Contacto</span>
+                <span class="sort-arrow">{{ customerSorter.icon('contact') }}</span>
+              </button>
+            </th>
+            <th class="num th-sortable" [attr.aria-sort]="customerSorter.ariaSort('pending_balance')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="customerSorter.isActive('pending_balance')"
+                (click)="customerSorter.toggle('pending_balance')"
+              >
+                <span>Saldo Deudor</span>
+                <span class="sort-arrow">{{ customerSorter.icon('pending_balance') }}</span>
+              </button>
+            </th>
             <th></th>
           </tr>
         </thead>
         <tbody>
-          @for (cust of customers(); track cust.id) {
+          @for (cust of sortedCustomers(); track cust.id) {
             <tr>
               <td class="strong">{{ cust.name }}</td>
               <td>{{ cust.tax_id || '—' }}</td>
@@ -188,168 +238,233 @@
   }
 
   @if (showOrderForm()) {
-    <section class="panel-card sale-border no-print">
-      <div class="panel-top">
-        <h2>Nuevo Pedido de Venta</h2>
-        <button type="button" class="btn-link" (click)="showOrderForm.set(false)">Cancelar</button>
-      </div>
-
-      @if (customers().length === 0 || products().length === 0) {
-        <p class="empty-hint">
-          Asegurate de tener al menos un <strong>Cliente</strong> (botón arriba) y un
-          <strong>Producto</strong> en Catálogo.
-        </p>
-      }
-
-      <div class="top-fields">
-        <div class="field">
-          <label for="sale_cust">Cliente (Kiosco)</label>
-          <select id="sale_cust" [(ngModel)]="selectedCustomerId">
-            @for (cust of customers(); track cust.id) {
-              <option [value]="cust.id">{{ cust.name }}</option>
-            }
-          </select>
+    <div class="erp-modal-backdrop no-print" (click)="onOrderModalBackdrop($event)">
+      <section
+        class="erp-modal-card order-modal-card sale-top"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="sale-order-modal-title"
+      >
+        <div class="panel-top">
+          <h2 id="sale-order-modal-title">
+            {{
+              editingOrderId()
+                ? 'Editar Pedido de Venta ' + editingOrderNumber()
+                : 'Nuevo Pedido de Venta'
+            }}
+          </h2>
+          <button
+            type="button"
+            class="btn-link"
+            [disabled]="isSubmitting()"
+            (click)="closeOrderForm()"
+          >
+            ✕ Cerrar
+          </button>
         </div>
 
-        <div class="field">
-          <label for="sg_pct">% Descuento Global</label>
-          <input
-            id="sg_pct"
-            type="number"
-            min="0"
-            max="100"
-            step="0.5"
-            [ngModel]="globalDiscountPercent()"
-            (ngModelChange)="globalDiscountPercent.set($event)"
-          />
+        @if (products().length === 0) {
+          <p class="empty-hint">
+            Podés escribir el nombre del <strong>Cliente</strong> o de un
+            <strong>Producto</strong> nuevo directamente abajo para crearlos al instante.
+          </p>
+        }
+
+        <div class="top-fields">
+          <div class="field">
+            <label>Cliente (Kiosco) *</label>
+            <app-party-autocomplete
+              [items]="customerOptions()"
+              [selectedId]="selectedCustomerId"
+              placeholder="Escribí nombre o CUIT del cliente..."
+              emptyMessage="Sin clientes registrados (escribí para crear uno)."
+              (itemSelected)="onCustomerSelected($event)"
+              (quickCreate)="onQuickCreateCustomer($event)"
+            />
+          </div>
+
+          <div class="field">
+            <label for="sg_pct">% Descuento Global</label>
+            <input
+              id="sg_pct"
+              type="number"
+              min="0"
+              max="100"
+              step="0.5"
+              [ngModel]="globalDiscountPercent()"
+              (ngModelChange)="globalDiscountPercent.set($event)"
+            />
+          </div>
+
+          <div class="field">
+            <label for="sg_amt">Descuento Monto Fijo ($)</label>
+            <input
+              id="sg_amt"
+              type="number"
+              min="0"
+              step="0.01"
+              [ngModel]="globalDiscountAmount()"
+              (ngModelChange)="globalDiscountAmount.set($event)"
+            />
+          </div>
+
+          <div class="field">
+            <label for="sale_notes">Nota / Reparto (opcional)</label>
+            <input
+              id="sale_notes"
+              type="text"
+              [(ngModel)]="orderNotes"
+              placeholder="Ej. Entregar por la tarde"
+            />
+          </div>
         </div>
 
-        <div class="field">
-          <label for="sg_amt">Descuento Monto Fijo ($)</label>
-          <input
-            id="sg_amt"
-            type="number"
-            min="0"
-            step="0.01"
-            [ngModel]="globalDiscountAmount()"
-            (ngModelChange)="globalDiscountAmount.set($event)"
-          />
-        </div>
-
-        <div class="field">
-          <label for="sale_notes">Nota / Reparto (opcional)</label>
-          <input
-            id="sale_notes"
-            type="text"
-            [(ngModel)]="orderNotes"
-            placeholder="Ej. Entregar por la tarde"
-          />
-        </div>
-      </div>
-
-      <table class="erp-table lines-table">
-        <thead>
-          <tr>
-            <th>Producto</th>
-            <th class="num">Cantidad y Stock</th>
-            <th class="num">Precio Venta ($)</th>
-            <th class="num">% Dto. Línea</th>
-            <th class="num">Subtotal Neto</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (line of draftLines(); track $index) {
+        <table class="erp-table lines-table">
+          <thead>
             <tr>
-              <td>
-                <app-product-autocomplete
-                  [products]="products()"
-                  [selectedProductId]="line.product_id"
-                  priceMode="sale"
-                  (productSelected)="onLineProductSelected($index, $event)"
-                  (quickCreate)="onQuickCreateProduct($index, $event)"
-                />
-              </td>
-              <td class="num">
-                <div class="qty-cell">
+              <th>Producto (Enter pasa al renglón siguiente)</th>
+              <th class="num">Cantidad y Stock</th>
+              <th class="num">Precio Venta ($)</th>
+              <th class="num">% Dto. Línea</th>
+              <th class="num">Subtotal Neto</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (line of draftLines(); track $index) {
+              <tr>
+                <td>
+                  <app-product-autocomplete
+                    [products]="products()"
+                    [selectedProductId]="line.product_id"
+                    priceMode="sale"
+                    (productSelected)="onLineProductSelected($index, $event)"
+                    (quickCreate)="onQuickCreateProduct($index, $event)"
+                    (enterAdvance)="advanceToNextLine($index)"
+                  />
+                </td>
+                <td class="num">
+                  <div class="qty-cell">
+                    <input
+                      type="number"
+                      min="1"
+                      [ngModel]="line.quantity"
+                      (ngModelChange)="updateLineField($index, 'quantity', $event)"
+                      (keydown.enter)="onLineEnter($event, $index)"
+                    />
+                    @if (line.product_id) {
+                      <app-stock-availability-badge
+                        [availableStock]="productStock(line.product_id)"
+                        [requiredQuantity]="line.quantity"
+                      />
+                    }
+                  </div>
+                </td>
+                <td class="num">
                   <input
                     type="number"
-                    min="1"
-                    [ngModel]="line.quantity"
-                    (ngModelChange)="updateLineField($index, 'quantity', $event)"
+                    min="0"
+                    step="0.01"
+                    [ngModel]="line.unit_price"
+                    (ngModelChange)="updateLineField($index, 'unit_price', $event)"
+                    (keydown.enter)="onLineEnter($event, $index)"
                   />
-                  @if (line.product_id) {
-                    <app-stock-availability-badge
-                      [availableStock]="productStock(line.product_id)"
-                      [requiredQuantity]="line.quantity"
-                    />
+                </td>
+                <td class="num">
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    [ngModel]="line.discount_percent"
+                    (ngModelChange)="updateLineField($index, 'discount_percent', $event)"
+                    (keydown.enter)="onLineEnter($event, $index)"
+                  />
+                </td>
+                <td class="num strong">
+                  {{ lineNetSubtotal(line) | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </td>
+                <td class="num">
+                  @if (draftLines().length > 1) {
+                    <button type="button" class="btn-mini danger" (click)="removeDraftLine($index)">
+                      Quitar
+                    </button>
                   }
-                </div>
-              </td>
-              <td class="num">
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  [ngModel]="line.unit_price"
-                  (ngModelChange)="updateLineField($index, 'unit_price', $event)"
-                />
-              </td>
-              <td class="num">
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.5"
-                  [ngModel]="line.discount_percent"
-                  (ngModelChange)="updateLineField($index, 'discount_percent', $event)"
-                />
-              </td>
-              <td class="num strong">
-                {{ lineNetSubtotal(line) | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
-              </td>
-              <td class="num">
-                @if (draftLines().length > 1) {
-                  <button type="button" class="btn-mini" (click)="removeDraftLine($index)">
-                    Quitar
-                  </button>
-                }
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
 
-      <div class="order-footer">
-        <button type="button" class="btn-secondary" (click)="addDraftLine()">
-          + Agregar renglón
-        </button>
+        <div class="order-footer">
+          <button type="button" class="btn-secondary" (click)="addDraftLine()">
+            + Agregar renglón
+          </button>
 
-        <div class="submit-zone">
-          <span class="total-preview">
-            Subtotal: {{ draftSubtotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Dto:
-            -{{ draftGlobalDiscount() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Total:
-            <strong>{{ draftTotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
-          </span>
-          <button
-            type="button"
-            class="btn-secondary"
-            [disabled]="!canSaveOrder()"
-            (click)="onSubmitOrder('DRAFT')"
-          >
-            Guardar por Confirmar
-          </button>
-          <button
-            type="button"
-            class="btn-primary"
-            [disabled]="!canSaveOrder()"
-            (click)="onSubmitOrder('CONFIRMED')"
-          >
-            Guardar Confirmado
-          </button>
+          <div class="submit-zone">
+            <span class="total-preview">
+              Subtotal: {{ draftSubtotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Dto:
+              -{{ draftGlobalDiscount() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Total:
+              <strong>{{ draftTotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+            </span>
+            <button
+              type="button"
+              class="btn-secondary"
+              [disabled]="isSubmitting()"
+              (click)="closeOrderForm()"
+            >
+              Cancelar
+            </button>
+            @if (editingOrderId()) {
+              @if (editingOrderStatus() === 'DRAFT') {
+                <button
+                  type="button"
+                  class="btn-secondary"
+                  [disabled]="!canSaveOrder()"
+                  (click)="onSubmitOrder('DRAFT')"
+                >
+                  Guardar Cambios
+                </button>
+                <button
+                  type="button"
+                  class="btn-primary"
+                  [disabled]="!canSaveOrder()"
+                  (click)="onSubmitOrder('CONFIRMED')"
+                >
+                  Guardar y Confirmar
+                </button>
+              } @else {
+                <button
+                  type="button"
+                  class="btn-primary"
+                  [disabled]="!canSaveOrder()"
+                  (click)="onSubmitOrder('CONFIRMED')"
+                >
+                  Guardar Cambios
+                </button>
+              }
+            } @else {
+              <button
+                type="button"
+                class="btn-secondary"
+                [disabled]="!canSaveOrder()"
+                (click)="onSubmitOrder('DRAFT')"
+              >
+                Guardar por Confirmar
+              </button>
+              <button
+                type="button"
+                class="btn-primary"
+                [disabled]="!canSaveOrder()"
+                (click)="onSubmitOrder('CONFIRMED')"
+              >
+                Guardar Confirmado
+              </button>
+            }
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   }
 
   @if (collectingOrder(); as targetOrder) {
@@ -550,15 +665,105 @@
                 title="Seleccionar todos los pedidos visibles"
               />
             </th>
-            <th>Número</th>
-            <th>Fecha de pedido</th>
-            <th>Cliente</th>
-            <th>Productos</th>
-            <th>Estado</th>
-            <th>Estado Factura</th>
-            <th class="num">Total</th>
-            <th class="num">Cobrado</th>
-            <th class="num">Debe</th>
+            <th class="th-sortable" [attr.aria-sort]="orderSorter.ariaSort('order_number')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="orderSorter.isActive('order_number')"
+                (click)="orderSorter.toggle('order_number')"
+              >
+                <span>Número</span>
+                <span class="sort-arrow">{{ orderSorter.icon('order_number') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="orderSorter.ariaSort('created_at')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="orderSorter.isActive('created_at')"
+                (click)="orderSorter.toggle('created_at')"
+              >
+                <span>Fecha de pedido</span>
+                <span class="sort-arrow">{{ orderSorter.icon('created_at') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="orderSorter.ariaSort('customer_name')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="orderSorter.isActive('customer_name')"
+                (click)="orderSorter.toggle('customer_name')"
+              >
+                <span>Cliente</span>
+                <span class="sort-arrow">{{ orderSorter.icon('customer_name') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="orderSorter.ariaSort('products')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="orderSorter.isActive('products')"
+                (click)="orderSorter.toggle('products')"
+              >
+                <span>Productos</span>
+                <span class="sort-arrow">{{ orderSorter.icon('products') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="orderSorter.ariaSort('delivery_status')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="orderSorter.isActive('delivery_status')"
+                (click)="orderSorter.toggle('delivery_status')"
+              >
+                <span>Estado</span>
+                <span class="sort-arrow">{{ orderSorter.icon('delivery_status') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="orderSorter.ariaSort('payment_status')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="orderSorter.isActive('payment_status')"
+                (click)="orderSorter.toggle('payment_status')"
+              >
+                <span>Estado Factura</span>
+                <span class="sort-arrow">{{ orderSorter.icon('payment_status') }}</span>
+              </button>
+            </th>
+            <th class="num th-sortable" [attr.aria-sort]="orderSorter.ariaSort('total_amount')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="orderSorter.isActive('total_amount')"
+                (click)="orderSorter.toggle('total_amount')"
+              >
+                <span>Total</span>
+                <span class="sort-arrow">{{ orderSorter.icon('total_amount') }}</span>
+              </button>
+            </th>
+            <th class="num th-sortable" [attr.aria-sort]="orderSorter.ariaSort('paid_amount')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="orderSorter.isActive('paid_amount')"
+                (click)="orderSorter.toggle('paid_amount')"
+              >
+                <span>Cobrado</span>
+                <span class="sort-arrow">{{ orderSorter.icon('paid_amount') }}</span>
+              </button>
+            </th>
+            <th class="num th-sortable" [attr.aria-sort]="orderSorter.ariaSort('remaining_amount')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="orderSorter.isActive('remaining_amount')"
+                (click)="orderSorter.toggle('remaining_amount')"
+              >
+                <span>Debe</span>
+                <span class="sort-arrow">{{ orderSorter.icon('remaining_amount') }}</span>
+              </button>
+            </th>
             <th>Acciones</th>
           </tr>
         </thead>
@@ -652,6 +857,14 @@
                   <button type="button" class="btn-mini" (click)="openInvoiceViewer(ord)">
                     Imprimir
                   </button>
+                  @if (
+                    (ord.delivery_status === 'DRAFT' || ord.delivery_status === 'CONFIRMED') &&
+                    !ord.cae
+                  ) {
+                    <button type="button" class="btn-mini" (click)="openEditOrderForm(ord)">
+                      Editar
+                    </button>
+                  }
                   @if (
                     ord.invoice_type &&
                     ord.invoice_type !== 'X' &&

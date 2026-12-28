@@ -208,6 +208,59 @@ class PurchaseOrder:
             )
         self.delivery_status = OrderDeliveryStatus.CONFIRMED
 
+    def update_details(
+        self,
+        *,
+        supplier_id: UUID,
+        lines: list[PurchaseOrderLine],
+        invoice_type: ArgentineInvoiceType,
+        global_discount_percent: Decimal = Decimal("0.00"),
+        global_discount_amount: Decimal = Decimal("0.00"),
+        notes: str | None = None,
+    ) -> None:
+        if self.delivery_status in (
+            OrderDeliveryStatus.DELIVERED,
+            OrderDeliveryStatus.CANCELLED,
+        ):
+            raise BusinessRuleViolationError(
+                "No se puede editar un pedido de compra en estado Entregado o Cancelado."
+            )
+        if not lines:
+            raise BusinessRuleViolationError(
+                "Un pedido de compra debe contener al menos un producto."
+            )
+
+        clean_pct = validate_discount_percent(global_discount_percent, "descuento global")
+        clean_fixed = quantize_money(Decimal(global_discount_amount))
+        if clean_fixed < Decimal("0.00"):
+            raise BusinessRuleViolationError(
+                "El monto fijo de descuento no puede ser negativo."
+            )
+
+        new_subtotal = quantize_money(
+            sum((line.line_total for line in lines), Decimal("0.00"))
+        )
+        new_discount = quantize_money(
+            new_subtotal * (clean_pct / Decimal("100")) + clean_fixed
+        )
+        if new_discount > new_subtotal:
+            raise BusinessRuleViolationError(
+                "El descuento global no puede superar el subtotal del pedido."
+            )
+        new_total = quantize_money(new_subtotal - new_discount)
+        if self.paid_amount > new_total:
+            raise BusinessRuleViolationError(
+                f"El nuevo total (${new_total}) no puede ser menor al monto ya pagado "
+                f"(${self.paid_amount})."
+            )
+
+        self.supplier_id = supplier_id
+        self.lines = lines
+        self.invoice_type = invoice_type
+        self.global_discount_percent = clean_pct
+        self.global_discount_amount = clean_fixed
+        self.notes = notes.strip() or None if notes is not None else None
+
     def mark_delivered(self) -> None:
         if not self.delivery_status.can_transition_to(OrderDeliveryStatus.DELIVERED):
             raise BusinessRuleViolationError(

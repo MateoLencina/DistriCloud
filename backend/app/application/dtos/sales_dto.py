@@ -81,6 +81,17 @@ class CreateSaleOrderDto(BaseModel):
     notes: str | None = Field(default=None, max_length=255)
 
 
+class UpdateSaleOrderDto(BaseModel):
+    customer_id: UUID
+    lines: list[CreateSaleOrderLineDto] = Field(min_length=1)
+    force_comprobante_x: bool = False
+    global_discount_percent: Decimal = Field(
+        default=Decimal("0"), ge=Decimal("0"), le=Decimal("100")
+    )
+    global_discount_amount: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    notes: str | None = Field(default=None, max_length=255)
+
+
 class BatchSaleOrderIdsDto(BaseModel):
     order_ids: list[UUID] = Field(min_length=1)
 
