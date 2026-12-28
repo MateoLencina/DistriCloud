@@ -4,7 +4,7 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import CurrentUserDep, PurchaseServiceDep
 from app.application.dtos.purchase_dto import (
@@ -61,6 +61,20 @@ def rename_supplier(
     service: PurchaseServiceDep,
 ) -> SupplierResponseDto:
     return service.rename_supplier(supplier_id, payload)
+
+
+@router.delete(
+    "/suppliers/{supplier_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar un proveedor sin pedidos de compra activos",
+)
+def delete_supplier(
+    supplier_id: UUID,
+    _current_user: CurrentUserDep,
+    service: PurchaseServiceDep,
+) -> Response:
+    service.delete_supplier(supplier_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

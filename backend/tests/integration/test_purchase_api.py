@@ -162,3 +162,13 @@ def test_suppliers_and_purchase_orders_end_to_end_with_batch_actions(
     assert search_resp.status_code == 200
     assert len(search_resp.json()) == 1
     assert search_resp.json()[0]["order_number"] == "P00002"
+
+    # Proveedor con compras registradas no se puede eliminar (422); uno sin compras sí (204)
+    blocked_sup = client.delete(f"/api/v1/suppliers/{supplier_id}", headers=headers)
+    assert blocked_sup.status_code == 422
+
+    temp_sup = client.post(
+        "/api/v1/suppliers", headers=headers, json={"name": "Proveedor Temporal"}
+    ).json()
+    ok_sup = client.delete(f"/api/v1/suppliers/{temp_sup['id']}", headers=headers)
+    assert ok_sup.status_code == 204

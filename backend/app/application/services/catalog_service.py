@@ -75,6 +75,13 @@ class CatalogService:
     def list_categories(self) -> list[CategoryResponseDto]:
         return [CategoryResponseDto.from_entity(c) for c in self._category_repo.list_all()]
 
+    def delete_category(self, category_id: UUID) -> None:
+        """Elimina una categoría dejando sus productos asociados como 'Sin categoría'."""
+        category = self._category_repo.get_by_id(category_id)
+        if category is None:
+            raise NotFoundError("La categoría seleccionada no existe.")
+        self._category_repo.delete(category.id)
+
     def create_product(
         self, dto: CreateProductDto, actor_id: UUID
     ) -> ProductResponseDto:

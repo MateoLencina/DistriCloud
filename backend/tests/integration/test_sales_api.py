@@ -169,3 +169,14 @@ def test_customers_sale_orders_batch_actions_and_filters_end_to_end(
     assert filtered.status_code == 200
     assert len(filtered.json()) == 1
     assert filtered.json()[0]["order_number"] == "S00001"
+
+    # Cliente con pedidos activos/entregados no puede eliminarse (422)
+    blocked_del = client.delete(f"/api/v1/customers/{customer_id}", headers=headers)
+    assert blocked_del.status_code == 422
+
+    # Cliente sin pedidos activos (o solo con pedidos cancelados de prueba) sí se elimina (204)
+    temp_cust = client.post(
+        "/api/v1/customers", headers=headers, json={"name": "Kiosco Temporal"}
+    ).json()
+    ok_del = client.delete(f"/api/v1/customers/{temp_cust['id']}", headers=headers)
+    assert ok_del.status_code == 204

@@ -126,6 +126,16 @@ class SalesService:
         balance = self._calculate_customer_pending_balance(saved.id)
         return CustomerResponseDto.from_entity(saved, pending_balance=balance)
 
+    def delete_customer(self, customer_id: UUID) -> None:
+        """Elimina un cliente si no tiene pedidos activos, cobrados o autorizados en ARCA."""
+        customer = self._require_customer(customer_id)
+        if self._customer_repo.has_active_orders(customer.id):
+            raise BusinessRuleViolationError(
+                f"No se puede eliminar al cliente '{customer.name}' "
+                "porque tiene pedidos de venta registrados."
+            )
+        self._customer_repo.delete(customer.id)
+
     def list_customers(self) -> list[CustomerResponseDto]:
         all_orders = self._order_repo.list_all()
         balances: dict[UUID, Decimal] = {}

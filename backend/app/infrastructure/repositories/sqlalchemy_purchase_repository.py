@@ -1,8 +1,9 @@
 """Implementación SQLAlchemy 2.0 de repositorios de Proveedores y Pedidos de Compra."""
 
+from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.domain.entities.purchases import PurchaseOrder, Supplier
@@ -49,6 +50,39 @@ class SqlAlchemySupplierRepository:
         self._session.commit()
         self._session.refresh(model)
         return model.to_entity()
+
+    def has_active_orders(self, supplier_id: UUID) -> bool:
+        cancelled = OrderDeliveryStatus.CANCELLED.value
+        stmt = (
+            select(func.count())
+            .select_from(PurchaseOrderModel)
+            .where(
+                PurchaseOrderModel.supplier_id == supplier_id,
+                or_(
+                    PurchaseOrderModel.delivery_status != cancelled,
+                    PurchaseOrderModel.paid_amount > Decimal("0.00"),
+                ),
+            )
+        )
+        return (self._session.scalar(stmt) or 0) > 0
+
+    def delete(self, supplier_id: UUID) -> None:
+        cancelled_ids = list(
+            self._session.scalars(
+                select(PurchaseOrderModel.id).where(PurchaseOrderModel.supplier_id == supplier_id)
+            ).all()
+        )
+        if cancelled_ids:
+            self._session.execute(
+                delete(PurchaseOrderLineModel).where(
+                    PurchaseOrderLineModel.purchase_order_id.in_(cancelled_ids)
+                )
+            )
+            self._session.execute(
+                delete(PurchaseOrderModel).where(PurchaseOrderModel.id.in_(cancelled_ids))
+            )
+        self._session.execute(delete(SupplierModel).where(SupplierModel.id == supplier_id))
+        self._session.commit()
 
 
 class SqlAlchemyPurchaseOrderRepository:

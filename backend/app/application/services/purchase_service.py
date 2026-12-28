@@ -116,6 +116,16 @@ class PurchaseService:
     def list_suppliers(self) -> list[SupplierResponseDto]:
         return [SupplierResponseDto.from_entity(s) for s in self._supplier_repo.list_all()]
 
+    def delete_supplier(self, supplier_id: UUID) -> None:
+        """Elimina un proveedor si no tiene pedidos de compra activos o con pagos."""
+        supplier = self._require_supplier(supplier_id)
+        if self._supplier_repo.has_active_orders(supplier.id):
+            raise BusinessRuleViolationError(
+                f"No se puede eliminar al proveedor '{supplier.name}' "
+                "porque tiene pedidos de compra registrados."
+            )
+        self._supplier_repo.delete(supplier.id)
+
     def create_purchase_order(
         self, dto: CreatePurchaseOrderDto, actor_id: UUID
     ) -> PurchaseOrderResponseDto:
