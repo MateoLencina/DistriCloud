@@ -5,6 +5,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from app.application.dtos.purchase_dto import (
+    BatchDeletePurchaseOrdersResultDto,
     BatchPurchaseOperationResultDto,
     BatchPurchaseOrderIdsDto,
     BatchPurchasePaymentDto,
@@ -29,6 +30,7 @@ from app.application.interfaces.purchase_repository import (
     PurchaseOrderRepository,
     SupplierRepository,
 )
+from app.application.interfaces.settings_repository import SystemSettingsRepository
 from app.application.services.cash_service import MERCHANDISE_EXPENSE_CATEGORY_NAME
 from app.domain.entities.cash import CashMovement, ExpenseCategory
 from app.domain.entities.catalog import Product, StockMovement
@@ -76,6 +78,7 @@ class PurchaseService:
         cash_account_repo: CashAccountRepository,
         cash_movement_repo: CashMovementRepository,
         expense_category_repo: ExpenseCategoryRepository | None = None,
+        settings_repo: SystemSettingsRepository | None = None,
     ) -> None:
         self._supplier_repo = supplier_repo
         self._order_repo = order_repo
@@ -84,6 +87,7 @@ class PurchaseService:
         self._cash_account_repo = cash_account_repo
         self._cash_movement_repo = cash_movement_repo
         self._expense_category_repo = expense_category_repo
+        self._settings_repo = settings_repo
 
     def create_supplier(self, dto: CreateSupplierDto) -> SupplierResponseDto:
         clean_name = dto.name.strip()
@@ -155,11 +159,12 @@ class PurchaseService:
                 )
             )
 
+        prefix = self._get_purchase_prefix()
         order = PurchaseOrder(
             supplier_id=supplier.id,
             lines=order_lines,
             created_by_id=actor_id,
-            order_number=self._order_repo.next_order_number(),
+            order_number=self._order_repo.next_order_number(prefix=prefix),
             invoice_type=dto.invoice_type,
             delivery_status=dto.initial_status,
             global_discount_percent=dto.global_discount_percent,
@@ -331,6 +336,26 @@ class PurchaseService:
         order.cancel()
         saved_order = self._order_repo.save(order, commit=True)
         return self._to_response_dto(saved_order, supplier=supplier)
+
+    def delete_order(self, order_id: UUID) -> None:
+        """Elimina físicamente un pedido de compra sin revertir el stock ingresado."""
+        order = self._require_order(order_id)
+        self._order_repo.delete(order.id, commit=True)
+
+    def batch_delete_orders(
+        self, dto: BatchPurchaseOrderIdsDto
+    ) -> BatchDeletePurchaseOrdersResultDto:
+        """Elimina en lote pedidos de compra seleccionados sin revertir el stock."""
+        unique_ids = list(dict.fromkeys(dto.order_ids))
+        orders = [self._require_order(oid) for oid in unique_ids]
+        for order in orders:
+            self._order_repo.delete(order.id, commit=False)
+        if orders:
+            self._order_repo.commit()
+        return BatchDeletePurchaseOrdersResultDto(
+            deleted_count=len(orders),
+            skipped=[],
+        )
 
     def register_order_payment(
         self,
@@ -627,3 +652,9 @@ class PurchaseService:
                 ExpenseCategory(name=MERCHANDISE_EXPENSE_CATEGORY_NAME)
             )
         return cat.id
+
+    def _get_purchase_prefix(self) -> str:
+        if self._settings_repo is None:
+            return "P"
+        cfg = self._settings_repo.get_singleton()
+        return cfg.purchase_order_prefix if cfg is not None else "P"

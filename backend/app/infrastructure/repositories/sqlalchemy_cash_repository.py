@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.domain.entities.cash import CashAccount, CashMovement, ExpenseCategory
@@ -85,6 +85,17 @@ class SqlAlchemyExpenseCategoryRepository:
         self._session.commit()
         self._session.refresh(model)
         return model.to_entity()
+
+    def delete(self, category_id: UUID) -> None:
+        self._session.execute(
+            update(CashMovementModel)
+            .where(CashMovementModel.expense_category_id == category_id)
+            .values(expense_category_id=None)
+        )
+        self._session.execute(
+            delete(ExpenseCategoryModel).where(ExpenseCategoryModel.id == category_id)
+        )
+        self._session.commit()
 
 
 class SqlAlchemyCashMovementRepository:

@@ -198,3 +198,8 @@ class PurchaseOrderResponseDto(BaseModel):
 class BatchPurchaseOperationResultDto(BaseModel):
     processed_count: int
     orders: list[PurchaseOrderResponseDto]
+
+
+class BatchDeletePurchaseOrdersResultDto(BaseModel):
+    deleted_count: int
+    skipped: list[str]

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import CurrentUserDep, SalesServiceDep
 from app.application.dtos.sales_dto import (
+    BatchDeleteOrdersResultDto,
     BatchSaleOperationResultDto,
     BatchSaleOrderIdsDto,
     BatchSalePaymentDto,
@@ -158,6 +159,19 @@ def batch_pay_sale_orders(
     return service.batch_pay_orders(payload, actor_id=current_user.id)
 
 
+@router.post(
+    "/sale-orders/batch/delete",
+    response_model=BatchDeleteOrdersResultDto,
+    summary="Eliminar físicamente en lote pedidos de venta sin devolver el stock",
+)
+def batch_delete_sale_orders(
+    payload: BatchSaleOrderIdsDto,
+    _current_user: CurrentUserDep,
+    service: SalesServiceDep,
+) -> BatchDeleteOrdersResultDto:
+    return service.batch_delete_orders(payload)
+
+
 @router.get(
     "/sale-orders/{order_id}",
     response_model=SaleOrderResponseDto,
@@ -183,6 +197,20 @@ def update_sale_order(
     service: SalesServiceDep,
 ) -> SaleOrderResponseDto:
     return service.update_sale_order(order_id, payload)
+
+
+@router.delete(
+    "/sale-orders/{order_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar físicamente un pedido de venta (sin devolver stock)",
+)
+def delete_sale_order(
+    order_id: UUID,
+    _current_user: CurrentUserDep,
+    service: SalesServiceDep,
+) -> Response:
+    service.delete_order(order_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

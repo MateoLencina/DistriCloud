@@ -29,6 +29,8 @@ class ExpenseCategoryRepository(Protocol):
 
     def save(self, category: ExpenseCategory) -> ExpenseCategory: ...
 
+    def delete(self, category_id: UUID) -> None: ...
+
 
 class CashMovementRepository(Protocol):
     def list_all(

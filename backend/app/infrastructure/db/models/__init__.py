@@ -21,6 +21,7 @@ from app.infrastructure.db.models.sales_models import (
     SaleOrderLineModel,
     SaleOrderModel,
 )
+from app.infrastructure.db.models.settings_models import SystemSettingsModel
 from app.infrastructure.db.models.user_model import UserModel
 
 __all__ = [
@@ -37,5 +38,6 @@ __all__ = [
     "SaleOrderModel",
     "StockMovementModel",
     "SupplierModel",
+    "SystemSettingsModel",
     "UserModel",
 ]

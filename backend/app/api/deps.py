@@ -13,6 +13,7 @@ from app.application.services.fiscal_service import FiscalService
 from app.application.services.purchase_service import PurchaseService
 from app.application.services.reports_service import ReportsService
 from app.application.services.sales_service import SalesService
+from app.application.services.settings_service import SettingsService
 from app.core.config import Settings, get_settings
 from app.domain.entities.user import User
 from app.domain.exceptions import AuthenticationError
@@ -38,6 +39,9 @@ from app.infrastructure.repositories.sqlalchemy_purchase_repository import (
 from app.infrastructure.repositories.sqlalchemy_sales_repository import (
     SqlAlchemyCustomerRepository,
     SqlAlchemySaleOrderRepository,
+)
+from app.infrastructure.repositories.sqlalchemy_settings_repository import (
+    SqlAlchemySystemSettingsRepository,
 )
 from app.infrastructure.repositories.sqlalchemy_user_repository import SqlAlchemyUserRepository
 from app.infrastructure.security.argon2_hasher import Argon2PasswordHasher
@@ -113,6 +117,7 @@ def get_purchase_service(session: DbSessionDep) -> PurchaseService:
         cash_account_repo=SqlAlchemyCashAccountRepository(session),
         cash_movement_repo=SqlAlchemyCashMovementRepository(session),
         expense_category_repo=SqlAlchemyExpenseCategoryRepository(session),
+        settings_repo=SqlAlchemySystemSettingsRepository(session),
     )
 
 
@@ -130,6 +135,7 @@ def get_sales_service(session: DbSessionDep) -> SalesService:
         cash_movement_repo=SqlAlchemyCashMovementRepository(session),
         fiscal_repo=SqlAlchemyFiscalProfileRepository(session),
         arca_gateway=ArcaWsfeGateway(),
+        settings_repo=SqlAlchemySystemSettingsRepository(session),
     )
 
 
@@ -158,7 +164,28 @@ def get_reports_service(session: DbSessionDep) -> ReportsService:
         cash_account_repo=SqlAlchemyCashAccountRepository(session),
         expense_category_repo=SqlAlchemyExpenseCategoryRepository(session),
         cash_movement_repo=SqlAlchemyCashMovementRepository(session),
+        settings_repo=SqlAlchemySystemSettingsRepository(session),
     )
 
 
 ReportsServiceDep = Annotated[ReportsService, Depends(get_reports_service)]
+
+
+def get_settings_service(session: DbSessionDep) -> SettingsService:
+    """Construye SettingsService para Ajustes, Respaldos (.zip) y Auditoría."""
+    return SettingsService(
+        settings_repo=SqlAlchemySystemSettingsRepository(session),
+        user_repo=SqlAlchemyUserRepository(session),
+        category_repo=SqlAlchemyCategoryRepository(session),
+        product_repo=SqlAlchemyProductRepository(session),
+        customer_repo=SqlAlchemyCustomerRepository(session),
+        sale_order_repo=SqlAlchemySaleOrderRepository(session),
+        supplier_repo=SqlAlchemySupplierRepository(session),
+        purchase_order_repo=SqlAlchemyPurchaseOrderRepository(session),
+        cash_account_repo=SqlAlchemyCashAccountRepository(session),
+        expense_category_repo=SqlAlchemyExpenseCategoryRepository(session),
+        cash_movement_repo=SqlAlchemyCashMovementRepository(session),
+    )
+
+
+SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]

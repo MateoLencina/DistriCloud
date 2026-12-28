@@ -57,6 +57,13 @@ class InMemoryCustomerRepository:
         self._items[customer.id] = customer
         return customer
 
+    def has_active_orders(self, customer_id: UUID) -> bool:
+        _ = customer_id
+        return False
+
+    def delete(self, customer_id: UUID) -> None:
+        self._items.pop(customer_id, None)
+
 
 class InMemorySaleOrderRepository:
     def __init__(self) -> None:
@@ -66,9 +73,9 @@ class InMemorySaleOrderRepository:
     def get_by_id(self, order_id: UUID) -> SaleOrder | None:
         return self._items.get(order_id)
 
-    def next_order_number(self) -> str:
+    def next_order_number(self, prefix: str = "S") -> str:
         self._seq += 1
-        return f"S{self._seq:05d}"
+        return f"{prefix}{self._seq:05d}"
 
     def next_fiscal_voucher_number(self, invoice_type: ArgentineInvoiceType) -> int:
         nums = [
@@ -96,6 +103,13 @@ class InMemorySaleOrderRepository:
             order.order_number = self.next_order_number()
         self._items[order.id] = order
         return order
+
+    def delete(self, order_id: UUID, commit: bool = True) -> None:
+        _ = commit
+        self._items.pop(order_id, None)
+
+    def commit(self) -> None:
+        return None
 
 
 def build_sales_context() -> tuple[

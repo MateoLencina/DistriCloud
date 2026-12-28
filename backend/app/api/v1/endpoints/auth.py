@@ -1,12 +1,17 @@
 """Endpoints REST de Autenticación y Gestión de Usuarios (RF-01, RF-02)."""
 
+from uuid import UUID
+
 from fastapi import APIRouter, status
 
 from app.api.deps import AuthServiceDep, CurrentUserDep
 from app.application.dtos.auth_dto import (
+    AdminUpdateUserDto,
+    ChangeOwnPasswordDto,
     CreateUserRequestDto,
     LoginRequestDto,
     TokenResponseDto,
+    UpdateOwnProfileDto,
     UserResponseDto,
 )
 
@@ -29,6 +34,32 @@ def login(payload: LoginRequestDto, auth_service: AuthServiceDep) -> TokenRespon
 )
 def get_me(current_user: CurrentUserDep) -> UserResponseDto:
     return UserResponseDto.from_entity(current_user)
+
+
+@router.put(
+    "/me",
+    response_model=UserResponseDto,
+    summary="Editar el nombre del propio usuario autenticado",
+)
+def update_me(
+    payload: UpdateOwnProfileDto,
+    current_user: CurrentUserDep,
+    auth_service: AuthServiceDep,
+) -> UserResponseDto:
+    return auth_service.update_own_profile(actor=current_user, dto=payload)
+
+
+@router.put(
+    "/me/password",
+    response_model=UserResponseDto,
+    summary="Cambiar la contraseña del propio usuario autenticado",
+)
+def change_my_password(
+    payload: ChangeOwnPasswordDto,
+    current_user: CurrentUserDep,
+    auth_service: AuthServiceDep,
+) -> UserResponseDto:
+    return auth_service.change_own_password(actor=current_user, dto=payload)
 
 
 @router.get(
@@ -55,3 +86,19 @@ def register_user(
     auth_service: AuthServiceDep,
 ) -> UserResponseDto:
     return auth_service.register_user(payload, actor=current_user)
+
+
+@router.patch(
+    "/users/{user_id}",
+    response_model=UserResponseDto,
+    summary="Modificar rol, nombre o estado activo de un integrante (solo ADMIN)",
+)
+def admin_update_user(
+    user_id: UUID,
+    payload: AdminUpdateUserDto,
+    current_user: CurrentUserDep,
+    auth_service: AuthServiceDep,
+) -> UserResponseDto:
+    return auth_service.admin_update_user(
+        actor=current_user, target_user_id=user_id, dto=payload
+    )

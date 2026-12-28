@@ -3,11 +3,12 @@
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.domain.entities.purchases import PurchaseOrder, Supplier
 from app.domain.enums import OrderDeliveryStatus
+from app.infrastructure.db.models.cash_models import CashMovementModel
 from app.infrastructure.db.models.purchase_models import (
     PurchaseOrderLineModel,
     PurchaseOrderModel,
@@ -93,14 +94,17 @@ class SqlAlchemyPurchaseOrderRepository:
         model = self._session.get(PurchaseOrderModel, order_id)
         return model.to_entity() if model is not None else None
 
-    def next_order_number(self) -> str:
+    def next_order_number(self, prefix: str = "P") -> str:
+        clean_prefix = prefix.strip().upper() or "P"
         stmt = select(PurchaseOrderModel.order_number)
         numbers = self._session.scalars(stmt).all()
         max_seq = 0
         for num in numbers:
-            if num.startswith("P") and num[1:].isdigit():
-                max_seq = max(max_seq, int(num[1:]))
-        return f"P{max_seq + 1:05d}"
+            if num.startswith(clean_prefix):
+                tail = num[len(clean_prefix) :]
+                if tail.isdigit():
+                    max_seq = max(max_seq, int(tail))
+        return f"{clean_prefix}{max_seq + 1:05d}"
 
     def list_all(
         self,
@@ -186,3 +190,26 @@ class SqlAlchemyPurchaseOrderRepository:
         else:
             self._session.flush()
         return model.to_entity()
+
+    def delete(self, order_id: UUID, commit: bool = True) -> None:
+        """Elimina físicamente el pedido de compra sin alterar stock ni saldos de caja."""
+        self._session.execute(
+            update(CashMovementModel)
+            .where(CashMovementModel.purchase_order_id == order_id)
+            .values(purchase_order_id=None)
+        )
+        self._session.execute(
+            delete(PurchaseOrderLineModel).where(
+                PurchaseOrderLineModel.purchase_order_id == order_id
+            )
+        )
+        self._session.execute(
+            delete(PurchaseOrderModel).where(PurchaseOrderModel.id == order_id)
+        )
+        if commit:
+            self._session.commit()
+        else:
+            self._session.flush()
+
+    def commit(self) -> None:
+        self._session.commit()

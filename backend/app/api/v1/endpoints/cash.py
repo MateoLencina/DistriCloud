@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import CashServiceDep, CurrentUserDep
 from app.application.dtos.cash_dto import (
@@ -15,6 +15,7 @@ from app.application.dtos.cash_dto import (
     RegisterExpenseDto,
     RegisterIncomeDto,
     RenameCashAccountDto,
+    ToggleCashAccountStatusDto,
     TransferBetweenAccountsDto,
 )
 
@@ -61,6 +62,20 @@ def rename_cash_account(
     return service.rename_account(account_id, payload)
 
 
+@router.patch(
+    "/cash-accounts/{account_id}/status",
+    response_model=CashAccountResponseDto,
+    summary="Activar o desactivar una caja o cuenta digital",
+)
+def set_cash_account_status(
+    account_id: UUID,
+    payload: ToggleCashAccountStatusDto,
+    _current_user: CurrentUserDep,
+    service: CashServiceDep,
+) -> CashAccountResponseDto:
+    return service.set_account_status(account_id, payload)
+
+
 @router.get(
     "/expense-categories",
     response_model=list[ExpenseCategoryResponseDto],
@@ -85,6 +100,20 @@ def create_expense_category(
     service: CashServiceDep,
 ) -> ExpenseCategoryResponseDto:
     return service.create_expense_category(payload)
+
+
+@router.delete(
+    "/expense-categories/{category_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar una categoría de gastos personalizada",
+)
+def delete_expense_category(
+    category_id: UUID,
+    _current_user: CurrentUserDep,
+    service: CashServiceDep,
+) -> Response:
+    service.delete_expense_category(category_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

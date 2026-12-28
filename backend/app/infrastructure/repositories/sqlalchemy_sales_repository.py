@@ -3,11 +3,12 @@
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.domain.entities.sales import Customer, SaleOrder
 from app.domain.enums import ArgentineInvoiceType, OrderDeliveryStatus
+from app.infrastructure.db.models.cash_models import CashMovementModel
 from app.infrastructure.db.models.sales_models import (
     CustomerModel,
     SaleOrderLineModel,
@@ -97,14 +98,17 @@ class SqlAlchemySaleOrderRepository:
         model = self._session.get(SaleOrderModel, order_id)
         return model.to_entity() if model is not None else None
 
-    def next_order_number(self) -> str:
+    def next_order_number(self, prefix: str = "S") -> str:
+        clean_prefix = prefix.strip().upper() or "S"
         stmt = select(SaleOrderModel.order_number)
         numbers = self._session.scalars(stmt).all()
         max_seq = 0
         for num in numbers:
-            if num.startswith("S") and num[1:].isdigit():
-                max_seq = max(max_seq, int(num[1:]))
-        return f"S{max_seq + 1:05d}"
+            if num.startswith(clean_prefix):
+                tail = num[len(clean_prefix) :]
+                if tail.isdigit():
+                    max_seq = max(max_seq, int(tail))
+        return f"{clean_prefix}{max_seq + 1:05d}"
 
     def next_fiscal_voucher_number(self, invoice_type: ArgentineInvoiceType) -> int:
         stmt = select(func.max(SaleOrderModel.fiscal_voucher_number)).where(
@@ -205,3 +209,22 @@ class SqlAlchemySaleOrderRepository:
         else:
             self._session.flush()
         return model.to_entity()
+
+    def delete(self, order_id: UUID, commit: bool = True) -> None:
+        """Elimina físicamente el pedido sin alterar stock ni saldos de caja."""
+        self._session.execute(
+            update(CashMovementModel)
+            .where(CashMovementModel.sale_order_id == order_id)
+            .values(sale_order_id=None)
+        )
+        self._session.execute(
+            delete(SaleOrderLineModel).where(SaleOrderLineModel.sale_order_id == order_id)
+        )
+        self._session.execute(delete(SaleOrderModel).where(SaleOrderModel.id == order_id))
+        if commit:
+            self._session.commit()
+        else:
+            self._session.flush()
+
+    def commit(self) -> None:
+        self._session.commit()
