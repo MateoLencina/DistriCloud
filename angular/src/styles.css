@@ -321,6 +321,46 @@ body {
   line-height: 1;
 }
 
+/* Ventana emergente modal centrada en la pantalla actual (preserva scroll) */
+.erp-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.erp-modal-card {
+  width: 100%;
+  max-width: 760px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--dc-surface);
+  border: 1px solid var(--dc-border);
+  border-top: 4px solid var(--dc-topbar-bg);
+  border-radius: 12px;
+  padding: 1.35rem 1.5rem;
+  box-shadow: 0 24px 42px -12px rgba(15, 23, 42, 0.32);
+}
+
+.erp-modal-card.accent-top {
+  border-top-color: var(--dc-accent);
+}
+
+.erp-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.6rem;
+  grid-column: 1 / -1;
+  margin-top: 0.35rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--dc-border);
+}
+
 @media print {
   body {
     background: #ffffff !important;

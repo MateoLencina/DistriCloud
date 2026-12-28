@@ -277,5 +277,18 @@ describe('CatalogComponent', () => {
     expect(delProdReq.request.method).toBe('DELETE');
     delProdReq.flush(null);
     expect(component.products().length).toBe(2);
+
+    // Al tocar Editar en un producto se abre una ventana emergente modal (sin mover scroll)
+    component.openEditProductForm(component.sortedProducts()[0]);
+    fixture.detectChanges();
+    const modal = host.querySelector('.erp-modal-backdrop .erp-modal-card[role="dialog"]');
+    expect(modal).not.toBeNull();
+    expect(modal?.textContent).toContain('Editar Producto');
+
+    // Presionar Escape cierra la ventana modal de edición
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(component.showProductForm()).toBe(false);
+    expect(host.querySelector('.erp-modal-backdrop')).toBeNull();
   });
 });

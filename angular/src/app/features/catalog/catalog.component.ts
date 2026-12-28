@@ -1,6 +1,6 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { CatalogApiService } from '../../core/catalog/catalog-api.service';
 import {
@@ -482,6 +482,32 @@ export class CatalogComponent implements OnInit {
     this.editingProductId.set(null);
   }
 
+  @HostListener('document:keydown.escape')
+  onEscapePressed(): void {
+    if (this.pendingConfirmation()) {
+      return;
+    }
+    if (this.showProductForm() && !this.isSavingProduct()) {
+      this.closeProductForm();
+      return;
+    }
+    if (this.selectedStockProduct() && !this.isAdjustingStock()) {
+      this.closeKardexPanel();
+    }
+  }
+
+  onProductModalBackdrop(event: MouseEvent): void {
+    if (event.target === event.currentTarget && !this.isSavingProduct()) {
+      this.closeProductForm();
+    }
+  }
+
+  onKardexModalBackdrop(event: MouseEvent): void {
+    if (event.target === event.currentTarget && !this.isAdjustingStock()) {
+      this.closeKardexPanel();
+    }
+  }
+
   onPricingInputsChanged(): void {
     const cost1 = Number(this.productForm.controls.cost_price_1.value ?? 0);
     const margin = Number(this.productForm.controls.margin_percent.value ?? 0);
@@ -542,6 +568,9 @@ export class CatalogComponent implements OnInit {
     request$.subscribe({
       next: (saved) => {
         this.isSavingProduct.set(false);
+        if (editId) {
+          this.products.update((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+        }
         this.closeProductForm();
         this.loadProducts();
         this.setFeedback(`Producto '${saved.code} - ${saved.name}' guardado.`, false);
