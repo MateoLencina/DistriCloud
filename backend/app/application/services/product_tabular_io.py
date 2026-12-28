@@ -84,6 +84,7 @@ _SALE_ALIASES = {
 _STOCK_ALIASES = {
     "stock",
     "cantidad",
+    "cantidad real",
     "cantidad disponible",
     "cantidad a mano",
     "a mano",

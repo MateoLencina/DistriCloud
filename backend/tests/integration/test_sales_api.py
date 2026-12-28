@@ -118,6 +118,18 @@ def test_customers_sale_orders_batch_actions_and_filters_end_to_end(
     assert s1["total_amount"] == "5500.00"
     assert s2["total_amount"] == "3000.00"
 
+    # Editar pedido S00002 mientras está en DRAFT (y luego en CONFIRMED sigue editable)
+    edit_draft = client.put(
+        f"/api/v1/sale-orders/{s2['id']}",
+        headers=headers,
+        json={
+            "customer_id": customer_id,
+            "lines": [{"product_id": prod["id"], "quantity": 6, "unit_price": "600.00"}],
+        },
+    )
+    assert edit_draft.status_code == 200
+    assert edit_draft.json()["total_amount"] == "3600.00"
+
     # Confirmar ambos en lote -> stock sigue intacto en 30
     conf_resp = client.post(
         "/api/v1/sale-orders/batch/confirm",
@@ -129,6 +141,18 @@ def test_customers_sale_orders_batch_actions_and_filters_end_to_end(
     prod_before = client.get(f"/api/v1/products/{prod['id']}", headers=headers).json()
     assert prod_before["current_stock"] == 30
 
+    # Editar S00002 estando en CONFIRMED (volverlo a 5 unidades) -> permitido!
+    edit_conf = client.put(
+        f"/api/v1/sale-orders/{s2['id']}",
+        headers=headers,
+        json={
+            "customer_id": customer_id,
+            "lines": [{"product_id": prod["id"], "quantity": 5, "unit_price": "600.00"}],
+        },
+    )
+    assert edit_conf.status_code == 200
+    assert edit_conf.json()["total_amount"] == "3000.00"
+
     # Entregar ambos en lote -> stock baja de 30 a 15 (30 - 10 - 5)
     deliv_resp = client.post(
         "/api/v1/sale-orders/batch/deliver",
@@ -137,6 +161,17 @@ def test_customers_sale_orders_batch_actions_and_filters_end_to_end(
     )
     assert deliv_resp.status_code == 200
     assert deliv_resp.json()["processed_count"] == 2
+
+    # Una vez DELIVERED (Entregado), el pedido NO se puede editar (422)
+    blocked_edit = client.put(
+        f"/api/v1/sale-orders/{s2['id']}",
+        headers=headers,
+        json={
+            "customer_id": customer_id,
+            "lines": [{"product_id": prod["id"], "quantity": 2, "unit_price": "600.00"}],
+        },
+    )
+    assert blocked_edit.status_code == 422
     refreshed_prod = client.get(f"/api/v1/products/{prod['id']}", headers=headers).json()
     assert refreshed_prod["current_stock"] == 15
 

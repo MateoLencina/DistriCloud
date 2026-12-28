@@ -66,6 +66,19 @@ class CreatePurchaseOrderDto(BaseModel):
     recalculate_sale_prices: bool = False
 
 
+class UpdatePurchaseOrderDto(BaseModel):
+    supplier_id: UUID
+    lines: list[CreatePurchaseOrderLineDto] = Field(min_length=1)
+    invoice_type: ArgentineInvoiceType = ArgentineInvoiceType.COMPROBANTE_X
+    global_discount_percent: Decimal = Field(
+        default=Decimal("0"), ge=Decimal("0"), le=Decimal("100")
+    )
+    global_discount_amount: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    notes: str | None = Field(default=None, max_length=255)
+    update_product_costs: bool = False
+    recalculate_sale_prices: bool = False
+
+
 class BatchPurchaseOrderIdsDto(BaseModel):
     order_ids: list[UUID] = Field(min_length=1)
 

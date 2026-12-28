@@ -17,6 +17,7 @@ from app.application.dtos.sales_dto import (
     RegisterSalePaymentDto,
     SaleOrderResponseDto,
     UpdateCustomerDto,
+    UpdateSaleOrderDto,
 )
 from app.domain.enums import OrderDeliveryStatus, PaymentStatus
 
@@ -168,6 +169,20 @@ def get_sale_order(
     service: SalesServiceDep,
 ) -> SaleOrderResponseDto:
     return service.get_sale_order(order_id)
+
+
+@router.put(
+    "/sale-orders/{order_id}",
+    response_model=SaleOrderResponseDto,
+    summary="Editar un pedido de venta en estado Por confirmar o Confirmado (previo a entrega)",
+)
+def update_sale_order(
+    order_id: UUID,
+    payload: UpdateSaleOrderDto,
+    _current_user: CurrentUserDep,
+    service: SalesServiceDep,
+) -> SaleOrderResponseDto:
+    return service.update_sale_order(order_id, payload)
 
 
 @router.post(

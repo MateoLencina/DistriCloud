@@ -14,6 +14,7 @@ from app.application.dtos.sales_dto import (
     RegisterSalePaymentDto,
     SaleOrderResponseDto,
     UpdateCustomerDto,
+    UpdateSaleOrderDto,
 )
 from app.application.interfaces.arca_gateway import ArcaGateway
 from app.application.interfaces.cash_repository import (
@@ -202,6 +203,50 @@ class SalesService:
             products_info=products_info,
             customer_tax_id=customer.tax_id,
             customer_tax_condition=customer.tax_condition,
+        )
+
+    def update_sale_order(
+        self, order_id: UUID, dto: UpdateSaleOrderDto
+    ) -> SaleOrderResponseDto:
+        """Actualiza cliente, líneas y descuentos de un pedido aún no entregado ni con CAE."""
+        order = self._require_order(order_id)
+        customer = self._require_customer(dto.customer_id)
+
+        products_info: dict[UUID, tuple[str, str]] = {}
+        order_lines: list[SaleOrderLine] = []
+        for line_dto in dto.lines:
+            product = self._require_product(line_dto.product_id)
+            products_info[product.id] = (product.code, product.name)
+            order_lines.append(
+                SaleOrderLine(
+                    product_id=product.id,
+                    quantity=line_dto.quantity,
+                    unit_price=line_dto.unit_price,
+                    discount_percent=line_dto.discount_percent,
+                    unit_cost_snapshot=product.cost_price_1,
+                    vat_rate=product.vat_rate,
+                )
+            )
+
+        invoice_type = self._resolve_sale_invoice_type(
+            customer=customer, force_x=dto.force_comprobante_x
+        )
+        order.update_details(
+            customer_id=customer.id,
+            lines=order_lines,
+            invoice_type=invoice_type,
+            global_discount_percent=dto.global_discount_percent,
+            global_discount_amount=dto.global_discount_amount,
+            notes=dto.notes,
+        )
+        saved = self._order_repo.save(order, commit=True)
+        return SaleOrderResponseDto.from_entity(
+            saved,
+            customer_name=customer.name,
+            products_info=products_info,
+            customer_tax_id=customer.tax_id,
+            customer_tax_condition=customer.tax_condition,
+            fiscal_profile=self._get_current_fiscal_profile(),
         )
 
     def confirm_order(self, order_id: UUID) -> SaleOrderResponseDto:

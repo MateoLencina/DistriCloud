@@ -17,6 +17,7 @@ from app.application.dtos.purchase_dto import (
     RegisterPurchasePaymentDto,
     RenameSupplierDto,
     SupplierResponseDto,
+    UpdatePurchaseOrderDto,
 )
 from app.domain.enums import OrderDeliveryStatus, PaymentStatus
 
@@ -168,6 +169,20 @@ def get_purchase_order(
     service: PurchaseServiceDep,
 ) -> PurchaseOrderResponseDto:
     return service.get_purchase_order(order_id)
+
+
+@router.put(
+    "/purchase-orders/{order_id}",
+    response_model=PurchaseOrderResponseDto,
+    summary="Editar un pedido de compra en estado Por confirmar o Confirmado (previo a entrega)",
+)
+def update_purchase_order(
+    order_id: UUID,
+    payload: UpdatePurchaseOrderDto,
+    _current_user: CurrentUserDep,
+    service: PurchaseServiceDep,
+) -> PurchaseOrderResponseDto:
+    return service.update_purchase_order(order_id, payload)
 
 
 @router.post(

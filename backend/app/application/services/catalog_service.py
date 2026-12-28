@@ -162,22 +162,22 @@ class CatalogService:
     ) -> BatchDeleteProductsResultDto:
         """Elimina por lote los productos seleccionados, omitiendo los usados en facturas."""
         unique_ids = list(dict.fromkeys(dto.product_ids))
-        products = [self._require_product(pid) for pid in unique_ids]
-        deleted_count = 0
-        skipped_in_use: list[str] = []
+        # Consultas en bloque (no una por producto) para soportar catálogos de cientos de ítems
+        products = self._product_repo.get_many_by_ids(unique_ids)
+        if not products:
+            raise NotFoundError("Ninguno de los productos seleccionados existe.")
 
-        for prod in products:
-            if self._product_repo.has_active_order_references(prod.id):
-                skipped_in_use.append(f"{prod.code} - {prod.name}")
-                continue
-            self._product_repo.delete(prod.id, commit=False)
-            deleted_count += 1
+        in_use_ids = self._product_repo.find_ids_with_active_order_references(
+            [p.id for p in products]
+        )
+        skipped_in_use = [f"{p.code} - {p.name}" for p in products if p.id in in_use_ids]
+        deletable_ids = [p.id for p in products if p.id not in in_use_ids]
 
-        if deleted_count > 0:
-            self._product_repo.commit()
+        if deletable_ids:
+            self._product_repo.delete_many(deletable_ids)
 
         return BatchDeleteProductsResultDto(
-            deleted_count=deleted_count,
+            deleted_count=len(deletable_ids),
             skipped_in_use=skipped_in_use,
         )
 
