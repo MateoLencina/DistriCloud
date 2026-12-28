@@ -166,8 +166,11 @@ def test_management_report_computes_net_profit_receivables_cash_stock_and_rankin
     assert report.profit.delivered_sales_revenue == Decimal("10000.00")
     assert report.profit.cost_of_goods_sold == Decimal("6000.00")
     assert report.profit.gross_profit == Decimal("4000.00")
+    assert report.profit.gross_markup_percent == Decimal("66.67")
+    assert report.profit.gross_margin_percent == Decimal("40.00")
     assert report.profit.operating_expenses == Decimal("1200.00")
     assert report.profit.net_profit == Decimal("2800.00")
+    assert report.profit.net_profit_percent == Decimal("28.00")
     assert report.profit.expenses_by_category[0].category_name == "Nafta"
 
     # RF-14: Clientes nos deben $7000, nosotros debemos $5000 a Arcor -> Posicion neta +$2000
@@ -184,11 +187,13 @@ def test_management_report_computes_net_profit_receivables_cash_stock_and_rankin
     assert report.stock_valuation.total_positive_units == 10
     assert report.stock_valuation.valuation_at_cost == Decimal("6000.00")
     assert report.stock_valuation.valuation_at_sale_price == Decimal("10000.00")
+    assert report.stock_valuation.potential_margin_percent == Decimal("66.67")
     assert len(report.stock_valuation.attention_products) == 1
     assert report.stock_valuation.attention_products[0].alert_type == "NEGATIVE_RECOUNT"
 
     # RF-18: Rankings
     assert report.rankings.top_products[0].units_sold == 10
+    assert report.rankings.top_products[0].profit_margin_percent == Decimal("66.67")
     assert report.rankings.top_customers[0].customer_name == "Kiosco Centro"
 
     with pytest.raises(BusinessRuleViolationError):

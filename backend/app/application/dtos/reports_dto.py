@@ -21,8 +21,11 @@ class ProfitSummaryDto(BaseModel):
     delivered_sales_revenue: Decimal
     cost_of_goods_sold: Decimal
     gross_profit: Decimal
+    gross_markup_percent: Decimal = Decimal("0.00")
+    gross_margin_percent: Decimal = Decimal("0.00")
     operating_expenses: Decimal
     net_profit: Decimal
+    net_profit_percent: Decimal = Decimal("0.00")
     expenses_by_category: list[ExpenseByCategoryDto]
 
 
@@ -82,6 +85,7 @@ class StockValuationDto(BaseModel):
     valuation_at_cost: Decimal
     valuation_at_sale_price: Decimal
     potential_gross_profit: Decimal
+    potential_margin_percent: Decimal = Decimal("0.00")
     attention_products: list[StockAlertItemDto]
 
 
@@ -92,6 +96,7 @@ class ProductRankingItemDto(BaseModel):
     units_sold: int
     net_revenue: Decimal
     estimated_gross_profit: Decimal
+    profit_margin_percent: Decimal = Decimal("0.00")
 
 
 class CustomerRankingItemDto(BaseModel):

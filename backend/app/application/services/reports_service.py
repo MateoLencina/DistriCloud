@@ -49,6 +49,12 @@ def _in_date_range(moment: datetime, start_date: date | None, end_date: date | N
     return True
 
 
+def _percent_ratio(numerator: Decimal, denominator: Decimal) -> Decimal:
+    if denominator <= Decimal("0.00"):
+        return Decimal("0.00")
+    return quantize_money((numerator / denominator) * Decimal("100"))
+
+
 class ReportsService:
     """Consolida métricas contables y comerciales sin afectar el rendimiento operativo."""
 
@@ -168,14 +174,20 @@ class ReportsService:
             reverse=True,
         )
         net_profit = quantize_money(gross_profit - operating_expenses)
+        gross_markup_pct = _percent_ratio(gross_profit, cogs)
+        gross_margin_pct = _percent_ratio(gross_profit, revenue)
+        net_profit_pct = _percent_ratio(net_profit, revenue)
 
         return ProfitSummaryDto(
             delivered_orders_count=len(delivered_sales),
             delivered_sales_revenue=revenue,
             cost_of_goods_sold=cogs,
             gross_profit=gross_profit,
+            gross_markup_percent=gross_markup_pct,
+            gross_margin_percent=gross_margin_pct,
             operating_expenses=operating_expenses,
             net_profit=net_profit,
+            net_profit_percent=net_profit_pct,
             expenses_by_category=by_cat,
         )
 
@@ -336,11 +348,13 @@ class ReportsService:
                 )
 
         alerts.sort(key=lambda item: item.current_stock)
+        potential_profit = quantize_money(val_sale - val_cost)
         return StockValuationDto(
             total_positive_units=total_units,
             valuation_at_cost=val_cost,
             valuation_at_sale_price=val_sale,
-            potential_gross_profit=quantize_money(val_sale - val_cost),
+            potential_gross_profit=potential_profit,
+            potential_margin_percent=_percent_ratio(potential_profit, val_cost),
             attention_products=alerts,
         )
 
@@ -350,7 +364,7 @@ class ReportsService:
         products_info: dict[UUID, tuple[str, str]],
         customers_info: dict[UUID, str],
     ) -> RankingsSummaryDto:
-        prod_stats: dict[UUID, tuple[int, Decimal, Decimal]] = {}
+        prod_stats: dict[UUID, tuple[int, Decimal, Decimal, Decimal]] = {}
         cust_stats: dict[UUID, tuple[int, Decimal]] = {}
 
         for order in delivered_sales:
@@ -368,13 +382,16 @@ class ReportsService:
             )
             for line in order.lines:
                 net_line_rev = quantize_money(line.line_total * ratio)
-                line_profit = quantize_money(net_line_rev - line.line_cost_total)
-                u_prev, rev_prev, prof_prev = prod_stats.get(
-                    line.product_id, (0, Decimal("0.00"), Decimal("0.00"))
+                line_cost = quantize_money(line.line_cost_total)
+                line_profit = quantize_money(net_line_rev - line_cost)
+                u_prev, rev_prev, cost_prev, prof_prev = prod_stats.get(
+                    line.product_id,
+                    (0, Decimal("0.00"), Decimal("0.00"), Decimal("0.00")),
                 )
                 prod_stats[line.product_id] = (
                     u_prev + line.quantity,
                     quantize_money(rev_prev + net_line_rev),
+                    quantize_money(cost_prev + line_cost),
                     quantize_money(prof_prev + line_profit),
                 )
 
@@ -387,8 +404,9 @@ class ReportsService:
                     units_sold=units,
                     net_revenue=rev,
                     estimated_gross_profit=prof,
+                    profit_margin_percent=_percent_ratio(prof, cost_tot),
                 )
-                for pid, (units, rev, prof) in prod_stats.items()
+                for pid, (units, rev, cost_tot, prof) in prod_stats.items()
             ],
             key=lambda item: (item.estimated_gross_profit, item.units_sold),
             reverse=True,

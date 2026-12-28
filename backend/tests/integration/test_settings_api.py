@@ -92,12 +92,14 @@ def test_settings_profile_backup_and_delete_orders_without_reverting_stock(
             "sale_order_prefix": "PV-",
             "purchase_order_prefix": "PC-",
             "hide_cancelled_orders_by_default": True,
+            "show_order_margin_preview": False,
             "default_cash_account_id": default_acc_id,
         },
     )
     assert put_cfg.status_code == 200
     assert put_cfg.json()["sale_order_prefix"] == "PV-"
     assert put_cfg.json()["price_rounding_step"] == 50
+    assert put_cfg.json()["show_order_margin_preview"] is False
 
     # 2. Crear producto con stock 10, compra PC-00001 (+5 -> 15) y venta PV-00001 (-4 -> 11)
     prod = client.post(
