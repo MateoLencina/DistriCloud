@@ -351,7 +351,32 @@ body {
 }
 
 .erp-modal-card.order-modal-card {
-  max-width: 1040px;
+  width: 96vw;
+  max-width: 1840px;
+  min-height: 92vh;
+  max-height: 95vh;
+  padding: 1.5rem 2rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.erp-modal-card.order-modal-card .lines-table th:first-child,
+.erp-modal-card.order-modal-card .lines-table td:first-child {
+  width: 46%;
+}
+
+.erp-modal-card.order-modal-card .lines-table input[type='number'] {
+  width: 118px;
+}
+
+.erp-modal-card.order-modal-card .order-footer {
+  margin-top: auto;
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  background: var(--dc-surface);
+  padding: 1rem 0 0.25rem;
+  border-top: 1px solid var(--dc-border);
 }
 
 .erp-modal-card.sale-top {
