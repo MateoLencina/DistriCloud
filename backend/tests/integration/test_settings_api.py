@@ -209,3 +209,77 @@ def test_settings_profile_backup_and_delete_orders_without_reverting_stock(
     )
     assert toggle_acc.status_code == 200
     assert toggle_acc.json()["is_active"] is False
+
+    # 5. Diseñador de Facturas y Comprobantes (#40): plantillas, logo, formato y columnas
+    assert get_cfg.json()["invoice_design"]["template_preset"] == "CLASSIC_ODOO"
+
+    design_payload = {
+        "template_preset": "MODERN_BRAND",
+        "logo_data_url": (
+            "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4="
+        ),
+        "logo_size": "LARGE",
+        "header_alignment": "CENTER",
+        "accent_color": "#0F766E",
+        "font_scale": "COMPACT",
+        "table_border_style": "FULL_GRID",
+        "paper_format": "A5",
+        "show_party_details": True,
+        "show_account_balance": True,
+        "show_signature_box": True,
+        "show_payment_details": True,
+        "payment_details_text": "Alias: distri.lencina | Banco Nación",
+        "show_notes": True,
+        "show_footer_legend": True,
+        "footer_legend_text": "Revisar mercadería al recibir.",
+        "sale_columns": {
+            "show_code": True,
+            "show_quantity": True,
+            "show_description": True,
+            "show_unit_price": True,
+            "show_discount": False,
+            "show_vat": False,
+            "show_subtotal": True,
+        },
+        "purchase_columns": {
+            "show_code": False,
+            "show_quantity": True,
+            "show_description": True,
+            "show_unit_price": True,
+            "show_discount": False,
+            "show_vat": False,
+            "show_subtotal": True,
+        },
+    }
+    put_design = client.put(
+        "/api/v1/settings/invoice-design",
+        headers=headers,
+        json=design_payload,
+    )
+    assert put_design.status_code == 200
+    saved_design = put_design.json()["invoice_design"]
+    assert saved_design["template_preset"] == "MODERN_BRAND"
+    assert saved_design["accent_color"] == "#0f766e"
+    assert saved_design["paper_format"] == "A5"
+    assert saved_design["sale_columns"]["show_discount"] is False
+    assert saved_design["purchase_columns"]["show_code"] is False
+
+    # Validación de regla de negocio: no permite dejar 0 columnas visibles ni logo inválido
+    invalid_cols = {
+        **design_payload,
+        "sale_columns": {
+            "show_code": False,
+            "show_quantity": False,
+            "show_description": False,
+            "show_unit_price": False,
+            "show_discount": False,
+            "show_vat": False,
+            "show_subtotal": False,
+        },
+    }
+    bad_resp = client.put(
+        "/api/v1/settings/invoice-design",
+        headers=headers,
+        json=invalid_cols,
+    )
+    assert bad_resp.status_code == 422
