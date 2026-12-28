@@ -8,6 +8,7 @@ from uuid import UUID
 
 from app.application.dtos.settings_dto import (
     AuditEventDto,
+    InvoiceDesignDto,
     SystemSettingsResponseDto,
     UpdateSystemSettingsDto,
 )
@@ -93,7 +94,14 @@ class SettingsService:
             purchase_order_prefix=dto.purchase_order_prefix,
             hide_cancelled_orders_by_default=dto.hide_cancelled_orders_by_default,
             default_cash_account_id=dto.default_cash_account_id,
+            invoice_design=dto.invoice_design.to_entity() if dto.invoice_design else None,
         )
+        saved = self._settings_repo.save(current)
+        return SystemSettingsResponseDto.from_entity(saved)
+
+    def update_invoice_design(self, dto: InvoiceDesignDto) -> SystemSettingsResponseDto:
+        current = self._settings_repo.get_singleton() or SystemSettings()
+        current.update_invoice_design(dto.to_entity())
         saved = self._settings_repo.save(current)
         return SystemSettingsResponseDto.from_entity(saved)
 

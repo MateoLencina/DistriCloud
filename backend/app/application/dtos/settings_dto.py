@@ -1,4 +1,4 @@
-"""DTOs de entrada y salida para Ajustes del Sistema, Respaldos y Auditoría (#38)."""
+"""DTOs de entrada y salida para Ajustes, Diseñador de Comprobantes y Backup (#38, #40)."""
 
 from datetime import datetime
 from decimal import Decimal
@@ -7,8 +7,124 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.domain.entities.settings import SystemSettings
+from app.domain.entities.settings import (
+    DEFAULT_FOOTER_LEGEND,
+    InvoiceColumnsConfig,
+    InvoiceDesignSettings,
+    SystemSettings,
+)
 from app.domain.enums import OrderDeliveryStatus
+
+InvoiceTemplatePresetLiteral = Literal[
+    "CLASSIC_ODOO",
+    "COMPACT_WHOLESALE",
+    "MODERN_BRAND",
+    "THERMAL_80MM",
+]
+LogoSizeLiteral = Literal["SMALL", "MEDIUM", "LARGE"]
+HeaderAlignmentLiteral = Literal["LEFT", "CENTER", "RIGHT"]
+FontScaleLiteral = Literal["COMPACT", "NORMAL", "LARGE"]
+TableBorderLiteral = Literal["FULL_GRID", "HORIZONTAL", "MINIMAL"]
+PaperFormatLiteral = Literal["A4", "A5", "THERMAL_80MM"]
+
+
+class InvoiceColumnsConfigDto(BaseModel):
+    show_code: bool = True
+    show_quantity: bool = True
+    show_description: bool = True
+    show_unit_price: bool = True
+    show_discount: bool = True
+    show_vat: bool = False
+    show_subtotal: bool = True
+
+    def to_entity(self) -> InvoiceColumnsConfig:
+        return InvoiceColumnsConfig(
+            show_code=self.show_code,
+            show_quantity=self.show_quantity,
+            show_description=self.show_description,
+            show_unit_price=self.show_unit_price,
+            show_discount=self.show_discount,
+            show_vat=self.show_vat,
+            show_subtotal=self.show_subtotal,
+        )
+
+    @classmethod
+    def from_entity(cls, entity: InvoiceColumnsConfig) -> "InvoiceColumnsConfigDto":
+        return cls(
+            show_code=entity.show_code,
+            show_quantity=entity.show_quantity,
+            show_description=entity.show_description,
+            show_unit_price=entity.show_unit_price,
+            show_discount=entity.show_discount,
+            show_vat=entity.show_vat,
+            show_subtotal=entity.show_subtotal,
+        )
+
+
+class InvoiceDesignDto(BaseModel):
+    template_preset: InvoiceTemplatePresetLiteral = "CLASSIC_ODOO"
+    logo_data_url: str | None = None
+    logo_size: LogoSizeLiteral = "MEDIUM"
+    header_alignment: HeaderAlignmentLiteral = "LEFT"
+    accent_color: str = Field(default="#5c3d59", min_length=7, max_length=7)
+    font_scale: FontScaleLiteral = "NORMAL"
+    table_border_style: TableBorderLiteral = "HORIZONTAL"
+    paper_format: PaperFormatLiteral = "A4"
+    show_party_details: bool = True
+    show_account_balance: bool = True
+    show_signature_box: bool = True
+    show_payment_details: bool = False
+    payment_details_text: str | None = Field(default=None, max_length=300)
+    show_notes: bool = True
+    show_footer_legend: bool = True
+    footer_legend_text: str = Field(default=DEFAULT_FOOTER_LEGEND, max_length=300)
+    sale_columns: InvoiceColumnsConfigDto = Field(default_factory=InvoiceColumnsConfigDto)
+    purchase_columns: InvoiceColumnsConfigDto = Field(default_factory=InvoiceColumnsConfigDto)
+
+    def to_entity(self) -> InvoiceDesignSettings:
+        return InvoiceDesignSettings(
+            template_preset=self.template_preset,
+            logo_data_url=self.logo_data_url,
+            logo_size=self.logo_size,
+            header_alignment=self.header_alignment,
+            accent_color=self.accent_color,
+            font_scale=self.font_scale,
+            table_border_style=self.table_border_style,
+            paper_format=self.paper_format,
+            show_party_details=self.show_party_details,
+            show_account_balance=self.show_account_balance,
+            show_signature_box=self.show_signature_box,
+            show_payment_details=self.show_payment_details,
+            payment_details_text=self.payment_details_text,
+            show_notes=self.show_notes,
+            show_footer_legend=self.show_footer_legend,
+            footer_legend_text=self.footer_legend_text,
+            sale_columns=self.sale_columns.to_entity(),
+            purchase_columns=self.purchase_columns.to_entity(),
+        )
+
+    @classmethod
+    def from_entity(cls, entity: InvoiceDesignSettings) -> "InvoiceDesignDto":
+        return cls(
+            template_preset=entity.template_preset,  # type: ignore[arg-type]
+            logo_data_url=entity.logo_data_url,
+            logo_size=entity.logo_size,  # type: ignore[arg-type]
+            header_alignment=entity.header_alignment,  # type: ignore[arg-type]
+            accent_color=entity.accent_color,
+            font_scale=entity.font_scale,  # type: ignore[arg-type]
+            table_border_style=entity.table_border_style,  # type: ignore[arg-type]
+            paper_format=entity.paper_format,  # type: ignore[arg-type]
+            show_party_details=entity.show_party_details,
+            show_account_balance=entity.show_account_balance,
+            show_signature_box=entity.show_signature_box,
+            show_payment_details=entity.show_payment_details,
+            payment_details_text=entity.payment_details_text,
+            show_notes=entity.show_notes,
+            show_footer_legend=entity.show_footer_legend,
+            footer_legend_text=entity.footer_legend_text,
+            sale_columns=InvoiceColumnsConfigDto.from_entity(entity.sale_columns),
+            purchase_columns=InvoiceColumnsConfigDto.from_entity(entity.purchase_columns),
+        )
 
 
 class UpdateSystemSettingsDto(BaseModel):
@@ -25,6 +141,7 @@ class UpdateSystemSettingsDto(BaseModel):
     purchase_order_prefix: str = Field(default="P", min_length=1, max_length=10)
     hide_cancelled_orders_by_default: bool = True
     default_cash_account_id: UUID | None = None
+    invoice_design: InvoiceDesignDto | None = None
 
 
 class SystemSettingsResponseDto(BaseModel):
@@ -42,6 +159,7 @@ class SystemSettingsResponseDto(BaseModel):
     purchase_order_prefix: str
     hide_cancelled_orders_by_default: bool
     default_cash_account_id: UUID | None
+    invoice_design: InvoiceDesignDto
     updated_at: datetime
 
     @classmethod
@@ -61,6 +179,7 @@ class SystemSettingsResponseDto(BaseModel):
             purchase_order_prefix=entity.purchase_order_prefix,
             hide_cancelled_orders_by_default=entity.hide_cancelled_orders_by_default,
             default_cash_account_id=entity.default_cash_account_id,
+            invoice_design=InvoiceDesignDto.from_entity(entity.invoice_design),
             updated_at=entity.updated_at,
         )
 

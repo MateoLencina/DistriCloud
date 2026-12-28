@@ -1,13 +1,14 @@
-"""Modelo ORM SQLAlchemy 2.0 para system_settings (#38)."""
+"""Modelo ORM SQLAlchemy 2.0 para system_settings (#38, #40)."""
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Uuid
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, Numeric, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.domain.entities.settings import SystemSettings
+from app.domain.entities.settings import InvoiceDesignSettings, SystemSettings
 from app.domain.enums import OrderDeliveryStatus
 from app.infrastructure.db.base import Base
 
@@ -49,6 +50,7 @@ class SystemSettingsModel(Base):
         ForeignKey("cash_accounts.id", ondelete="SET NULL"),
         nullable=True,
     )
+    invoice_design: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -71,5 +73,6 @@ class SystemSettingsModel(Base):
             purchase_order_prefix=self.purchase_order_prefix,
             hide_cancelled_orders_by_default=self.hide_cancelled_orders_by_default,
             default_cash_account_id=self.default_cash_account_id,
+            invoice_design=InvoiceDesignSettings.from_dict(self.invoice_design),
             updated_at=_ensure_utc(self.updated_at),
         )

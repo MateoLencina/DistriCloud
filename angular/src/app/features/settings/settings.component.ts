@@ -9,17 +9,36 @@ import { CashApiService } from '../../core/cash/cash-api.service';
 import { CashAccount, CashAccountType, ExpenseCategory } from '../../core/cash/cash.models';
 import { OrderDeliveryStatus } from '../../core/purchases/purchases.models';
 import { SettingsApiService } from '../../core/settings/settings-api.service';
-import { AuditEvent, PriceRoundingStep } from '../../core/settings/settings.models';
+import {
+  AuditEvent,
+  FontScale,
+  HeaderAlignment,
+  InvoiceColumnsConfig,
+  InvoiceDesignSettings,
+  InvoiceTemplatePreset,
+  LogoSize,
+  PaperFormat,
+  PriceRoundingStep,
+  TableBorderStyle,
+  buildInvoicePreset,
+  createDefaultInvoiceDesign,
+} from '../../core/settings/settings.models';
 import { ThemeMode, ThemeService } from '../../core/theme/theme.service';
 import {
   ConfirmDialogComponent,
   ConfirmDialogState,
 } from '../../shared/confirm-dialog.component';
+import {
+  InvoiceCompanySummary,
+  InvoiceViewerData,
+  OrderInvoiceViewerComponent,
+} from '../../shared/order-invoice-viewer.component';
 import { compareText, createTableSorter } from '../../shared/table-sort';
 import { FiscalComponent } from '../fiscal/fiscal.component';
 
 export type SettingsTab =
   | 'apariencia'
+  | 'comprobantes'
   | 'negocio'
   | 'cajas'
   | 'fiscal'
@@ -28,12 +47,25 @@ export type SettingsTab =
 
 const VALID_TABS: ReadonlySet<string> = new Set<SettingsTab>([
   'apariencia',
+  'comprobantes',
   'negocio',
   'cajas',
   'fiscal',
   'usuarios',
   'respaldos',
 ]);
+
+function hasAtLeastOneColumn(cols: InvoiceColumnsConfig): boolean {
+  return (
+    cols.show_code ||
+    cols.show_quantity ||
+    cols.show_description ||
+    cols.show_unit_price ||
+    cols.show_discount ||
+    cols.show_vat ||
+    cols.show_subtotal
+  );
+}
 
 @Component({
   selector: 'app-settings',
@@ -42,6 +74,7 @@ const VALID_TABS: ReadonlySet<string> = new Set<SettingsTab>([
     CurrencyPipe,
     DatePipe,
     ConfirmDialogComponent,
+    OrderInvoiceViewerComponent,
     FiscalComponent,
   ],
   templateUrl: './settings.component.html',
@@ -67,10 +100,10 @@ const VALID_TABS: ReadonlySet<string> = new Set<SettingsTab>([
       background: var(--dc-surface);
       border: 1px solid var(--dc-border);
       border-radius: 10px;
-      padding: 1.3rem;
+      padding: 1.25rem;
       display: flex;
       flex-direction: column;
-      gap: 1.15rem;
+      gap: 1.05rem;
     }
 
     .settings-panel h2 {
@@ -79,20 +112,20 @@ const VALID_TABS: ReadonlySet<string> = new Set<SettingsTab>([
     }
 
     .settings-panel h3 {
-      margin: 0.3rem 0 0;
-      font-size: 0.98rem;
+      margin: 0.25rem 0 0;
+      font-size: 0.96rem;
     }
 
     .section-desc {
       margin: 0.2rem 0 0;
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       color: var(--dc-muted);
     }
 
     .form-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 0.9rem;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 0.85rem;
     }
 
     .field {
@@ -102,7 +135,7 @@ const VALID_TABS: ReadonlySet<string> = new Set<SettingsTab>([
     }
 
     .field label {
-      font-size: 0.83rem;
+      font-size: 0.82rem;
       font-weight: 600;
     }
 
@@ -110,14 +143,14 @@ const VALID_TABS: ReadonlySet<string> = new Set<SettingsTab>([
       display: flex;
       align-items: flex-start;
       gap: 0.6rem;
-      padding: 0.75rem 0.9rem;
+      padding: 0.65rem 0.85rem;
       border: 1px solid var(--dc-border);
       border-radius: 8px;
       cursor: pointer;
     }
 
     .switch-row input[type='checkbox'] {
-      margin-top: 0.2rem;
+      margin-top: 0.18rem;
       width: 17px;
       height: 17px;
       accent-color: var(--dc-accent);
@@ -138,7 +171,7 @@ const VALID_TABS: ReadonlySet<string> = new Set<SettingsTab>([
     .divider {
       border: none;
       border-top: 1px solid var(--dc-border);
-      margin: 0.25rem 0;
+      margin: 0.2rem 0;
     }
 
     .feedback-banner {
@@ -161,10 +194,10 @@ const VALID_TABS: ReadonlySet<string> = new Set<SettingsTab>([
 
     .btn-primary,
     .btn-secondary {
-      padding: 0.52rem 0.95rem;
+      padding: 0.5rem 0.92rem;
       border-radius: 7px;
       font-weight: 600;
-      font-size: 0.86rem;
+      font-size: 0.85rem;
       cursor: pointer;
       border: 1px solid transparent;
     }
@@ -208,7 +241,7 @@ const VALID_TABS: ReadonlySet<string> = new Set<SettingsTab>([
 
     .erp-table th,
     .erp-table td {
-      padding: 0.6rem 0.5rem;
+      padding: 0.58rem 0.5rem;
       border-bottom: 1px solid var(--dc-border);
       text-align: left;
     }
@@ -259,6 +292,142 @@ export class SettingsComponent implements OnInit {
   purchaseOrderPrefix = 'P';
   hideCancelledOrdersByDefault = true;
   defaultCashAccountId = '';
+
+  // Diseñador Visual de Comprobantes e Impresión (#40)
+  readonly invoiceDesign = signal<InvoiceDesignSettings>(createDefaultInvoiceDesign());
+  readonly previewDocMode = signal<'sale' | 'purchase'>('sale');
+  readonly brandColorPalette = [
+    '#5c3d59',
+    '#017e84',
+    '#1e3a8a',
+    '#047857',
+    '#0f172a',
+    '#b45309',
+  ];
+
+  readonly previewCompany = computed<InvoiceCompanySummary>(() => ({
+    name: this.companyName.trim() || 'DistriCloud',
+    phone: this.companyPhone.trim() || '3442-555000',
+    address: this.companyAddress.trim() || 'Entre Ríos, Argentina',
+    email: this.companyEmail.trim() || null,
+  }));
+
+  readonly samplePreviewInvoices = computed<InvoiceViewerData[]>(() => {
+    const mode = this.previewDocMode();
+    if (mode === 'purchase') {
+      return [
+        {
+          id: 'preview-purchase-1',
+          order_number: `${this.purchaseOrderPrefix || 'P'}00042`,
+          invoice_type: 'X',
+          counterparty_name: 'Distribuidora Mayorista Arcor S.A.',
+          counterparty_tax_id: '30-50279317-5',
+          counterparty_tax_condition: 'RESPONSABLE_INSCRIPTO',
+          counterparty_address: 'Parque Industrial Norte',
+          counterparty_phone: '011-4321-9000',
+          created_at: '2026-12-28T10:30:00Z',
+          delivery_status: 'DELIVERED',
+          payment_status: 'PARTIAL',
+          subtotal_amount: '48500.00',
+          global_discount_percent: '5.00',
+          global_discount_amount: '0.00',
+          discount_amount: '2425.00',
+          total_amount: '46075.00',
+          paid_amount: '30000.00',
+          remaining_amount: '16075.00',
+          notes: 'Reposición semanal de mercadería',
+          lines: [
+            {
+              id: 'pl-1',
+              product_code: '200',
+              product_name: 'Aceite Girasol 900ml (Caja x12)',
+              quantity: 2,
+              unit_amount: '18500.00',
+              discount_percent: '0.00',
+              vat_rate: '21.00',
+              line_total: '37000.00',
+            },
+            {
+              id: 'pl-2',
+              product_code: '305',
+              product_name: 'Detergente Concentrado 500ml',
+              quantity: 10,
+              unit_amount: '1150.00',
+              discount_percent: '0.00',
+              vat_rate: '21.00',
+              line_total: '11500.00',
+            },
+          ],
+        },
+      ];
+    }
+
+    return [
+      {
+        id: 'preview-sale-1',
+        order_number: `${this.saleOrderPrefix || 'S'}00128`,
+        invoice_type: 'X',
+        counterparty_name: 'Kiosco y Despensa El Sol',
+        counterparty_tax_id: '20-34567890-1',
+        counterparty_tax_condition: 'MONOTRIBUTO',
+        counterparty_address: 'San Martín 450, Centro',
+        counterparty_phone: '3442-555111',
+        account_balance: '18400.00',
+        created_at: '2026-12-28T16:15:00Z',
+        delivery_status: 'DELIVERED',
+        payment_status: 'PARTIAL',
+        subtotal_amount: '21500.00',
+        global_discount_percent: '0.00',
+        global_discount_amount: '500.00',
+        discount_amount: '500.00',
+        total_amount: '21000.00',
+        paid_amount: '15000.00',
+        remaining_amount: '6000.00',
+        notes: 'Entregar por la tarde',
+        lines: [
+          {
+            id: 'sl-1',
+            product_code: '100',
+            product_name: 'Actron 400 (Blíster x10)',
+            quantity: 3,
+            unit_amount: '3500.00',
+            discount_percent: '0.00',
+            vat_rate: '21.00',
+            line_total: '10500.00',
+          },
+          {
+            id: 'sl-2',
+            product_code: '204',
+            product_name: 'Alfajor Triple Chocolate',
+            quantity: 10,
+            unit_amount: '950.00',
+            discount_percent: '10.00',
+            vat_rate: '21.00',
+            line_total: '8550.00',
+          },
+          {
+            id: 'sl-3',
+            product_code: '1005',
+            product_name: 'Encendedor Transparente',
+            quantity: 5,
+            unit_amount: '490.00',
+            discount_percent: '0.00',
+            vat_rate: '21.00',
+            line_total: '2450.00',
+          },
+        ],
+      },
+    ];
+  });
+
+  readonly canSaveInvoiceDesign = computed(() => {
+    const d = this.invoiceDesign();
+    return (
+      !this.isSaving() &&
+      hasAtLeastOneColumn(d.sale_columns) &&
+      hasAtLeastOneColumn(d.purchase_columns)
+    );
+  });
 
   // Cajas y Finanzas
   readonly cashAccounts = signal<CashAccount[]>([]);
@@ -354,10 +523,129 @@ export class SettingsComponent implements OnInit {
         this.purchaseOrderPrefix = cfg.purchase_order_prefix;
         this.hideCancelledOrdersByDefault = cfg.hide_cancelled_orders_by_default;
         this.defaultCashAccountId = cfg.default_cash_account_id ?? '';
+        this.invoiceDesign.set(
+          cfg.invoice_design
+            ? {
+                ...cfg.invoice_design,
+                sale_columns: { ...cfg.invoice_design.sale_columns },
+                purchase_columns: { ...cfg.invoice_design.purchase_columns },
+              }
+            : createDefaultInvoiceDesign(),
+        );
       },
       error: (err: unknown) =>
         this.handleHttpError(err, 'No se pudo cargar la configuración del sistema.'),
     });
+  }
+
+  applyInvoicePreset(preset: InvoiceTemplatePreset): void {
+    this.invoiceDesign.update((curr) => buildInvoicePreset(preset, curr));
+  }
+
+  patchDesign<K extends keyof InvoiceDesignSettings>(
+    key: K,
+    value: InvoiceDesignSettings[K],
+  ): void {
+    this.invoiceDesign.update((curr) => ({ ...curr, [key]: value }));
+  }
+
+  patchSaleColumn(col: keyof InvoiceColumnsConfig, checked: boolean): void {
+    this.invoiceDesign.update((curr) => ({
+      ...curr,
+      sale_columns: { ...curr.sale_columns, [col]: Boolean(checked) },
+    }));
+  }
+
+  patchPurchaseColumn(col: keyof InvoiceColumnsConfig, checked: boolean): void {
+    this.invoiceDesign.update((curr) => ({
+      ...curr,
+      purchase_columns: { ...curr.purchase_columns, [col]: Boolean(checked) },
+    }));
+  }
+
+  onLogoFileSelected(event: Event): void {
+    const inputEl = event.target as HTMLInputElement;
+    const file = inputEl.files && inputEl.files.length > 0 ? inputEl.files[0] : null;
+    if (!file) {
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      this.setFeedback('Seleccioná una imagen válida (PNG, JPG, WebP o SVG).', true);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : null;
+      if (!result) {
+        return;
+      }
+      if (file.type === 'image/svg+xml' || result.length <= 120_000) {
+        this.patchDesign('logo_data_url', result);
+        return;
+      }
+      this.downscaleLogoDataUrl(result);
+    };
+    reader.readAsDataURL(file);
+    inputEl.value = '';
+  }
+
+  removeLogo(): void {
+    this.patchDesign('logo_data_url', null);
+  }
+
+  onSaveInvoiceDesign(): void {
+    if (!this.canSaveInvoiceDesign()) {
+      this.setFeedback(
+        'Dejá al menos una columna visible tanto en Ventas como en Compras.',
+        true,
+      );
+      return;
+    }
+    this.isSaving.set(true);
+    this.settingsApi.updateInvoiceDesign(this.invoiceDesign()).subscribe({
+      next: (saved) => {
+        this.isSaving.set(false);
+        if (saved.invoice_design) {
+          this.invoiceDesign.set({
+            ...saved.invoice_design,
+            sale_columns: { ...saved.invoice_design.sale_columns },
+            purchase_columns: { ...saved.invoice_design.purchase_columns },
+          });
+        }
+        this.setFeedback(
+          'Diseño de facturas y comprobantes guardado. Ya se aplica al imprimir Ventas y Compras.',
+          false,
+        );
+      },
+      error: (err: unknown) => {
+        this.isSaving.set(false);
+        this.handleHttpError(err, 'No se pudo guardar el diseño de comprobantes.');
+      },
+    });
+  }
+
+  printSamplePreview(): void {
+    window.print();
+  }
+
+  setLogoSize(size: LogoSize): void {
+    this.patchDesign('logo_size', size);
+  }
+
+  setHeaderAlignment(align: HeaderAlignment): void {
+    this.patchDesign('header_alignment', align);
+  }
+
+  setFontScale(scale: FontScale): void {
+    this.patchDesign('font_scale', scale);
+  }
+
+  setTableBorders(style: TableBorderStyle): void {
+    this.patchDesign('table_border_style', style);
+  }
+
+  setPaperFormat(fmt: PaperFormat): void {
+    this.patchDesign('paper_format', fmt);
   }
 
   onSaveSettings(): void {
@@ -624,6 +912,31 @@ export class SettingsComponent implements OnInit {
       STOCK: 'Stock',
     };
     return map[cat];
+  }
+
+  private downscaleLogoDataUrl(sourceUrl: string): void {
+    const img = new Image();
+    img.onload = () => {
+      const maxW = 320;
+      const maxH = 140;
+      const ratio = Math.min(1, maxW / img.width, maxH / img.height);
+      const w = Math.max(1, Math.round(img.width * ratio));
+      const h = Math.max(1, Math.round(img.height * ratio));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        this.patchDesign('logo_data_url', sourceUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      this.patchDesign('logo_data_url', canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => {
+      this.setFeedback('No se pudo procesar la imagen del logo.', true);
+    };
+    img.src = sourceUrl;
   }
 
   private handleHttpError(err: unknown, fallback: string): void {

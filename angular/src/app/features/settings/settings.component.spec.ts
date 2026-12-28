@@ -108,5 +108,46 @@ describe('SettingsComponent', () => {
       },
     ]);
     expect(component.auditEvents().length).toBe(1);
+
+    // Diseñador Visual de Comprobantes (#40): aplicar plantilla de 1 clic, vista previa en vivo y guardado
+    component.selectTab('comprobantes');
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.textContent).toContain('Vista Previa en Tiempo Real');
+    expect(host.querySelector('.invoice-sheet')).not.toBeNull();
+
+    component.applyInvoicePreset('MODERN_BRAND');
+    component.patchDesign('accent_color', '#1e3a8a');
+    component.patchDesign('paper_format', 'A5');
+    component.patchSaleColumn('show_discount', false);
+    fixture.detectChanges();
+
+    expect(host.querySelector('.invoice-sheet.preset-modern.paper-a5')).not.toBeNull();
+
+    component.onSaveInvoiceDesign();
+    const designReq = httpMock.expectOne('http://localhost:8000/api/v1/settings/invoice-design');
+    expect(designReq.request.method).toBe('PUT');
+    expect(designReq.request.body.template_preset).toBe('MODERN_BRAND');
+    expect(designReq.request.body.accent_color).toBe('#1e3a8a');
+    expect(designReq.request.body.paper_format).toBe('A5');
+    expect(designReq.request.body.sale_columns.show_discount).toBe(false);
+    designReq.flush({
+      id: 'cfg-1',
+      company_name: 'Distribuidora Mateo',
+      company_phone: null,
+      company_address: null,
+      company_email: null,
+      default_margin_percent: '30.00',
+      price_rounding_step: 50,
+      allow_negative_stock_delivery: true,
+      default_min_stock_alert: 0,
+      default_order_initial_status: 'DRAFT',
+      sale_order_prefix: 'PV-',
+      purchase_order_prefix: 'P',
+      hide_cancelled_orders_by_default: true,
+      default_cash_account_id: null,
+      invoice_design: designReq.request.body,
+      updated_at: '2026-12-28T12:10:00Z',
+    });
   });
 });

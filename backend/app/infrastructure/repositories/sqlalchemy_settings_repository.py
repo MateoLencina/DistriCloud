@@ -37,6 +37,7 @@ class SqlAlchemySystemSettingsRepository:
                 purchase_order_prefix=settings.purchase_order_prefix,
                 hide_cancelled_orders_by_default=settings.hide_cancelled_orders_by_default,
                 default_cash_account_id=settings.default_cash_account_id,
+                invoice_design=settings.invoice_design.to_dict(),
                 updated_at=settings.updated_at,
             )
             self._session.add(model)
@@ -54,6 +55,7 @@ class SqlAlchemySystemSettingsRepository:
             existing.purchase_order_prefix = settings.purchase_order_prefix
             existing.hide_cancelled_orders_by_default = settings.hide_cancelled_orders_by_default
             existing.default_cash_account_id = settings.default_cash_account_id
+            existing.invoice_design = settings.invoice_design.to_dict()
             existing.updated_at = settings.updated_at
             model = existing
 

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Response
 from app.api.deps import CurrentUserDep, SettingsServiceDep
 from app.application.dtos.settings_dto import (
     AuditEventDto,
+    InvoiceDesignDto,
     SystemSettingsResponseDto,
     UpdateSystemSettingsDto,
 )
@@ -35,6 +36,19 @@ def update_system_settings(
     service: SettingsServiceDep,
 ) -> SystemSettingsResponseDto:
     return service.update_settings(payload)
+
+
+@router.put(
+    "/invoice-design",
+    response_model=SystemSettingsResponseDto,
+    summary="Guardar el diseño personalizado de facturas y comprobantes (#40)",
+)
+def update_invoice_design(
+    payload: InvoiceDesignDto,
+    _current_user: CurrentUserDep,
+    service: SettingsServiceDep,
+) -> SystemSettingsResponseDto:
+    return service.update_invoice_design(payload)
 
 
 @router.get(

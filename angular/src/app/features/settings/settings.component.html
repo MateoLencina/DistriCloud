@@ -10,23 +10,23 @@
     />
   }
 
-  <header class="settings-header">
+  <header class="settings-header no-print">
     <h1>⚙️ Ajustes Generales del Sistema</h1>
     <p class="settings-subtitle">
-      Personalizá la apariencia, reglas comerciales, cajas, facturación ARCA, usuarios y respaldos
-      en un solo lugar.
+      Personalizá la apariencia, el diseño de tus facturas/comprobantes, reglas comerciales, cajas,
+      ARCA, usuarios y respaldos.
     </p>
   </header>
 
   @if (feedback(); as msg) {
-    <div class="feedback-banner" [class.error]="msg.isError" role="status">
+    <div class="feedback-banner no-print" [class.error]="msg.isError" role="status">
       <span>{{ msg.text }}</span>
       <button type="button" class="btn-mini" (click)="feedback.set(null)">✕</button>
     </div>
   }
 
   <div class="settings-shell">
-    <nav class="settings-nav" aria-label="Secciones de Ajustes">
+    <nav class="settings-nav no-print" aria-label="Secciones de Ajustes">
       <button
         type="button"
         class="settings-tab-btn"
@@ -34,6 +34,14 @@
         (click)="selectTab('apariencia')"
       >
         <span>🎨 Apariencia</span>
+      </button>
+      <button
+        type="button"
+        class="settings-tab-btn"
+        [class.active]="activeTab() === 'comprobantes'"
+        (click)="selectTab('comprobantes')"
+      >
+        <span>🧾 Comprobantes e Impresión</span>
       </button>
       <button
         type="button"
@@ -57,7 +65,7 @@
         [class.active]="activeTab() === 'fiscal'"
         (click)="selectTab('fiscal')"
       >
-        <span>🧾 Facturación y ARCA</span>
+        <span>🏛️ Datos Fiscales y ARCA</span>
       </button>
       <button
         type="button"
@@ -127,6 +135,465 @@
               </button>
             </div>
           </section>
+        }
+
+        @case ('comprobantes') {
+          <div class="invoice-designer-grid">
+            <form class="settings-panel no-print" (ngSubmit)="onSaveInvoiceDesign()">
+              <div>
+                <h2>Diseñador de Facturas y Comprobantes</h2>
+                <p class="section-desc">
+                  Elegí una plantilla base con 1 clic y ajustá libremente cada bloque. Se aplica de
+                  inmediato al imprimir pedidos individuales o en lote desde Ventas y Compras.
+                </p>
+              </div>
+
+              <h3>1. Plantillas Sugeridas (1 clic)</h3>
+              <div class="preset-cards-grid">
+                <button
+                  type="button"
+                  class="preset-card-btn"
+                  [class.selected]="invoiceDesign().template_preset === 'CLASSIC_ODOO'"
+                  (click)="applyInvoicePreset('CLASSIC_ODOO')"
+                >
+                  <strong>1) Clásico / Estilo Odoo</strong>
+                  <span>Limpio, corporativo y con encabezado estructurado en A4.</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="preset-card-btn"
+                  [class.selected]="invoiceDesign().template_preset === 'COMPACT_WHOLESALE'"
+                  (click)="applyInvoicePreset('COMPACT_WHOLESALE')"
+                >
+                  <strong>2) Compacto / Remito Mayorista</strong>
+                  <span>Filas compactas y grilla completa en A5 para ahorrar papel.</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="preset-card-btn"
+                  [class.selected]="invoiceDesign().template_preset === 'MODERN_BRAND'"
+                  (click)="applyInvoicePreset('MODERN_BRAND')"
+                >
+                  <strong>3) Moderno con Color de Marca</strong>
+                  <span>Franja superior y acentos con el color distintivo de tu negocio.</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="preset-card-btn"
+                  [class.selected]="invoiceDesign().template_preset === 'THERMAL_80MM'"
+                  (click)="applyInvoicePreset('THERMAL_80MM')"
+                >
+                  <strong>4) Ticket Térmico 80mm</strong>
+                  <span>Columna angosta pensada para comandera o impresora térmica.</span>
+                </button>
+              </div>
+
+              <hr class="divider" />
+
+              <h3>2. Logo, Encabezado y Color Principal</h3>
+              <div class="logo-upload-box">
+                @if (invoiceDesign().logo_data_url; as logoUrl) {
+                  <img [src]="logoUrl" alt="Logo cargado" class="logo-thumb-preview" />
+                  <button type="button" class="btn-mini danger" (click)="removeLogo()">
+                    Quitar logo
+                  </button>
+                } @else {
+                  <span class="section-desc">Sin logo cargado (se mostrará el nombre comercial).</span>
+                }
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  (change)="onLogoFileSelected($event)"
+                />
+              </div>
+
+              <div class="form-grid">
+                <div class="field">
+                  <label for="inv_logo_sz">Tamaño del logo</label>
+                  <select
+                    id="inv_logo_sz"
+                    [ngModel]="invoiceDesign().logo_size"
+                    (ngModelChange)="setLogoSize($event)"
+                    name="logoSize"
+                  >
+                    <option value="SMALL">Pequeño</option>
+                    <option value="MEDIUM">Mediano</option>
+                    <option value="LARGE">Grande</option>
+                  </select>
+                </div>
+
+                <div class="field">
+                  <label for="inv_hdr_align">Posición del encabezado</label>
+                  <select
+                    id="inv_hdr_align"
+                    [ngModel]="invoiceDesign().header_alignment"
+                    (ngModelChange)="setHeaderAlignment($event)"
+                    name="headerAlign"
+                  >
+                    <option value="LEFT">Izquierda</option>
+                    <option value="CENTER">Centro</option>
+                    <option value="RIGHT">Derecha</option>
+                  </select>
+                </div>
+
+                <div class="field">
+                  <label for="inv_color">Color principal del comprobante</label>
+                  <div class="color-swatches-row">
+                    <input
+                      id="inv_color"
+                      type="color"
+                      [ngModel]="invoiceDesign().accent_color"
+                      (ngModelChange)="patchDesign('accent_color', $event)"
+                      name="accentColor"
+                      style="width: 40px; height: 32px; padding: 2px; cursor: pointer"
+                    />
+                    @for (hex of brandColorPalette; track hex) {
+                      <button
+                        type="button"
+                        class="color-swatch-dot"
+                        [class.active]="invoiceDesign().accent_color === hex"
+                        [style.background]="hex"
+                        [title]="hex"
+                        (click)="patchDesign('accent_color', hex)"
+                      ></button>
+                    }
+                  </div>
+                </div>
+              </div>
+
+              <hr class="divider" />
+
+              <h3>3. Formato de Hoja, Tipografía y Tabla</h3>
+              <div class="form-grid">
+                <div class="field">
+                  <label for="inv_paper">Formato de hoja por defecto</label>
+                  <select
+                    id="inv_paper"
+                    [ngModel]="invoiceDesign().paper_format"
+                    (ngModelChange)="setPaperFormat($event)"
+                    name="paperFormat"
+                  >
+                    <option value="A4">Hoja A4 completa</option>
+                    <option value="A5">Media hoja A5</option>
+                    <option value="THERMAL_80MM">Ticket Térmico 80mm</option>
+                  </select>
+                </div>
+
+                <div class="field">
+                  <label for="inv_font">Tamaño de letra</label>
+                  <select
+                    id="inv_font"
+                    [ngModel]="invoiceDesign().font_scale"
+                    (ngModelChange)="setFontScale($event)"
+                    name="fontScale"
+                  >
+                    <option value="COMPACT">Compacta (más renglones)</option>
+                    <option value="NORMAL">Estándar</option>
+                    <option value="LARGE">Amplia (lectura rápida)</option>
+                  </select>
+                </div>
+
+                <div class="field">
+                  <label for="inv_borders">Estilo de bordes de tabla</label>
+                  <select
+                    id="inv_borders"
+                    [ngModel]="invoiceDesign().table_border_style"
+                    (ngModelChange)="setTableBorders($event)"
+                    name="tableBorders"
+                  >
+                    <option value="HORIZONTAL">Líneas horizontales</option>
+                    <option value="FULL_GRID">Grilla completa</option>
+                    <option value="MINIMAL">Minimalista</option>
+                  </select>
+                </div>
+              </div>
+
+              <hr class="divider" />
+
+              <h3>4. Bloques a Mostrar u Ocultar</h3>
+              <div class="cols-check-grid">
+                <label>
+                  <input
+                    type="checkbox"
+                    [ngModel]="invoiceDesign().show_party_details"
+                    (ngModelChange)="patchDesign('show_party_details', $event)"
+                    name="showParty"
+                  />
+                  Datos de CUIT / dirección / teléfono del cliente o proveedor
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    [ngModel]="invoiceDesign().show_account_balance"
+                    (ngModelChange)="patchDesign('show_account_balance', $event)"
+                    name="showBalance"
+                  />
+                  Abonado y Saldo de Cuenta Corriente en factura
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    [ngModel]="invoiceDesign().show_signature_box"
+                    (ngModelChange)="patchDesign('show_signature_box', $event)"
+                    name="showSign"
+                  />
+                  Recuadro "Firma y Aclaración — Recibí conforme"
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    [ngModel]="invoiceDesign().show_notes"
+                    (ngModelChange)="patchDesign('show_notes', $event)"
+                    name="showNotes"
+                  />
+                  Notas del pedido / reparto
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    [ngModel]="invoiceDesign().show_payment_details"
+                    (ngModelChange)="patchDesign('show_payment_details', $event)"
+                    name="showPayment"
+                  />
+                  Datos de pago (Alias / CBU / Banco)
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    [ngModel]="invoiceDesign().show_footer_legend"
+                    (ngModelChange)="patchDesign('show_footer_legend', $event)"
+                    name="showLegend"
+                  />
+                  Leyenda al pie del comprobante
+                </label>
+              </div>
+
+              @if (invoiceDesign().show_payment_details) {
+                <div class="field">
+                  <label for="inv_pay_txt">Alias / CBU / Banco para mostrar en el comprobante</label>
+                  <textarea
+                    id="inv_pay_txt"
+                    rows="2"
+                    maxlength="300"
+                    [ngModel]="invoiceDesign().payment_details_text ?? ''"
+                    (ngModelChange)="patchDesign('payment_details_text', $event)"
+                    name="paymentDetailsText"
+                    placeholder="Ej. Alias: distri.mp | CBU: 00000031000... | Titular: Mateo Lencina"
+                  ></textarea>
+                </div>
+              }
+
+              @if (invoiceDesign().show_footer_legend) {
+                <div class="field">
+                  <label for="inv_leg_txt">Texto o leyenda al pie</label>
+                  <input
+                    id="inv_leg_txt"
+                    type="text"
+                    maxlength="300"
+                    [ngModel]="invoiceDesign().footer_legend_text"
+                    (ngModelChange)="patchDesign('footer_legend_text', $event)"
+                    name="footerLegendText"
+                  />
+                </div>
+              }
+
+              <hr class="divider" />
+
+              <h3>5. Columnas de Productos Marcadas por Defecto</h3>
+              <div class="field">
+                <label>Al imprimir Facturas / Pedidos de Venta:</label>
+                <div class="cols-check-grid">
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().sale_columns.show_code"
+                      (ngModelChange)="patchSaleColumn('show_code', $event)"
+                      name="sc_code"
+                    />
+                    Código (ID)
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().sale_columns.show_description"
+                      (ngModelChange)="patchSaleColumn('show_description', $event)"
+                      name="sc_desc"
+                    />
+                    Descripción
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().sale_columns.show_quantity"
+                      (ngModelChange)="patchSaleColumn('show_quantity', $event)"
+                      name="sc_qty"
+                    />
+                    Cantidad
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().sale_columns.show_unit_price"
+                      (ngModelChange)="patchSaleColumn('show_unit_price', $event)"
+                      name="sc_price"
+                    />
+                    Precio unitario
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().sale_columns.show_discount"
+                      (ngModelChange)="patchSaleColumn('show_discount', $event)"
+                      name="sc_disc"
+                    />
+                    % Descuento
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().sale_columns.show_vat"
+                      (ngModelChange)="patchSaleColumn('show_vat', $event)"
+                      name="sc_vat"
+                    />
+                    % IVA
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().sale_columns.show_subtotal"
+                      (ngModelChange)="patchSaleColumn('show_subtotal', $event)"
+                      name="sc_sub"
+                    />
+                    Subtotal
+                  </label>
+                </div>
+              </div>
+
+              <div class="field">
+                <label>Al imprimir Pedidos de Compra:</label>
+                <div class="cols-check-grid">
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().purchase_columns.show_code"
+                      (ngModelChange)="patchPurchaseColumn('show_code', $event)"
+                      name="pc_code"
+                    />
+                    Código (ID)
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().purchase_columns.show_description"
+                      (ngModelChange)="patchPurchaseColumn('show_description', $event)"
+                      name="pc_desc"
+                    />
+                    Descripción
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().purchase_columns.show_quantity"
+                      (ngModelChange)="patchPurchaseColumn('show_quantity', $event)"
+                      name="pc_qty"
+                    />
+                    Cantidad
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().purchase_columns.show_unit_price"
+                      (ngModelChange)="patchPurchaseColumn('show_unit_price', $event)"
+                      name="pc_cost"
+                    />
+                    Costo unitario
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().purchase_columns.show_discount"
+                      (ngModelChange)="patchPurchaseColumn('show_discount', $event)"
+                      name="pc_disc"
+                    />
+                    % Descuento
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().purchase_columns.show_vat"
+                      (ngModelChange)="patchPurchaseColumn('show_vat', $event)"
+                      name="pc_vat"
+                    />
+                    % IVA
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      [ngModel]="invoiceDesign().purchase_columns.show_subtotal"
+                      (ngModelChange)="patchPurchaseColumn('show_subtotal', $event)"
+                      name="pc_sub"
+                    />
+                    Subtotal
+                  </label>
+                </div>
+              </div>
+
+              <div class="actions-end">
+                <button
+                  type="submit"
+                  class="btn-primary"
+                  [disabled]="!canSaveInvoiceDesign()"
+                >
+                  {{ isSaving() ? 'Guardando...' : 'Guardar Diseño de Comprobantes' }}
+                </button>
+              </div>
+            </form>
+
+            <div class="designer-preview-sticky">
+              <div class="settings-panel no-print" style="padding: 0.85rem 1rem">
+                <div class="inline-bar" style="justify-content: space-between">
+                  <strong>👁️ Vista Previa en Tiempo Real</strong>
+                  <div class="inline-bar">
+                    <button
+                      type="button"
+                      class="chip-btn"
+                      [class.active]="previewDocMode() === 'sale'"
+                      (click)="previewDocMode.set('sale')"
+                    >
+                      Ejemplo Venta
+                    </button>
+                    <button
+                      type="button"
+                      class="chip-btn"
+                      [class.active]="previewDocMode() === 'purchase'"
+                      (click)="previewDocMode.set('purchase')"
+                    >
+                      Ejemplo Compra
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-mini"
+                      (click)="printSamplePreview()"
+                      title="Probar cómo sale en papel o PDF"
+                    >
+                      🖨️ Probar hoja
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <app-order-invoice-viewer
+                [mode]="previewDocMode()"
+                [invoices]="samplePreviewInvoices()"
+                [previewMode]="true"
+                [designOverride]="invoiceDesign()"
+                [companyOverride]="previewCompany()"
+              />
+            </div>
+          </div>
         }
 
         @case ('negocio') {
