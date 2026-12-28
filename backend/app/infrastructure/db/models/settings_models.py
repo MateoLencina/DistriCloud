@@ -45,6 +45,9 @@ class SystemSettingsModel(Base):
     hide_cancelled_orders_by_default: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True
     )
+    show_order_margin_preview: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True
+    )
     default_cash_account_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("cash_accounts.id", ondelete="SET NULL"),
@@ -72,6 +75,7 @@ class SystemSettingsModel(Base):
             sale_order_prefix=self.sale_order_prefix,
             purchase_order_prefix=self.purchase_order_prefix,
             hide_cancelled_orders_by_default=self.hide_cancelled_orders_by_default,
+            show_order_margin_preview=self.show_order_margin_preview,
             default_cash_account_id=self.default_cash_account_id,
             invoice_design=InvoiceDesignSettings.from_dict(self.invoice_design),
             updated_at=_ensure_utc(self.updated_at),

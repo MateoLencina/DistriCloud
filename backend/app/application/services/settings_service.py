@@ -93,6 +93,7 @@ class SettingsService:
             sale_order_prefix=dto.sale_order_prefix,
             purchase_order_prefix=dto.purchase_order_prefix,
             hide_cancelled_orders_by_default=dto.hide_cancelled_orders_by_default,
+            show_order_margin_preview=dto.show_order_margin_preview,
             default_cash_account_id=dto.default_cash_account_id,
             invoice_design=dto.invoice_design.to_entity() if dto.invoice_design else None,
         )

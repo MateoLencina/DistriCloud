@@ -1044,3 +1044,35 @@ body {
   font-size: 0.76rem;
   color: #64748b;
 }
+
+/* Etiqueta pequeña de uso interno "Margen x%" junto al Total en Pedidos (#42) */
+.internal-margin-pill {
+  display: inline-block;
+  margin-left: 0.45rem;
+  padding: 0.14rem 0.48rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+  vertical-align: middle;
+}
+
+.internal-margin-pill.neg {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+[data-theme='dark'] .internal-margin-pill {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.38);
+}
+
+[data-theme='dark'] .internal-margin-pill.neg {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.4);
+}

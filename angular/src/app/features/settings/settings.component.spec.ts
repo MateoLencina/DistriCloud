@@ -72,12 +72,14 @@ describe('SettingsComponent', () => {
     component.companyName = 'Distribuidora Mateo';
     component.priceRoundingStep = 50;
     component.saleOrderPrefix = 'PV-';
+    component.showOrderMarginPreview = false;
     component.onSaveSettings();
 
     const saveReq = httpMock.expectOne('http://localhost:8000/api/v1/settings');
     expect(saveReq.request.method).toBe('PUT');
     expect(saveReq.request.body.price_rounding_step).toBe(50);
     expect(saveReq.request.body.sale_order_prefix).toBe('PV-');
+    expect(saveReq.request.body.show_order_margin_preview).toBe(false);
     saveReq.flush({
       id: 'cfg-1',
       company_name: 'Distribuidora Mateo',

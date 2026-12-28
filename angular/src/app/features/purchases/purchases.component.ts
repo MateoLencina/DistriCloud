@@ -96,6 +96,7 @@ export class PurchasesComponent implements OnInit {
   readonly defaultInitialOrderStatus = computed<OrderDeliveryStatus>(
     () => this.settingsApi.cachedSettings()?.default_order_initial_status ?? 'DRAFT',
   );
+  readonly showMarginPreview = computed(() => this.settingsApi.showOrderMarginPreview());
   readonly orders = signal<PurchaseOrder[]>([]);
 
   readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
@@ -134,8 +135,23 @@ export class PurchasesComponent implements OnInit {
   orderNotes = '';
   readonly globalDiscountPercent = signal<number>(0);
   readonly globalDiscountAmount = signal<number>(0);
-  updateProductCosts = true;
-  recalculateSalePrices = false;
+  private readonly _updateProductCosts = signal<boolean>(true);
+  private readonly _recalculateSalePrices = signal<boolean>(false);
+
+  get updateProductCosts(): boolean {
+    return this._updateProductCosts();
+  }
+  set updateProductCosts(value: boolean) {
+    this._updateProductCosts.set(Boolean(value));
+  }
+
+  get recalculateSalePrices(): boolean {
+    return this._recalculateSalePrices();
+  }
+  set recalculateSalePrices(value: boolean) {
+    this._recalculateSalePrices.set(Boolean(value));
+  }
+
   readonly draftLines = signal<DraftPurchaseLine[]>([]);
 
   readonly payingOrder = signal<PurchaseOrder | null>(null);
@@ -302,6 +318,34 @@ export class PurchasesComponent implements OnInit {
       Math.round((this.draftSubtotal() - this.draftGlobalDiscount() + Number.EPSILON) * 100) / 100,
     ),
   );
+
+  readonly draftMarginPercent = computed<number | null>(() => {
+    const costTotal = this.draftTotal();
+    if (costTotal <= 0) {
+      return null;
+    }
+    const prods = this.products();
+    const recalc = this._updateProductCosts() && this._recalculateSalePrices();
+    const projectedSaleTotal = this.draftLines().reduce((acc, line) => {
+      if (!line.product_id) {
+        return acc;
+      }
+      const prod = prods.find((p) => p.id === line.product_id);
+      if (!prod) {
+        return acc;
+      }
+      const qty = Math.max(0, Number(line.quantity) || 0);
+      const unitSale = recalc
+        ? Number(line.unit_cost) * (1 + Number(prod.margin_percent) / 100)
+        : Number(prod.sale_price);
+      return acc + unitSale * qty;
+    }, 0);
+    if (projectedSaleTotal <= 0) {
+      return null;
+    }
+    const diff = projectedSaleTotal - costTotal;
+    return Math.round(((diff / costTotal) * 100 + Number.EPSILON) * 10) / 10;
+  });
 
   ngOnInit(): void {
     this.loadReferenceData();
@@ -900,6 +944,10 @@ export class PurchasesComponent implements OnInit {
 
   lineNetSubtotal(line: DraftPurchaseLine): number {
     return computeNetLineTotal(line.unit_cost, line.quantity, line.discount_percent);
+  }
+
+  formatMarginPercent(pct: number): string {
+    return Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(1)}%`;
   }
 
   productStock(productId: string): number {

@@ -194,6 +194,7 @@ export interface SystemSettings {
   sale_order_prefix: string;
   purchase_order_prefix: string;
   hide_cancelled_orders_by_default: boolean;
+  show_order_margin_preview?: boolean;
   default_cash_account_id: string | null;
   invoice_design?: InvoiceDesignSettings;
   updated_at: string;
@@ -212,6 +213,7 @@ export interface UpdateSystemSettingsRequest {
   sale_order_prefix: string;
   purchase_order_prefix: string;
   hide_cancelled_orders_by_default: boolean;
+  show_order_margin_preview?: boolean;
   default_cash_account_id: string | null;
   invoice_design?: InvoiceDesignSettings;
 }

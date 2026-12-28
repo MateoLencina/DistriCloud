@@ -751,6 +751,21 @@
               </div>
             </label>
 
+            <label class="switch-row">
+              <input
+                type="checkbox"
+                [(ngModel)]="showOrderMarginPreview"
+                name="showOrderMarginPreview"
+              />
+              <div>
+                <strong>Mostrar "Margen %" interno al armar Pedidos de Venta y Compra</strong>
+                <p class="section-desc">
+                  Muestra abajo junto al Total del pedido el porcentaje de diferencia entre costo y
+                  venta (solo visible para vos; nunca aparece en la factura impresa del cliente).
+                </p>
+              </div>
+            </label>
+
             <div class="actions-end">
               <button
                 type="submit"

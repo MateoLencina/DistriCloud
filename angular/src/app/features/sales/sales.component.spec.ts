@@ -78,6 +78,11 @@ describe('SalesComponent', () => {
     expect(component.draftSubtotal()).toBe(7200);
     expect(component.draftGlobalDiscount()).toBe(420);
     expect(component.draftTotal()).toBe(6780);
+    expect(component.draftMarginPercent()).toBe(41.3);
+
+    const footerText =
+      (fixture.nativeElement as HTMLElement).querySelector('.order-footer')?.textContent ?? '';
+    expect(footerText).toContain('Margen 41.3%');
 
     const badge = (fixture.nativeElement as HTMLElement).querySelector('.stock-icon');
     expect(badge?.classList.contains('insufficient')).toBe(true);
@@ -144,6 +149,10 @@ describe('SalesComponent', () => {
     expect(text).toContain('Imprimir / PDF (2)');
     expect(text).toContain('S00001');
     expect(text).toContain('S00002');
+    // El porcentaje de margen NUNCA aparece en la hoja impresa del cliente
+    const printedSheetText =
+      (fixture.nativeElement as HTMLElement).querySelector('.invoice-sheet')?.textContent ?? '';
+    expect(printedSheetText).not.toContain('Margen ');
 
     // Cobro masivo de ambos pedidos
     component.batchCashAccountId = 'a1';

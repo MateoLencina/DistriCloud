@@ -406,6 +406,15 @@
               Subtotal: {{ draftSubtotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Dto:
               -{{ draftGlobalDiscount() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} | Total:
               <strong>{{ draftTotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+              @if (showMarginPreview() && draftMarginPercent() !== null) {
+                <small
+                  class="internal-margin-pill"
+                  [class.neg]="(draftMarginPercent() ?? 0) < 0"
+                  title="Dato interno (no aparece en la factura impresa para el cliente)"
+                >
+                  Margen {{ formatMarginPercent(draftMarginPercent()!) }}
+                </small>
+              }
             </span>
             <button
               type="button"

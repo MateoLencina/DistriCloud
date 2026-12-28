@@ -33,10 +33,19 @@
         <span class="kpi-label">Ganancia Neta Real ({{ r.profit.delivered_orders_count }} entregas)</span>
         <strong class="kpi-value" [class.neg]="isNegative(r.profit.net_profit)">
           {{ r.profit.net_profit | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+          <span
+            class="internal-margin-pill"
+            [class.neg]="isNegative(r.profit.net_profit)"
+            title="Porcentaje de Ganancia Neta sobre Ventas Entregadas"
+          >
+            {{ netProfitPct(r.profit) }}% neto
+          </span>
         </strong>
         <small>
-          Bruta: {{ r.profit.gross_profit | currency: 'ARS' : 'symbol-narrow' : '1.0-0' }} | Gastos:
-          -{{ r.profit.operating_expenses | currency: 'ARS' : 'symbol-narrow' : '1.0-0' }}
+          Bruta: {{ r.profit.gross_profit | currency: 'ARS' : 'symbol-narrow' : '1.0-0' }} (Margen
+          {{ grossMarkupPct(r.profit) }}%) | Gastos: -{{
+            r.profit.operating_expenses | currency: 'ARS' : 'symbol-narrow' : '1.0-0'
+          }}
         </small>
       </article>
 
@@ -78,6 +87,7 @@
           {{
             r.stock_valuation.valuation_at_sale_price | currency: 'ARS' : 'symbol-narrow' : '1.0-0'
           }}
+          • Margen pot.: <strong>{{ stockMarginPct(r.stock_valuation) }}%</strong>
         </small>
       </article>
     </section>
@@ -100,7 +110,13 @@
               </td>
             </tr>
             <tr>
-              <td class="strong">(=) Ganancia Bruta Comercial</td>
+              <td class="strong">
+                (=) Ganancia Bruta Comercial
+                <small style="display: block; font-weight: 500; color: var(--dc-muted)">
+                  Margen s/costo: {{ grossMarkupPct(r.profit) }}% • Rentabilidad s/venta:
+                  {{ grossMarginPct(r.profit) }}%
+                </small>
+              </td>
               <td class="num strong">
                 {{ r.profit.gross_profit | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
               </td>
@@ -112,7 +128,9 @@
               </td>
             </tr>
             <tr class="highlight-row">
-              <td class="strong">(=) GANANCIA NETA REAL</td>
+              <td class="strong">
+                (=) GANANCIA NETA REAL ({{ netProfitPct(r.profit) }}% s/ventas)
+              </td>
               <td
                 class="num strong"
                 [class.pos]="!isNegative(r.profit.net_profit)"
@@ -486,12 +504,28 @@
                   </span>
                 </button>
               </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="topProductsSorter.ariaSort('profit_margin_percent')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="topProductsSorter.isActive('profit_margin_percent')"
+                  (click)="topProductsSorter.toggle('profit_margin_percent')"
+                >
+                  <span>% Margen</span>
+                  <span class="sort-arrow">
+                    {{ topProductsSorter.icon('profit_margin_percent') }}
+                  </span>
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
             @if (sortedTopProducts().length === 0) {
               <tr>
-                <td colspan="4" class="empty">Sin entregas registradas en este período.</td>
+                <td colspan="5" class="empty">Sin entregas registradas en este período.</td>
               </tr>
             }
             @for (p of sortedTopProducts(); track p.product_id) {
@@ -503,6 +537,15 @@
                 </td>
                 <td class="num strong pos">
                   {{ p.estimated_gross_profit | currency: 'ARS' : 'symbol-narrow' : '1.0-0' }}
+                </td>
+                <td class="num">
+                  <span
+                    class="internal-margin-pill"
+                    [class.neg]="productMarginPct(p) < 0"
+                    style="margin-left: 0"
+                  >
+                    {{ formatPct(productMarginPct(p)) }}%
+                  </span>
                 </td>
               </tr>
             }

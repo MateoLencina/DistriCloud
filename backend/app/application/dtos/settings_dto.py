@@ -140,6 +140,7 @@ class UpdateSystemSettingsDto(BaseModel):
     sale_order_prefix: str = Field(default="S", min_length=1, max_length=10)
     purchase_order_prefix: str = Field(default="P", min_length=1, max_length=10)
     hide_cancelled_orders_by_default: bool = True
+    show_order_margin_preview: bool = True
     default_cash_account_id: UUID | None = None
     invoice_design: InvoiceDesignDto | None = None
 
@@ -158,6 +159,7 @@ class SystemSettingsResponseDto(BaseModel):
     sale_order_prefix: str
     purchase_order_prefix: str
     hide_cancelled_orders_by_default: bool
+    show_order_margin_preview: bool = True
     default_cash_account_id: UUID | None
     invoice_design: InvoiceDesignDto
     updated_at: datetime
@@ -178,6 +180,7 @@ class SystemSettingsResponseDto(BaseModel):
             sale_order_prefix=entity.sale_order_prefix,
             purchase_order_prefix=entity.purchase_order_prefix,
             hide_cancelled_orders_by_default=entity.hide_cancelled_orders_by_default,
+            show_order_margin_preview=entity.show_order_margin_preview,
             default_cash_account_id=entity.default_cash_account_id,
             invoice_design=InvoiceDesignDto.from_entity(entity.invoice_design),
             updated_at=entity.updated_at,

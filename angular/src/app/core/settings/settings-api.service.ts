@@ -19,6 +19,9 @@ export class SettingsApiService {
 
   readonly cachedSettings = signal<SystemSettings | null>(this.readStoredSettings());
   readonly companyName = computed(() => this.cachedSettings()?.company_name || 'DistriCloud');
+  readonly showOrderMarginPreview = computed<boolean>(
+    () => this.cachedSettings()?.show_order_margin_preview ?? true,
+  );
   readonly invoiceDesign = computed<InvoiceDesignSettings>(
     () => this.cachedSettings()?.invoice_design ?? createDefaultInvoiceDesign(),
   );

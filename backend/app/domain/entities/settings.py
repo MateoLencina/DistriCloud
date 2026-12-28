@@ -239,6 +239,7 @@ class SystemSettings:
     sale_order_prefix: str = "S"
     purchase_order_prefix: str = "P"
     hide_cancelled_orders_by_default: bool = True
+    show_order_margin_preview: bool = True
     default_cash_account_id: UUID | None = None
     invoice_design: InvoiceDesignSettings = field(default_factory=InvoiceDesignSettings)
     id: UUID = field(default_factory=uuid4)
@@ -263,6 +264,7 @@ class SystemSettings:
         purchase_order_prefix: str,
         hide_cancelled_orders_by_default: bool,
         default_cash_account_id: UUID | None,
+        show_order_margin_preview: bool = True,
         invoice_design: InvoiceDesignSettings | None = None,
     ) -> None:
         self.company_name = company_name
@@ -277,6 +279,7 @@ class SystemSettings:
         self.sale_order_prefix = sale_order_prefix
         self.purchase_order_prefix = purchase_order_prefix
         self.hide_cancelled_orders_by_default = hide_cancelled_orders_by_default
+        self.show_order_margin_preview = bool(show_order_margin_preview)
         self.default_cash_account_id = default_cash_account_id
         if invoice_design is not None:
             self.invoice_design = invoice_design

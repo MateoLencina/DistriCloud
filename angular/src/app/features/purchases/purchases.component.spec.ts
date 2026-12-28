@@ -62,6 +62,11 @@ describe('PurchasesComponent', () => {
     expect(component.draftLines()[0].unit_cost).toBe(700);
     component.updateLineField(0, 'quantity', 10);
     expect(component.draftTotal()).toBe(7000);
+    expect(component.draftMarginPercent()).toBe(28.6);
+    fixture.detectChanges();
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('.order-footer')?.textContent,
+    ).toContain('Margen 28.6%');
 
     component.onSubmitOrder('DRAFT');
     const createReq = httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders');
