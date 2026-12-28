@@ -100,3 +100,8 @@ export interface BatchPurchaseOperationResult {
   processed_count: number;
   orders: PurchaseOrder[];
 }
+
+export interface BatchDeletePurchaseOrdersResult {
+  deleted_count: number;
+  skipped: string[];
+}

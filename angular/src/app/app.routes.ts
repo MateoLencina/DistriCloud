@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { adminGuard, authGuard, guestGuard } from './core/auth/auth.guard';
+import { authGuard, guestGuard } from './core/auth/auth.guard';
 
 export const routes: Routes = [
   {
@@ -45,16 +45,24 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
+    path: 'ajustes',
+    loadComponent: () =>
+      import('./features/settings/settings.component').then((m) => m.SettingsComponent),
+    canActivate: [authGuard],
+  },
+  {
     path: 'fiscal',
     loadComponent: () =>
-      import('./features/fiscal/fiscal.component').then((m) => m.FiscalComponent),
+      import('./features/settings/settings.component').then((m) => m.SettingsComponent),
     canActivate: [authGuard],
+    data: { tab: 'fiscal' },
   },
   {
     path: 'usuarios',
     loadComponent: () =>
-      import('./features/users/users.component').then((m) => m.UsersComponent),
-    canActivate: [adminGuard],
+      import('./features/settings/settings.component').then((m) => m.SettingsComponent),
+    canActivate: [authGuard],
+    data: { tab: 'usuarios' },
   },
   {
     path: '**',

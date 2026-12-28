@@ -98,6 +98,13 @@ button.status-pill {
   background: rgba(255, 255, 255, 0.28);
 }
 
+.settings-top-link {
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 0.3rem 0.68rem;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
 .erp-content {
   max-width: 1180px;
   width: 100%;

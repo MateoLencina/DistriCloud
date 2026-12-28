@@ -33,6 +33,7 @@ from app.application.interfaces.sales_repository import (
     CustomerRepository,
     SaleOrderRepository,
 )
+from app.application.interfaces.settings_repository import SystemSettingsRepository
 from app.domain.entities.catalog import quantize_money
 from app.domain.entities.sales import SaleOrder
 from app.domain.enums import CashMovementType, OrderDeliveryStatus
@@ -61,6 +62,7 @@ class ReportsService:
         cash_account_repo: CashAccountRepository,
         expense_category_repo: ExpenseCategoryRepository,
         cash_movement_repo: CashMovementRepository,
+        settings_repo: SystemSettingsRepository | None = None,
     ) -> None:
         self._product_repo = product_repo
         self._customer_repo = customer_repo
@@ -70,6 +72,7 @@ class ReportsService:
         self._cash_account_repo = cash_account_repo
         self._expense_category_repo = expense_category_repo
         self._cash_movement_repo = cash_movement_repo
+        self._settings_repo = settings_repo
 
     def get_management_report(
         self,
@@ -304,6 +307,11 @@ class ReportsService:
         val_cost = Decimal("0.00")
         val_sale = Decimal("0.00")
         alerts: list[StockAlertItemDto] = []
+        min_alert = 0
+        if self._settings_repo is not None:
+            cfg = self._settings_repo.get_singleton()
+            if cfg is not None:
+                min_alert = cfg.default_min_stock_alert
 
         for prod in products:
             if not prod.is_active:
@@ -315,7 +323,7 @@ class ReportsService:
                 )
                 sale_unit = prod.sale_price if prod.sale_price is not None else Decimal("0.00")
                 val_sale = quantize_money(val_sale + sale_unit * Decimal(prod.current_stock))
-            else:
+            if prod.current_stock <= min_alert:
                 alert_type = "NEGATIVE_RECOUNT" if prod.current_stock < 0 else "OUT_OF_STOCK"
                 alerts.append(
                     StockAlertItemDto(

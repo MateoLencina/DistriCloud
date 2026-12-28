@@ -54,7 +54,7 @@ describe('App (DistriCloud ERP Shell)', () => {
 
     expect(compiled.textContent).toContain('DistriCloud');
     expect(compiled.textContent).toContain('Mateo Lencina (ADMIN)');
-    expect(compiled.textContent).toContain('Integrantes');
+    expect(compiled.textContent).toContain('Ajustes');
     expect(fixture.componentInstance.apiConnected()).toBe(true);
   });
 });

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import CurrentUserDep, PurchaseServiceDep
 from app.application.dtos.purchase_dto import (
+    BatchDeletePurchaseOrdersResultDto,
     BatchPurchaseOperationResultDto,
     BatchPurchaseOrderIdsDto,
     BatchPurchasePaymentDto,
@@ -158,6 +159,19 @@ def batch_pay_purchase_orders(
     return service.batch_pay_orders(payload, actor_id=current_user.id)
 
 
+@router.post(
+    "/purchase-orders/batch/delete",
+    response_model=BatchDeletePurchaseOrdersResultDto,
+    summary="Eliminar físicamente en lote pedidos de compra sin revertir el stock",
+)
+def batch_delete_purchase_orders(
+    payload: BatchPurchaseOrderIdsDto,
+    _current_user: CurrentUserDep,
+    service: PurchaseServiceDep,
+) -> BatchDeletePurchaseOrdersResultDto:
+    return service.batch_delete_orders(payload)
+
+
 @router.get(
     "/purchase-orders/{order_id}",
     response_model=PurchaseOrderResponseDto,
@@ -183,6 +197,20 @@ def update_purchase_order(
     service: PurchaseServiceDep,
 ) -> PurchaseOrderResponseDto:
     return service.update_purchase_order(order_id, payload)
+
+
+@router.delete(
+    "/purchase-orders/{order_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar físicamente un pedido de compra (sin revertir stock)",
+)
+def delete_purchase_order(
+    order_id: UUID,
+    _current_user: CurrentUserDep,
+    service: PurchaseServiceDep,
+) -> Response:
+    service.delete_order(order_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

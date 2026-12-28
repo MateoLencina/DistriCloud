@@ -1,0 +1,638 @@
+import { CurrencyPipe, DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
+import { UserProfile, UserRole } from '../../core/auth/auth.models';
+import { AuthService } from '../../core/auth/auth.service';
+import { CashApiService } from '../../core/cash/cash-api.service';
+import { CashAccount, CashAccountType, ExpenseCategory } from '../../core/cash/cash.models';
+import { OrderDeliveryStatus } from '../../core/purchases/purchases.models';
+import { SettingsApiService } from '../../core/settings/settings-api.service';
+import { AuditEvent, PriceRoundingStep } from '../../core/settings/settings.models';
+import { ThemeMode, ThemeService } from '../../core/theme/theme.service';
+import {
+  ConfirmDialogComponent,
+  ConfirmDialogState,
+} from '../../shared/confirm-dialog.component';
+import { compareText, createTableSorter } from '../../shared/table-sort';
+import { FiscalComponent } from '../fiscal/fiscal.component';
+
+export type SettingsTab =
+  | 'apariencia'
+  | 'negocio'
+  | 'cajas'
+  | 'fiscal'
+  | 'usuarios'
+  | 'respaldos';
+
+const VALID_TABS: ReadonlySet<string> = new Set<SettingsTab>([
+  'apariencia',
+  'negocio',
+  'cajas',
+  'fiscal',
+  'usuarios',
+  'respaldos',
+]);
+
+@Component({
+  selector: 'app-settings',
+  imports: [
+    FormsModule,
+    CurrencyPipe,
+    DatePipe,
+    ConfirmDialogComponent,
+    FiscalComponent,
+  ],
+  templateUrl: './settings.component.html',
+  styles: `
+    .settings-page {
+      display: flex;
+      flex-direction: column;
+      gap: 1.2rem;
+    }
+
+    .settings-header h1 {
+      margin: 0 0 0.25rem;
+      font-size: 1.4rem;
+    }
+
+    .settings-subtitle {
+      margin: 0;
+      color: var(--dc-muted);
+      font-size: 0.9rem;
+    }
+
+    .settings-panel {
+      background: var(--dc-surface);
+      border: 1px solid var(--dc-border);
+      border-radius: 10px;
+      padding: 1.3rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.15rem;
+    }
+
+    .settings-panel h2 {
+      margin: 0;
+      font-size: 1.12rem;
+    }
+
+    .settings-panel h3 {
+      margin: 0.3rem 0 0;
+      font-size: 0.98rem;
+    }
+
+    .section-desc {
+      margin: 0.2rem 0 0;
+      font-size: 0.85rem;
+      color: var(--dc-muted);
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.9rem;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+    }
+
+    .field label {
+      font-size: 0.83rem;
+      font-weight: 600;
+    }
+
+    .switch-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.6rem;
+      padding: 0.75rem 0.9rem;
+      border: 1px solid var(--dc-border);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .switch-row input[type='checkbox'] {
+      margin-top: 0.2rem;
+      width: 17px;
+      height: 17px;
+      accent-color: var(--dc-accent);
+    }
+
+    .inline-bar,
+    .actions-end {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      flex-wrap: wrap;
+    }
+
+    .actions-end {
+      justify-content: flex-end;
+    }
+
+    .divider {
+      border: none;
+      border-top: 1px solid var(--dc-border);
+      margin: 0.25rem 0;
+    }
+
+    .feedback-banner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.7rem 1rem;
+      border-radius: 8px;
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
+      font-size: 0.88rem;
+    }
+
+    .feedback-banner.error {
+      background: #fef2f2;
+      color: #b91c1c;
+      border-color: #fecaca;
+    }
+
+    .btn-primary,
+    .btn-secondary {
+      padding: 0.52rem 0.95rem;
+      border-radius: 7px;
+      font-weight: 600;
+      font-size: 0.86rem;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+
+    .btn-primary {
+      background: var(--dc-topbar-bg);
+      color: #fff;
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      background: var(--dc-surface);
+      border-color: var(--dc-border);
+      color: var(--dc-text);
+    }
+
+    .btn-mini {
+      padding: 0.26rem 0.55rem;
+      font-size: 0.76rem;
+      border-radius: 6px;
+      border: 1px solid var(--dc-border);
+      background: var(--dc-surface);
+      color: var(--dc-text);
+      cursor: pointer;
+    }
+
+    .btn-mini.danger {
+      color: #b91c1c;
+      border-color: #fecaca;
+    }
+
+    .erp-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.87rem;
+    }
+
+    .erp-table th,
+    .erp-table td {
+      padding: 0.6rem 0.5rem;
+      border-bottom: 1px solid var(--dc-border);
+      text-align: left;
+    }
+
+    .erp-table .num {
+      text-align: right;
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 0.18rem 0.5rem;
+      border-radius: 999px;
+      background: #ecfdf5;
+      color: #065f46;
+    }
+
+    .badge.inactive {
+      background: #f1f5f9;
+      color: #64748b;
+    }
+  `,
+})
+export class SettingsComponent implements OnInit {
+  readonly auth = inject(AuthService);
+  readonly theme = inject(ThemeService);
+  private readonly settingsApi = inject(SettingsApiService);
+  private readonly cashApi = inject(CashApiService);
+  private readonly route = inject(ActivatedRoute);
+
+  readonly activeTab = signal<SettingsTab>('apariencia');
+  readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
+  readonly isSaving = signal(false);
+  readonly pendingConfirmation = signal<ConfirmDialogState | null>(null);
+
+  // Negocio y Reglas Comerciales
+  companyName = 'DistriCloud';
+  companyPhone = '';
+  companyAddress = '';
+  companyEmail = '';
+  defaultMarginPercent = 30;
+  priceRoundingStep: PriceRoundingStep = 1;
+  allowNegativeStockDelivery = true;
+  defaultMinStockAlert = 0;
+  defaultOrderInitialStatus: OrderDeliveryStatus = 'DRAFT';
+  saleOrderPrefix = 'S';
+  purchaseOrderPrefix = 'P';
+  hideCancelledOrdersByDefault = true;
+  defaultCashAccountId = '';
+
+  // Cajas y Finanzas
+  readonly cashAccounts = signal<CashAccount[]>([]);
+  readonly expenseCategories = signal<ExpenseCategory[]>([]);
+  newAccountName = '';
+  newAccountType: CashAccountType = 'DIGITAL_WALLET';
+  readonly editingAccountId = signal<string | null>(null);
+  renameAccountDraft = '';
+  newExpenseCatName = '';
+
+  // Mi Perfil y Equipo (Usuarios)
+  profileFullName = '';
+  currentPassword = '';
+  newPassword = '';
+  readonly users = signal<UserProfile[]>([]);
+  newMemberName = '';
+  newMemberEmail = '';
+  newMemberPassword = '';
+  newMemberRole: UserRole = 'PARTNER';
+
+  // Respaldos y Auditoría
+  readonly auditEvents = signal<AuditEvent[]>([]);
+  readonly isDownloadingBackup = signal(false);
+
+  readonly userSorter = createTableSorter<UserProfile, 'full_name' | 'email' | 'role' | 'status'>({
+    full_name: (a, b, f) => compareText(a.full_name, b.full_name) * f,
+    email: (a, b, f) => compareText(a.email, b.email) * f,
+    role: (a, b, f) => compareText(a.role, b.role) * f,
+    status: (a, b, f) =>
+      compareText(a.is_active ? 'Activo' : 'Inactivo', b.is_active ? 'Activo' : 'Inactivo') * f,
+  });
+  readonly sortedUsers = computed(() => this.userSorter.sort(this.users()));
+
+  readonly auditSorter = createTableSorter<
+    AuditEvent,
+    'occurred_at' | 'category' | 'title' | 'detail' | 'actor_name'
+  >({
+    occurred_at: (a, b, f) => compareText(a.occurred_at, b.occurred_at) * f,
+    category: (a, b, f) => compareText(a.category, b.category) * f,
+    title: (a, b, f) => compareText(a.title, b.title) * f,
+    detail: (a, b, f) => compareText(a.detail, b.detail) * f,
+    actor_name: (a, b, f) => compareText(a.actor_name, b.actor_name) * f,
+  });
+  readonly sortedAuditEvents = computed(() => this.auditSorter.sort(this.auditEvents()));
+
+  ngOnInit(): void {
+    const routeTab =
+      this.route.snapshot.queryParamMap.get('tab') ||
+      (this.route.snapshot.data['tab'] as string | undefined);
+    if (routeTab && VALID_TABS.has(routeTab)) {
+      this.activeTab.set(routeTab as SettingsTab);
+    }
+
+    this.profileFullName = this.auth.currentUser()?.full_name ?? '';
+    this.loadSettings();
+    this.loadCashData();
+    if (this.auth.isAdmin()) {
+      this.loadUsers();
+    }
+    if (this.activeTab() === 'respaldos') {
+      this.loadAuditEvents();
+    }
+  }
+
+  selectTab(tab: SettingsTab): void {
+    this.activeTab.set(tab);
+    this.feedback.set(null);
+    if (tab === 'respaldos' && this.auditEvents().length === 0) {
+      this.loadAuditEvents();
+    }
+    if (tab === 'usuarios' && this.auth.isAdmin() && this.users().length === 0) {
+      this.loadUsers();
+    }
+  }
+
+  setThemeMode(mode: ThemeMode): void {
+    this.theme.setMode(mode);
+  }
+
+  loadSettings(): void {
+    this.settingsApi.getSettings().subscribe({
+      next: (cfg) => {
+        this.companyName = cfg.company_name;
+        this.companyPhone = cfg.company_phone ?? '';
+        this.companyAddress = cfg.company_address ?? '';
+        this.companyEmail = cfg.company_email ?? '';
+        this.defaultMarginPercent = Number(cfg.default_margin_percent);
+        this.priceRoundingStep = cfg.price_rounding_step;
+        this.allowNegativeStockDelivery = cfg.allow_negative_stock_delivery;
+        this.defaultMinStockAlert = cfg.default_min_stock_alert;
+        this.defaultOrderInitialStatus = cfg.default_order_initial_status;
+        this.saleOrderPrefix = cfg.sale_order_prefix;
+        this.purchaseOrderPrefix = cfg.purchase_order_prefix;
+        this.hideCancelledOrdersByDefault = cfg.hide_cancelled_orders_by_default;
+        this.defaultCashAccountId = cfg.default_cash_account_id ?? '';
+      },
+      error: (err: unknown) =>
+        this.handleHttpError(err, 'No se pudo cargar la configuración del sistema.'),
+    });
+  }
+
+  onSaveSettings(): void {
+    if (this.isSaving() || this.companyName.trim().length < 2) {
+      return;
+    }
+    this.isSaving.set(true);
+    this.settingsApi
+      .updateSettings({
+        company_name: this.companyName.trim(),
+        company_phone: this.companyPhone.trim() || null,
+        company_address: this.companyAddress.trim() || null,
+        company_email: this.companyEmail.trim() || null,
+        default_margin_percent: Math.max(0, Number(this.defaultMarginPercent) || 0),
+        price_rounding_step: Number(this.priceRoundingStep) as PriceRoundingStep,
+        allow_negative_stock_delivery: this.allowNegativeStockDelivery,
+        default_min_stock_alert: Math.max(0, Math.trunc(Number(this.defaultMinStockAlert) || 0)),
+        default_order_initial_status: this.defaultOrderInitialStatus,
+        sale_order_prefix: this.saleOrderPrefix.trim() || 'S',
+        purchase_order_prefix: this.purchaseOrderPrefix.trim() || 'P',
+        hide_cancelled_orders_by_default: this.hideCancelledOrdersByDefault,
+        default_cash_account_id: this.defaultCashAccountId || null,
+      })
+      .subscribe({
+        next: () => {
+          this.isSaving.set(false);
+          this.setFeedback('Ajustes y reglas comerciales guardados correctamente.', false);
+        },
+        error: (err: unknown) => {
+          this.isSaving.set(false);
+          this.handleHttpError(err, 'No se pudieron guardar los ajustes.');
+        },
+      });
+  }
+
+  loadCashData(): void {
+    this.cashApi.listAccounts().subscribe({
+      next: (accs) => this.cashAccounts.set(accs),
+    });
+    this.cashApi.listExpenseCategories().subscribe({
+      next: (cats) => this.expenseCategories.set(cats),
+    });
+  }
+
+  onCreateCashAccount(): void {
+    const clean = this.newAccountName.trim();
+    if (clean.length < 2) {
+      return;
+    }
+    this.cashApi
+      .createAccount({ name: clean, account_type: this.newAccountType })
+      .subscribe({
+        next: (created) => {
+          this.cashAccounts.update((prev) => [...prev, created]);
+          this.newAccountName = '';
+          this.setFeedback(`Cuenta '${created.name}' creada.`, false);
+        },
+        error: (err: unknown) => this.handleHttpError(err, 'No se pudo crear la cuenta.'),
+      });
+  }
+
+  startRenameAccount(acc: CashAccount): void {
+    this.editingAccountId.set(acc.id);
+    this.renameAccountDraft = acc.name;
+  }
+
+  saveRenameAccount(accId: string): void {
+    const clean = this.renameAccountDraft.trim();
+    if (clean.length < 2) {
+      return;
+    }
+    this.cashApi.renameAccount(accId, clean).subscribe({
+      next: (updated) => {
+        this.cashAccounts.update((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+        this.editingAccountId.set(null);
+        this.setFeedback(`Cuenta renombrada a '${updated.name}'.`, false);
+      },
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudo renombrar la cuenta.'),
+    });
+  }
+
+  onToggleAccountStatus(acc: CashAccount): void {
+    this.cashApi.setAccountStatus(acc.id, !acc.is_active).subscribe({
+      next: (updated) => {
+        this.cashAccounts.update((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+        this.setFeedback(
+          `Cuenta '${updated.name}' ${updated.is_active ? 'activada' : 'desactivada'}.`,
+          false,
+        );
+      },
+      error: (err: unknown) =>
+        this.handleHttpError(err, 'No se pudo cambiar el estado de la cuenta.'),
+    });
+  }
+
+  onCreateExpenseCategory(): void {
+    const clean = this.newExpenseCatName.trim();
+    if (clean.length < 2) {
+      return;
+    }
+    this.cashApi.createExpenseCategory(clean).subscribe({
+      next: (created) => {
+        this.expenseCategories.update((prev) =>
+          [...prev, created].sort((a, b) => a.name.localeCompare(b.name)),
+        );
+        this.newExpenseCatName = '';
+        this.setFeedback(`Categoría de gasto '${created.name}' creada.`, false);
+      },
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudo crear la categoría.'),
+    });
+  }
+
+  requestDeleteExpenseCategory(cat: ExpenseCategory): void {
+    this.pendingConfirmation.set({
+      title: 'Eliminar categoría de gasto',
+      message: `¿Estás seguro de que querés eliminar la categoría "${cat.name}"?`,
+      confirmLabel: 'Sí, eliminar',
+      cancelLabel: 'No',
+      onConfirm: () => {
+        this.cashApi.deleteExpenseCategory(cat.id).subscribe({
+          next: () => {
+            this.expenseCategories.update((prev) => prev.filter((c) => c.id !== cat.id));
+            this.setFeedback(`Categoría '${cat.name}' eliminada.`, false);
+          },
+          error: (err: unknown) =>
+            this.handleHttpError(err, 'No se pudo eliminar la categoría de gasto.'),
+        });
+      },
+    });
+  }
+
+  onSaveOwnProfile(): void {
+    const clean = this.profileFullName.trim();
+    if (clean.length < 2) {
+      return;
+    }
+    this.auth.updateOwnProfile(clean).subscribe({
+      next: (updated) => {
+        this.users.update((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+        this.setFeedback('Tu nombre de perfil se actualizó correctamente.', false);
+      },
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudo actualizar tu perfil.'),
+    });
+  }
+
+  onChangeOwnPassword(): void {
+    if (!this.currentPassword || this.newPassword.length < 8) {
+      return;
+    }
+    this.auth.changeOwnPassword(this.currentPassword, this.newPassword).subscribe({
+      next: () => {
+        this.currentPassword = '';
+        this.newPassword = '';
+        this.setFeedback('Tu contraseña se actualizó correctamente.', false);
+      },
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudo cambiar la contraseña.'),
+    });
+  }
+
+  loadUsers(): void {
+    this.auth.listUsers().subscribe({
+      next: (list) => this.users.set(list),
+    });
+  }
+
+  onCreateMember(): void {
+    const name = this.newMemberName.trim();
+    const email = this.newMemberEmail.trim();
+    if (name.length < 2 || !email || this.newMemberPassword.length < 8) {
+      return;
+    }
+    this.auth
+      .createUser({
+        full_name: name,
+        email,
+        password: this.newMemberPassword,
+        role: this.newMemberRole,
+      })
+      .subscribe({
+        next: (created) => {
+          this.users.update((prev) => [...prev, created]);
+          this.newMemberName = '';
+          this.newMemberEmail = '';
+          this.newMemberPassword = '';
+          this.newMemberRole = 'PARTNER';
+          this.setFeedback(`Integrante '${created.full_name}' registrado.`, false);
+        },
+        error: (err: unknown) => this.handleHttpError(err, 'No se pudo registrar el integrante.'),
+      });
+  }
+
+  onToggleUserRole(user: UserProfile): void {
+    const nextRole: UserRole = user.role === 'ADMIN' ? 'PARTNER' : 'ADMIN';
+    this.auth.adminUpdateUser(user.id, { role: nextRole }).subscribe({
+      next: (updated) => {
+        this.users.update((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+        this.setFeedback(`Rol de '${updated.full_name}' cambiado a ${updated.role}.`, false);
+      },
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudo modificar el rol.'),
+    });
+  }
+
+  onToggleUserActive(user: UserProfile): void {
+    this.auth.adminUpdateUser(user.id, { is_active: !user.is_active }).subscribe({
+      next: (updated) => {
+        this.users.update((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+        this.setFeedback(
+          `Usuario '${updated.full_name}' ${updated.is_active ? 'activado' : 'desactivado'}.`,
+          false,
+        );
+      },
+      error: (err: unknown) =>
+        this.handleHttpError(err, 'No se pudo cambiar el estado del usuario.'),
+    });
+  }
+
+  loadAuditEvents(): void {
+    this.settingsApi.listAuditEvents().subscribe({
+      next: (items) => this.auditEvents.set(items),
+      error: (err: unknown) =>
+        this.handleHttpError(err, 'No se pudieron cargar los eventos de auditoría.'),
+    });
+  }
+
+  onDownloadBackup(): void {
+    if (this.isDownloadingBackup()) {
+      return;
+    }
+    this.isDownloadingBackup.set(true);
+    this.settingsApi.downloadBackupZip().subscribe({
+      next: (blob) => {
+        this.isDownloadingBackup.set(false);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        link.href = url;
+        link.download = `respaldo_districloud_${day}.zip`;
+        link.click();
+        URL.revokeObjectURL(url);
+        this.setFeedback('Backup integral (.zip con 5 planillas Excel) descargado.', false);
+      },
+      error: (err: unknown) => {
+        this.isDownloadingBackup.set(false);
+        this.handleHttpError(err, 'No se pudo generar el respaldo del sistema.');
+      },
+    });
+  }
+
+  executeConfirmedAction(): void {
+    const state = this.pendingConfirmation();
+    this.pendingConfirmation.set(null);
+    state?.onConfirm();
+  }
+
+  dismissConfirmation(): void {
+    this.pendingConfirmation.set(null);
+  }
+
+  auditCategoryLabel(cat: AuditEvent['category']): string {
+    const map: Record<AuditEvent['category'], string> = {
+      SALE: 'Ventas',
+      PURCHASE: 'Compras',
+      CASH: 'Cajas',
+      STOCK: 'Stock',
+    };
+    return map[cat];
+  }
+
+  private handleHttpError(err: unknown, fallback: string): void {
+    const detail =
+      err instanceof HttpErrorResponse && err.error?.detail ? String(err.error.detail) : fallback;
+    this.setFeedback(detail, true);
+  }
+
+  private setFeedback(text: string, isError: boolean): void {
+    this.feedback.set({ text, isError });
+  }
+}

@@ -25,6 +25,27 @@ class CreateUserRequestDto(BaseModel):
     role: UserRole = UserRole.PARTNER
 
 
+class UpdateOwnProfileDto(BaseModel):
+    """Edición del propio nombre desde Mi Perfil."""
+
+    full_name: str = Field(min_length=2, max_length=120)
+
+
+class ChangeOwnPasswordDto(BaseModel):
+    """Cambio de contraseña propia verificando la contraseña actual."""
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class AdminUpdateUserDto(BaseModel):
+    """Actualización administrativa de rol, nombre o estado activo de un integrante."""
+
+    full_name: str | None = Field(default=None, min_length=2, max_length=120)
+    role: UserRole | None = None
+    is_active: bool | None = None
+
+
 class UserResponseDto(BaseModel):
     """Representación pública de un usuario (jamás expone password_hash)."""
 

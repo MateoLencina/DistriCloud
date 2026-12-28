@@ -29,12 +29,22 @@ export class CashApiService {
     return this.http.put<CashAccount>(`${this.baseUrl}/cash-accounts/${accountId}`, { name });
   }
 
+  setAccountStatus(accountId: string, isActive: boolean): Observable<CashAccount> {
+    return this.http.patch<CashAccount>(`${this.baseUrl}/cash-accounts/${accountId}/status`, {
+      is_active: isActive,
+    });
+  }
+
   listExpenseCategories(): Observable<ExpenseCategory[]> {
     return this.http.get<ExpenseCategory[]>(`${this.baseUrl}/expense-categories`);
   }
 
   createExpenseCategory(name: string): Observable<ExpenseCategory> {
     return this.http.post<ExpenseCategory>(`${this.baseUrl}/expense-categories`, { name });
+  }
+
+  deleteExpenseCategory(categoryId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/expense-categories/${categoryId}`);
   }
 
   registerIncome(payload: RegisterIncomeRequest): Observable<CashMovement> {

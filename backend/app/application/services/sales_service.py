@@ -5,6 +5,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from app.application.dtos.sales_dto import (
+    BatchDeleteOrdersResultDto,
     BatchSaleOperationResultDto,
     BatchSaleOrderIdsDto,
     BatchSalePaymentDto,
@@ -30,6 +31,7 @@ from app.application.interfaces.sales_repository import (
     CustomerRepository,
     SaleOrderRepository,
 )
+from app.application.interfaces.settings_repository import SystemSettingsRepository
 from app.domain.entities.cash import CashMovement
 from app.domain.entities.catalog import Product, StockMovement, quantize_money
 from app.domain.entities.fiscal import FiscalProfile
@@ -80,6 +82,7 @@ class SalesService:
         cash_movement_repo: CashMovementRepository,
         fiscal_repo: FiscalProfileRepository | None = None,
         arca_gateway: ArcaGateway | None = None,
+        settings_repo: SystemSettingsRepository | None = None,
     ) -> None:
         self._customer_repo = customer_repo
         self._order_repo = order_repo
@@ -89,6 +92,7 @@ class SalesService:
         self._cash_movement_repo = cash_movement_repo
         self._fiscal_repo = fiscal_repo
         self._arca_gateway = arca_gateway
+        self._settings_repo = settings_repo
 
     def create_customer(self, dto: CreateCustomerDto) -> CustomerResponseDto:
         clean_name = dto.name.strip()
@@ -184,12 +188,13 @@ class SalesService:
         invoice_type = self._resolve_sale_invoice_type(
             customer=customer, force_x=dto.force_comprobante_x
         )
+        prefix = self._get_sale_prefix()
 
         order = SaleOrder(
             customer_id=customer.id,
             lines=order_lines,
             created_by_id=actor_id,
-            order_number=self._order_repo.next_order_number(),
+            order_number=self._order_repo.next_order_number(prefix=prefix),
             invoice_type=invoice_type,
             delivery_status=dto.initial_status,
             global_discount_percent=dto.global_discount_percent,
@@ -266,6 +271,7 @@ class SalesService:
 
         order.mark_delivered()
         products_info: dict[UUID, tuple[str, str]] = {}
+        allow_negative = self._allow_negative_stock()
 
         loaded_products: dict[UUID, Product] = {}
         for line in order.lines:
@@ -273,6 +279,11 @@ class SalesService:
                 line.product_id
             )
             loaded_products[product.id] = product
+            if not allow_negative and product.current_stock - line.quantity < 0:
+                raise BusinessRuleViolationError(
+                    f"Stock insuficiente para '{product.name}' "
+                    f"(disponible: {product.current_stock}, solicitado: {line.quantity})."
+                )
             resulting_stock = product.apply_stock_delta(-line.quantity)
             self._product_repo.save(product, commit=False)
             self._stock_movement_repo.save(
@@ -303,6 +314,40 @@ class SalesService:
         order.cancel()
         saved = self._order_repo.save(order, commit=True)
         return self._to_response_dto(saved, customer=customer)
+
+    def delete_order(self, order_id: UUID) -> None:
+        """Elimina físicamente un pedido de venta sin revertir el stock ni saldos de caja."""
+        order = self._require_order(order_id)
+        if self._has_protected_real_cae(order):
+            raise BusinessRuleViolationError(
+                f"El comprobante {order.order_number} tiene CAE oficial en ARCA "
+                "y no puede eliminarse."
+            )
+        self._order_repo.delete(order.id, commit=True)
+
+    def batch_delete_orders(
+        self, dto: BatchSaleOrderIdsDto
+    ) -> BatchDeleteOrdersResultDto:
+        """Elimina en lote pedidos seleccionados sin devolver stock."""
+        unique_ids = list(dict.fromkeys(dto.order_ids))
+        orders = [self._require_order(oid) for oid in unique_ids]
+        deleted_count = 0
+        skipped: list[str] = []
+
+        for order in orders:
+            if self._has_protected_real_cae(order):
+                skipped.append(f"{order.order_number} (con CAE oficial)")
+                continue
+            self._order_repo.delete(order.id, commit=False)
+            deleted_count += 1
+
+        if deleted_count > 0:
+            self._order_repo.commit()
+
+        return BatchDeleteOrdersResultDto(
+            deleted_count=deleted_count,
+            skipped=skipped,
+        )
 
     def register_order_payment(
         self,
@@ -395,6 +440,7 @@ class SalesService:
         ]
         loaded_products: dict[UUID, Product] = {}
         updated_by_id: dict[UUID, SaleOrder] = {o.id: o for o in orders}
+        allow_negative = self._allow_negative_stock()
 
         for idx, order in enumerate(to_deliver):
             cust_name = customers_map.get(order.customer_id, "Cliente")
@@ -404,6 +450,11 @@ class SalesService:
                     line.product_id
                 )
                 loaded_products[product.id] = product
+                if not allow_negative and product.current_stock - line.quantity < 0:
+                    raise BusinessRuleViolationError(
+                        f"Stock insuficiente para '{product.name}' en {order.order_number} "
+                        f"(disponible: {product.current_stock}, solicitado: {line.quantity})."
+                    )
                 resulting_stock = product.apply_stock_delta(-line.quantity)
                 self._product_repo.save(product, commit=False)
                 self._stock_movement_repo.save(
@@ -632,6 +683,29 @@ class SalesService:
 
     def _get_current_fiscal_profile(self) -> FiscalProfile | None:
         return self._fiscal_repo.get_singleton() if self._fiscal_repo is not None else None
+
+    def _has_protected_real_cae(self, order: SaleOrder) -> bool:
+        if not order.cae:
+            return False
+        profile = self._get_current_fiscal_profile()
+        if profile is None:
+            return False
+        return profile.arca_environment in (
+            ArcaEnvironment.HOMOLOGATION,
+            ArcaEnvironment.PRODUCTION,
+        )
+
+    def _get_sale_prefix(self) -> str:
+        if self._settings_repo is None:
+            return "S"
+        cfg = self._settings_repo.get_singleton()
+        return cfg.sale_order_prefix if cfg is not None else "S"
+
+    def _allow_negative_stock(self) -> bool:
+        if self._settings_repo is None:
+            return True
+        cfg = self._settings_repo.get_singleton()
+        return cfg.allow_negative_stock_delivery if cfg is not None else True
 
     def _resolve_sale_invoice_type(
         self, customer: Customer, force_x: bool

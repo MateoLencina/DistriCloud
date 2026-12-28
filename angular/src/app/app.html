@@ -3,7 +3,7 @@
     <header class="erp-topbar">
       <div class="erp-brand">
         <span class="brand-badge">DC</span>
-        <span class="brand-title">{{ brandName }}</span>
+        <span class="brand-title">{{ settingsApi.companyName() }}</span>
       </div>
 
       <nav class="erp-nav" aria-label="Navegación principal">
@@ -16,28 +16,20 @@
           Tablero
         </a>
         <a routerLink="/catalogo" routerLinkActive="active" class="nav-item">
-          Catálogo y Stock
+          Catálogo
         </a>
         <a routerLink="/compras" routerLinkActive="active" class="nav-item">
-          Pedidos de Compra
+          Compras
         </a>
         <a routerLink="/ventas" routerLinkActive="active" class="nav-item">
-          Pedidos de Venta
+          Ventas
         </a>
         <a routerLink="/cajas" routerLinkActive="active" class="nav-item">
-          Cajas y Gastos
+          Cajas
         </a>
         <a routerLink="/informes" routerLinkActive="active" class="nav-item">
           Informes
         </a>
-        <a routerLink="/fiscal" routerLinkActive="active" class="nav-item">
-          Datos Fiscales
-        </a>
-        @if (auth.isAdmin()) {
-          <a routerLink="/usuarios" routerLinkActive="active" class="nav-item">
-            Integrantes
-          </a>
-        }
       </nav>
 
       <div class="erp-status">
@@ -61,6 +53,26 @@
             }
           }
         </button>
+
+        <button
+          type="button"
+          class="btn-logout"
+          (click)="theme.toggleLightDark()"
+          [title]="theme.isDark() ? 'Cambiar a Modo Claro' : 'Cambiar a Modo Oscuro'"
+          aria-label="Alternar tema claro u oscuro"
+        >
+          {{ theme.isDark() ? '☀️' : '🌙' }}
+        </button>
+
+        <a
+          routerLink="/ajustes"
+          routerLinkActive="active"
+          class="nav-item settings-top-link"
+          title="Ajustes del sistema"
+        >
+          ⚙️ Ajustes
+        </a>
+
         <span class="user-pill">
           {{ auth.currentUser()?.full_name }} ({{ auth.currentUser()?.role }})
         </span>

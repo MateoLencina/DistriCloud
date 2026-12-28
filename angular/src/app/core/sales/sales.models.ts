@@ -112,6 +112,11 @@ export interface BatchSaleOperationResult {
   orders: SaleOrder[];
 }
 
+export interface BatchDeleteOrdersResult {
+  deleted_count: number;
+  skipped: string[];
+}
+
 export function computeNetLineTotal(
   unitAmount: number,
   quantity: number,

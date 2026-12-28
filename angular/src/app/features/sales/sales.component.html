@@ -446,7 +446,8 @@
             } @else {
               <button
                 type="button"
-                class="btn-secondary"
+                [class.btn-primary]="defaultInitialOrderStatus() === 'DRAFT'"
+                [class.btn-secondary]="defaultInitialOrderStatus() !== 'DRAFT'"
                 [disabled]="!canSaveOrder()"
                 (click)="onSubmitOrder('DRAFT')"
               >
@@ -454,7 +455,8 @@
               </button>
               <button
                 type="button"
-                class="btn-primary"
+                [class.btn-primary]="defaultInitialOrderStatus() === 'CONFIRMED'"
+                [class.btn-secondary]="defaultInitialOrderStatus() !== 'CONFIRMED'"
                 [disabled]="!canSaveOrder()"
                 (click)="onSubmitOrder('CONFIRMED')"
               >
@@ -516,7 +518,7 @@
           <div class="field">
             <label for="col_acc">Cuenta donde ingresa el dinero</label>
             <select id="col_acc" [(ngModel)]="collectionAccountId" name="collectionAccountId">
-              @for (acc of cashAccounts(); track acc.id) {
+              @for (acc of activeCashAccounts(); track acc.id) {
                 <option [value]="acc.id">{{ acc.name }}</option>
               }
             </select>
@@ -689,10 +691,19 @@
             Imprimir seleccionados ({{ selectedIds().length }})
           </button>
 
+          <button
+            type="button"
+            class="btn-mini danger"
+            [disabled]="isSubmitting()"
+            (click)="requestBatchDeleteOrders()"
+          >
+            Eliminar seleccionados ({{ selectedIds().length }})
+          </button>
+
           @if (canBatchPay()) {
             <div class="batch-pay-box">
               <select [(ngModel)]="batchCashAccountId">
-                @for (acc of cashAccounts(); track acc.id) {
+                @for (acc of activeCashAccounts(); track acc.id) {
                   <option [value]="acc.id">{{ acc.name }}</option>
                 }
               </select>
@@ -996,6 +1007,14 @@
                             Cancelar pedido
                           </button>
                         }
+                        <button
+                          type="button"
+                          class="kebab-item danger"
+                          role="menuitem"
+                          (click)="openActionMenuId.set(null); requestDeleteOrder(ord)"
+                        >
+                          Eliminar pedido
+                        </button>
                       </div>
                     }
                   </div>

@@ -11,6 +11,7 @@ from app.application.dtos.cash_dto import (
     RegisterExpenseDto,
     RegisterIncomeDto,
     RenameCashAccountDto,
+    ToggleCashAccountStatusDto,
     TransferBetweenAccountsDto,
 )
 from app.application.interfaces.cash_repository import (
@@ -103,6 +104,22 @@ class CashService:
         saved = self._account_repo.save(account, commit=True)
         return CashAccountResponseDto.from_entity(saved)
 
+    def set_account_status(
+        self, account_id: UUID, dto: ToggleCashAccountStatusDto
+    ) -> CashAccountResponseDto:
+        account = self._require_account(account_id)
+        if not dto.is_active:
+            active_others = [
+                a for a in self._account_repo.list_all() if a.is_active and a.id != account.id
+            ]
+            if not active_others:
+                raise BusinessRuleViolationError(
+                    "Debe quedar al menos una caja o cuenta activa en el sistema."
+                )
+        account.is_active = dto.is_active
+        saved = self._account_repo.save(account, commit=True)
+        return CashAccountResponseDto.from_entity(saved)
+
     def list_expense_categories(self) -> list[ExpenseCategoryResponseDto]:
         self.ensure_defaults()
         return [
@@ -120,6 +137,14 @@ class CashService:
             )
         saved = self._expense_category_repo.save(ExpenseCategory(name=clean_name))
         return ExpenseCategoryResponseDto.from_entity(saved)
+
+    def delete_expense_category(self, category_id: UUID) -> None:
+        category = self._require_expense_category(category_id)
+        if category.name.lower() == MERCHANDISE_EXPENSE_CATEGORY_NAME.lower():
+            raise BusinessRuleViolationError(
+                "La categoría automática 'Compra de Mercadería' no puede eliminarse."
+            )
+        self._expense_category_repo.delete(category.id)
 
     def register_income(
         self, dto: RegisterIncomeDto, actor_id: UUID

@@ -41,3 +41,30 @@ class User:
         """Verifica que la cuenta esté habilitada para operar."""
         if not self.is_active:
             raise AuthenticationError("La cuenta de usuario se encuentra deshabilitada.")
+
+    def update_profile(self, full_name: str) -> None:
+        clean = full_name.strip()
+        if len(clean) < 2:
+            raise BusinessRuleViolationError(
+                "El nombre completo del usuario debe tener al menos 2 caracteres."
+            )
+        self.full_name = clean
+
+    def change_password_hash(self, new_hash: str) -> None:
+        if not new_hash:
+            raise BusinessRuleViolationError("El hash de contraseña no puede estar vacío.")
+        self.password_hash = new_hash
+
+    def admin_update(
+        self,
+        *,
+        full_name: str | None = None,
+        role: UserRole | None = None,
+        is_active: bool | None = None,
+    ) -> None:
+        if full_name is not None:
+            self.update_profile(full_name)
+        if role is not None:
+            self.role = role
+        if is_active is not None:
+            self.is_active = is_active

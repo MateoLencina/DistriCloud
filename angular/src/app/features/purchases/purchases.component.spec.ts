@@ -184,9 +184,19 @@ describe('PurchasesComponent', () => {
     expect(putPurchaseReq.request.method).toBe('PUT');
     expect(putPurchaseReq.request.body.lines[0].quantity).toBe(12);
     putPurchaseReq.flush({ ...order1, total_amount: '8400.00' });
-    httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders').flush([order1]);
     httpMock.expectOne('http://localhost:8000/api/v1/suppliers').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
+
+    // Eliminar pedido de compra pide confirmación y no revierte stock
+    component.requestDeleteOrder(order1);
+    fixture.detectChanges();
+    expect(host.textContent).toContain('No se devolverá ni modificará el stock');
+    (host.querySelector('.btn-confirm-dlg') as HTMLButtonElement).click();
+    const delPurchaseReq = httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders/o1');
+    expect(delPurchaseReq.request.method).toBe('DELETE');
+    delPurchaseReq.flush(null);
+    expect(component.orders().length).toBe(0);
   });
 });

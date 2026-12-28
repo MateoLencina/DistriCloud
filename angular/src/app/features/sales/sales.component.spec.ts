@@ -358,7 +358,20 @@ describe('SalesComponent', () => {
     );
     expect(payReq.request.body.amount).toBe(2000);
     payReq.flush({ ...editableOrder, paid_amount: '2000.00', remaining_amount: '3000.00' });
-    httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([editableOrder]);
+    httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
+
+    // Eliminar pedido confirmado/entregado pide confirmación y no devuelve stock
+    component.requestDeleteOrder(editableOrder);
+    fixture.detectChanges();
+    expect(host.textContent).toContain('No se devolverá ni modificará el stock');
+    (host.querySelector('.btn-confirm-dlg') as HTMLButtonElement).click();
+    const delOrderReq = httpMock.expectOne('http://localhost:8000/api/v1/sale-orders/so-edit-1');
+    expect(delOrderReq.request.method).toBe('DELETE');
+    delOrderReq.flush(null);
+    expect(component.orders().length).toBe(0);
     httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);

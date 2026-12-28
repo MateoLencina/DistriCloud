@@ -9,6 +9,8 @@ import {
   StockMovement,
   calculateSuggestedSalePrice,
 } from '../../core/catalog/catalog.models';
+import { SettingsApiService } from '../../core/settings/settings-api.service';
+import { applyPriceRounding } from '../../core/settings/settings.models';
 import {
   ConfirmDialogComponent,
   ConfirmDialogState,
@@ -45,6 +47,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 })
 export class CatalogComponent implements OnInit {
   private readonly catalogApi = inject(CatalogApiService);
+  private readonly settingsApi = inject(SettingsApiService);
   private readonly fb = inject(FormBuilder);
 
   readonly categories = signal<Category[]>([]);
@@ -453,6 +456,9 @@ export class CatalogComponent implements OnInit {
   openNewProductForm(): void {
     this.editingProductId.set(null);
     const defaultCat = this.categories()[0]?.id ?? '';
+    const defaultMargin = Number(
+      this.settingsApi.cachedSettings()?.default_margin_percent ?? 30,
+    );
     this.productForm.reset({
       code: '',
       name: '',
@@ -460,7 +466,7 @@ export class CatalogComponent implements OnInit {
       initial_stock: 0,
       cost_price_1: 0,
       cost_price_2: null,
-      margin_percent: 30,
+      margin_percent: defaultMargin,
       sale_price: 0,
       vat_rate: 21,
     });
@@ -525,7 +531,9 @@ export class CatalogComponent implements OnInit {
   onPricingInputsChanged(): void {
     const cost1 = Number(this.productForm.controls.cost_price_1.value ?? 0);
     const margin = Number(this.productForm.controls.margin_percent.value ?? 0);
-    const suggested = calculateSuggestedSalePrice(cost1, margin);
+    const rawSuggested = calculateSuggestedSalePrice(cost1, margin);
+    const step = this.settingsApi.cachedSettings()?.price_rounding_step ?? 1;
+    const suggested = applyPriceRounding(rawSuggested, step);
     this.suggestedPrice.set(suggested);
     this.productForm.controls.sale_price.setValue(suggested);
   }

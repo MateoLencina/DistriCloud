@@ -54,6 +54,13 @@ class InMemorySupplierRepository:
         self._items[supplier.id] = supplier
         return supplier
 
+    def has_active_orders(self, supplier_id: UUID) -> bool:
+        _ = supplier_id
+        return False
+
+    def delete(self, supplier_id: UUID) -> None:
+        self._items.pop(supplier_id, None)
+
 
 class InMemoryPurchaseOrderRepository:
     def __init__(self) -> None:
@@ -63,9 +70,9 @@ class InMemoryPurchaseOrderRepository:
     def get_by_id(self, order_id: UUID) -> PurchaseOrder | None:
         return self._items.get(order_id)
 
-    def next_order_number(self) -> str:
+    def next_order_number(self, prefix: str = "P") -> str:
         self._seq += 1
-        return f"P{self._seq:05d}"
+        return f"{prefix}{self._seq:05d}"
 
     def list_all(
         self,
@@ -85,6 +92,13 @@ class InMemoryPurchaseOrderRepository:
             order.order_number = self.next_order_number()
         self._items[order.id] = order
         return order
+
+    def delete(self, order_id: UUID, commit: bool = True) -> None:
+        _ = commit
+        self._items.pop(order_id, None)
+
+    def commit(self) -> None:
+        return None
 
 
 def build_purchase_context() -> tuple[

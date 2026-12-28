@@ -1,9 +1,14 @@
 """Casos de uso de Autenticación y Gestión de Usuarios (RF-01, RF-02)."""
 
+from uuid import UUID
+
 from app.application.dtos.auth_dto import (
+    AdminUpdateUserDto,
+    ChangeOwnPasswordDto,
     CreateUserRequestDto,
     LoginRequestDto,
     TokenResponseDto,
+    UpdateOwnProfileDto,
     UserResponseDto,
 )
 from app.application.interfaces.security import PasswordHasher, TokenProvider
@@ -15,6 +20,7 @@ from app.domain.exceptions import (
     AuthorizationError,
     BusinessRuleViolationError,
     DuplicateEntityError,
+    NotFoundError,
 )
 
 
@@ -65,6 +71,55 @@ class AuthService:
         if not actor.is_admin:
             raise AuthorizationError("Solo un usuario con rol ADMIN puede listar usuarios.")
         return [UserResponseDto.from_entity(u) for u in self._user_repo.list_all()]
+
+    def update_own_profile(
+        self, actor: User, dto: UpdateOwnProfileDto
+    ) -> UserResponseDto:
+        actor.update_profile(dto.full_name)
+        saved = self._user_repo.save(actor)
+        return UserResponseDto.from_entity(saved)
+
+    def change_own_password(
+        self, actor: User, dto: ChangeOwnPasswordDto
+    ) -> UserResponseDto:
+        if not self._password_hasher.verify(dto.current_password, actor.password_hash):
+            raise BusinessRuleViolationError("La contraseña actual ingresada es incorrecta.")
+        if len(dto.new_password) < self.MIN_PASSWORD_LENGTH:
+            raise BusinessRuleViolationError(
+                f"La nueva contraseña debe tener al menos {self.MIN_PASSWORD_LENGTH} caracteres."
+            )
+        actor.change_password_hash(self._password_hasher.hash(dto.new_password))
+        saved = self._user_repo.save(actor)
+        return UserResponseDto.from_entity(saved)
+
+    def admin_update_user(
+        self, actor: User, target_user_id: UUID, dto: AdminUpdateUserDto
+    ) -> UserResponseDto:
+        if not actor.is_admin:
+            raise AuthorizationError(
+                "Solo un usuario con rol ADMIN puede modificar roles o estados de integrantes."
+            )
+        target = self._user_repo.get_by_id(target_user_id)
+        if target is None:
+            raise NotFoundError("El usuario seleccionado no existe.")
+
+        if target.id == actor.id:
+            if dto.is_active is False:
+                raise BusinessRuleViolationError(
+                    "No podés desactivar tu propio usuario administrador."
+                )
+            if dto.role is not None and dto.role != UserRole.ADMIN:
+                raise BusinessRuleViolationError(
+                    "No podés quitarte a vos mismo el rol de Administrador."
+                )
+
+        target.admin_update(
+            full_name=dto.full_name,
+            role=dto.role,
+            is_active=dto.is_active,
+        )
+        saved = self._user_repo.save(target)
+        return UserResponseDto.from_entity(saved)
 
     def ensure_initial_admin(
         self, email: str, password: str, full_name: str = "Administrador DistriCloud"
