@@ -10,8 +10,11 @@ export interface ProfitSummary {
   delivered_sales_revenue: string;
   cost_of_goods_sold: string;
   gross_profit: string;
+  gross_markup_percent?: string;
+  gross_margin_percent?: string;
   operating_expenses: string;
   net_profit: string;
+  net_profit_percent?: string;
   expenses_by_category: ExpenseByCategoryItem[];
 }
 
@@ -65,6 +68,7 @@ export interface StockValuationSummary {
   valuation_at_cost: string;
   valuation_at_sale_price: string;
   potential_gross_profit: string;
+  potential_margin_percent?: string;
   attention_products: StockAlertItem[];
 }
 
@@ -75,6 +79,7 @@ export interface ProductRankingItem {
   units_sold: number;
   net_revenue: string;
   estimated_gross_profit: string;
+  profit_margin_percent?: string;
 }
 
 export interface CustomerRankingItem {

@@ -291,6 +291,7 @@ export class SettingsComponent implements OnInit {
   saleOrderPrefix = 'S';
   purchaseOrderPrefix = 'P';
   hideCancelledOrdersByDefault = true;
+  showOrderMarginPreview = true;
   defaultCashAccountId = '';
 
   // Diseñador Visual de Comprobantes e Impresión (#40)
@@ -522,6 +523,7 @@ export class SettingsComponent implements OnInit {
         this.saleOrderPrefix = cfg.sale_order_prefix;
         this.purchaseOrderPrefix = cfg.purchase_order_prefix;
         this.hideCancelledOrdersByDefault = cfg.hide_cancelled_orders_by_default;
+        this.showOrderMarginPreview = cfg.show_order_margin_preview ?? true;
         this.defaultCashAccountId = cfg.default_cash_account_id ?? '';
         this.invoiceDesign.set(
           cfg.invoice_design
@@ -667,6 +669,7 @@ export class SettingsComponent implements OnInit {
         sale_order_prefix: this.saleOrderPrefix.trim() || 'S',
         purchase_order_prefix: this.purchaseOrderPrefix.trim() || 'P',
         hide_cancelled_orders_by_default: this.hideCancelledOrdersByDefault,
+        show_order_margin_preview: this.showOrderMarginPreview,
         default_cash_account_id: this.defaultCashAccountId || null,
       })
       .subscribe({

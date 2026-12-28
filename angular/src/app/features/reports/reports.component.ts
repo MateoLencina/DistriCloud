@@ -11,7 +11,9 @@ import {
   ExpenseByCategoryItem,
   ManagementReport,
   ProductRankingItem,
+  ProfitSummary,
   StockAlertItem,
+  StockValuationSummary,
   SupplierDebtItem,
 } from '../../core/reports/reports.models';
 import { compareNumber, compareText, createTableSorter } from '../../shared/table-sort';
@@ -91,7 +93,11 @@ export class ReportsComponent implements OnInit {
 
   readonly topProductsSorter = createTableSorter<
     ProductRankingItem,
-    'product_name' | 'units_sold' | 'net_revenue' | 'estimated_gross_profit'
+    | 'product_name'
+    | 'units_sold'
+    | 'net_revenue'
+    | 'estimated_gross_profit'
+    | 'profit_margin_percent'
   >({
     product_name: (a, b, f) =>
       compareText(`${a.product_code} ${a.product_name}`, `${b.product_code} ${b.product_name}`) * f,
@@ -99,6 +105,8 @@ export class ReportsComponent implements OnInit {
     net_revenue: (a, b, f) => compareNumber(a.net_revenue, b.net_revenue) * f,
     estimated_gross_profit: (a, b, f) =>
       compareNumber(a.estimated_gross_profit, b.estimated_gross_profit) * f,
+    profit_margin_percent: (a, b, f) =>
+      compareNumber(this.productMarginPct(a), this.productMarginPct(b)) * f,
   });
   readonly sortedTopProducts = computed(() =>
     this.topProductsSorter.sort(this.report()?.rankings.top_products ?? []),
@@ -163,5 +171,52 @@ export class ReportsComponent implements OnInit {
 
   isNegative(value: string | number): boolean {
     return Number(value) < 0;
+  }
+
+  grossMarkupPct(p: ProfitSummary): string {
+    if (p.gross_markup_percent !== undefined) {
+      return this.formatPct(Number(p.gross_markup_percent));
+    }
+    const cogs = Number(p.cost_of_goods_sold);
+    return cogs > 0 ? this.formatPct((Number(p.gross_profit) / cogs) * 100) : '0';
+  }
+
+  grossMarginPct(p: ProfitSummary): string {
+    if (p.gross_margin_percent !== undefined) {
+      return this.formatPct(Number(p.gross_margin_percent));
+    }
+    const rev = Number(p.delivered_sales_revenue);
+    return rev > 0 ? this.formatPct((Number(p.gross_profit) / rev) * 100) : '0';
+  }
+
+  netProfitPct(p: ProfitSummary): string {
+    if (p.net_profit_percent !== undefined) {
+      return this.formatPct(Number(p.net_profit_percent));
+    }
+    const rev = Number(p.delivered_sales_revenue);
+    return rev > 0 ? this.formatPct((Number(p.net_profit) / rev) * 100) : '0';
+  }
+
+  stockMarginPct(s: StockValuationSummary): string {
+    if (s.potential_margin_percent !== undefined) {
+      return this.formatPct(Number(s.potential_margin_percent));
+    }
+    const cost = Number(s.valuation_at_cost);
+    return cost > 0 ? this.formatPct((Number(s.potential_gross_profit) / cost) * 100) : '0';
+  }
+
+  productMarginPct(item: ProductRankingItem): number {
+    if (item.profit_margin_percent !== undefined) {
+      return Number(item.profit_margin_percent);
+    }
+    const rev = Number(item.net_revenue);
+    const prof = Number(item.estimated_gross_profit);
+    const cost = rev - prof;
+    return cost > 0 ? Math.round(((prof / cost) * 100 + Number.EPSILON) * 10) / 10 : 0;
+  }
+
+  formatPct(val: number): string {
+    const rounded = Math.round((val + Number.EPSILON) * 10) / 10;
+    return Number.isInteger(rounded) ? `${rounded}` : rounded.toFixed(1);
   }
 }

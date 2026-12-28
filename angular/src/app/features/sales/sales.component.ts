@@ -48,6 +48,7 @@ export interface DraftSaleLine {
   quantity: number;
   unit_price: number;
   discount_percent: number;
+  unit_cost_snapshot?: number;
 }
 
 export interface SaleOrderGroup {
@@ -97,6 +98,7 @@ export class SalesComponent implements OnInit {
   readonly defaultInitialOrderStatus = computed<OrderDeliveryStatus>(
     () => this.settingsApi.cachedSettings()?.default_order_initial_status ?? 'DRAFT',
   );
+  readonly showMarginPreview = computed(() => this.settingsApi.showOrderMarginPreview());
   readonly orders = signal<SaleOrder[]>([]);
 
   readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
@@ -318,6 +320,31 @@ export class SalesComponent implements OnInit {
       Math.round((this.draftSubtotal() - this.draftGlobalDiscount() + Number.EPSILON) * 100) / 100,
     ),
   );
+
+  readonly draftCostTotal = computed(() => {
+    const prods = this.products();
+    return this.draftLines().reduce((acc, line) => {
+      if (!line.product_id) {
+        return acc;
+      }
+      const qty = Math.max(0, Number(line.quantity) || 0);
+      const prod = prods.find((p) => p.id === line.product_id);
+      const unitCost =
+        line.unit_cost_snapshot !== undefined
+          ? line.unit_cost_snapshot
+          : Number(prod?.cost_price_1 ?? 0);
+      return acc + unitCost * qty;
+    }, 0);
+  });
+
+  readonly draftMarginPercent = computed<number | null>(() => {
+    const cost = this.draftCostTotal();
+    if (cost <= 0) {
+      return null;
+    }
+    const diff = this.draftTotal() - cost;
+    return Math.round(((diff / cost) * 100 + Number.EPSILON) * 10) / 10;
+  });
 
   ngOnInit(): void {
     this.loadReferenceData();
@@ -753,6 +780,7 @@ export class SalesComponent implements OnInit {
         quantity: l.quantity,
         unit_price: Number(l.unit_price),
         discount_percent: Number(l.discount_percent),
+        unit_cost_snapshot: Number(l.unit_cost_snapshot),
       })),
     );
     this.showOrderForm.set(true);
@@ -883,6 +911,7 @@ export class SalesComponent implements OnInit {
               ...line,
               product_id: prod.id,
               unit_price: Number(prod.sale_price),
+              unit_cost_snapshot: Number(prod.cost_price_1),
             }
           : line,
       ),
@@ -930,6 +959,10 @@ export class SalesComponent implements OnInit {
 
   lineNetSubtotal(line: DraftSaleLine): number {
     return computeNetLineTotal(line.unit_price, line.quantity, line.discount_percent);
+  }
+
+  formatMarginPercent(pct: number): string {
+    return Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(1)}%`;
   }
 
   productStock(productId: string): number {
