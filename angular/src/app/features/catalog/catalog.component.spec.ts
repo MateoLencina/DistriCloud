@@ -171,4 +171,91 @@ describe('CatalogComponent', () => {
     delReq.flush({ deleted_count: 1, skipped_in_use: [] });
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
   });
+
+  it('sorts products interactively when clicking any column header (asc/desc, natural code order, nulls last on Costo 2)', () => {
+    const fixture = TestBed.createComponent(CatalogComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    httpMock.expectOne('http://localhost:8000/api/v1/categories').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([
+      {
+        id: 'p10',
+        code: '10',
+        name: 'Yerba Mate 500g',
+        category_id: 'c1',
+        category_name: 'Almacén',
+        current_stock: 5,
+        cost_price_1: '1800.00',
+        cost_price_2: null,
+        margin_percent: '25.00',
+        suggested_sale_price: '2250.00',
+        sale_price: '2300.00',
+        is_active: true,
+        created_at: '2026-12-28T10:00:00Z',
+      },
+      {
+        id: 'p2',
+        code: '2',
+        name: 'Alfajor Simple',
+        category_id: 'c2',
+        category_name: 'Golosinas',
+        current_stock: 30,
+        cost_price_1: '500.00',
+        cost_price_2: '480.00',
+        margin_percent: '40.00',
+        suggested_sale_price: '700.00',
+        sale_price: '700.00',
+        is_active: true,
+        created_at: '2026-12-28T10:00:00Z',
+      },
+      {
+        id: 'p1',
+        code: '1',
+        name: 'Bebida Cola 500ml',
+        category_id: 'c3',
+        category_name: 'Bebidas',
+        current_stock: -2,
+        cost_price_1: '900.00',
+        cost_price_2: '950.00',
+        margin_percent: '30.00',
+        suggested_sale_price: '1170.00',
+        sale_price: '1200.00',
+        is_active: true,
+        created_at: '2026-12-28T10:00:00Z',
+      },
+    ]);
+    fixture.detectChanges();
+
+    // Clic en columna Código -> ascendente natural ('1', '2', '10')
+    const headers = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.sort-btn'),
+    );
+    const codeBtn = headers.find((b) => b.textContent?.includes('Código'))!;
+    codeBtn.click();
+    fixture.detectChanges();
+    expect(component.sortedProducts().map((p) => p.code)).toEqual(['1', '2', '10']);
+
+    // Segundo clic en Código -> descendente ('10', '2', '1')
+    codeBtn.click();
+    fixture.detectChanges();
+    expect(component.sortedProducts().map((p) => p.code)).toEqual(['10', '2', '1']);
+
+    // Clic en Disponible -> ascendente (-2, 5, 30)
+    const stockBtn = headers.find((b) => b.textContent?.includes('Disponible'))!;
+    stockBtn.click();
+    fixture.detectChanges();
+    expect(component.sortedProducts().map((p) => p.current_stock)).toEqual([-2, 5, 30]);
+
+    // Clic en Costo 2 -> ascendente manteniendo los productos sin Costo 2 (null) al final
+    const cost2Btn = headers.find((b) => b.textContent?.includes('Costo 2'))!;
+    cost2Btn.click();
+    fixture.detectChanges();
+    expect(component.sortedProducts().map((p) => p.id)).toEqual(['p2', 'p1', 'p10']);
+
+    // Segundo clic en Costo 2 -> descendente, pero null sigue al final
+    cost2Btn.click();
+    fixture.detectChanges();
+    expect(component.sortedProducts().map((p) => p.id)).toEqual(['p1', 'p2', 'p10']);
+  });
 });

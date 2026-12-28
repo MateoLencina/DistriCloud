@@ -10,6 +10,18 @@ import {
   calculateSuggestedSalePrice,
 } from '../../core/catalog/catalog.models';
 
+export type ProductSortColumn =
+  | 'code'
+  | 'name'
+  | 'category_name'
+  | 'current_stock'
+  | 'cost_price_1'
+  | 'cost_price_2'
+  | 'margin_percent'
+  | 'sale_price';
+
+export type SortDirection = 'asc' | 'desc';
+
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   let binary = '';
@@ -37,6 +49,65 @@ export class CatalogComponent implements OnInit {
 
   searchTerm = '';
   selectedCategoryFilter = '';
+
+  // Ordenamiento interactivo por columna (estilo Odoo)
+  readonly sortColumn = signal<ProductSortColumn | null>(null);
+  readonly sortDirection = signal<SortDirection>('asc');
+
+  readonly sortedProducts = computed<Product[]>(() => {
+    const items = this.products();
+    const col = this.sortColumn();
+    if (!col) {
+      return items;
+    }
+    const factor = this.sortDirection() === 'asc' ? 1 : -1;
+
+    return [...items].sort((a, b) => {
+      if (col === 'cost_price_2') {
+        const aMissing = a.cost_price_2 === null;
+        const bMissing = b.cost_price_2 === null;
+        if (aMissing && bMissing) {
+          return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+        }
+        if (aMissing) return 1;
+        if (bMissing) return -1;
+        const diff = Number(a.cost_price_2) - Number(b.cost_price_2);
+        return diff !== 0
+          ? diff * factor
+          : a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+      }
+
+      let cmp = 0;
+      switch (col) {
+        case 'code':
+          cmp = a.code.localeCompare(b.code, 'es', { numeric: true, sensitivity: 'base' });
+          break;
+        case 'name':
+          cmp = a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+          break;
+        case 'category_name':
+          cmp = a.category_name.localeCompare(b.category_name, 'es', { sensitivity: 'base' });
+          break;
+        case 'current_stock':
+          cmp = a.current_stock - b.current_stock;
+          break;
+        case 'cost_price_1':
+          cmp = Number(a.cost_price_1) - Number(b.cost_price_1);
+          break;
+        case 'margin_percent':
+          cmp = Number(a.margin_percent) - Number(b.margin_percent);
+          break;
+        case 'sale_price':
+          cmp = Number(a.sale_price) - Number(b.sale_price);
+          break;
+      }
+
+      if (cmp !== 0) {
+        return cmp * factor;
+      }
+      return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+    });
+  });
 
   // Selección masiva para eliminación de productos
   readonly selectedIds = signal<string[]>([]);
@@ -135,6 +206,29 @@ export class CatalogComponent implements OnInit {
 
   clearSelection(): void {
     this.selectedIds.set([]);
+  }
+
+  toggleSort(column: ProductSortColumn): void {
+    if (this.sortColumn() === column) {
+      this.sortDirection.update((dir) => (dir === 'asc' ? 'desc' : 'asc'));
+    } else {
+      this.sortColumn.set(column);
+      this.sortDirection.set('asc');
+    }
+  }
+
+  sortIcon(column: ProductSortColumn): string {
+    if (this.sortColumn() !== column) {
+      return '⇅';
+    }
+    return this.sortDirection() === 'asc' ? '▲' : '▼';
+  }
+
+  ariaSortFor(column: ProductSortColumn): 'ascending' | 'descending' | 'none' {
+    if (this.sortColumn() !== column) {
+      return 'none';
+    }
+    return this.sortDirection() === 'asc' ? 'ascending' : 'descending';
   }
 
   onDeleteProduct(product: Product): void {

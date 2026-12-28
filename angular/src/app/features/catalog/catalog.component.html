@@ -262,19 +262,99 @@
                 title="Seleccionar todos los productos visibles"
               />
             </th>
-            <th>Código</th>
-            <th>Nombre</th>
-            <th>Categoría</th>
-            <th class="num">Disponible</th>
-            <th class="num">Costo 1</th>
-            <th class="num">Costo 2 (Comp.)</th>
-            <th class="num">% Margen</th>
-            <th class="num">Precio Venta</th>
+            <th class="th-sortable" [attr.aria-sort]="ariaSortFor('code')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="sortColumn() === 'code'"
+                (click)="toggleSort('code')"
+              >
+                <span>Código</span>
+                <span class="sort-arrow" aria-hidden="true">{{ sortIcon('code') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="ariaSortFor('name')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="sortColumn() === 'name'"
+                (click)="toggleSort('name')"
+              >
+                <span>Nombre</span>
+                <span class="sort-arrow" aria-hidden="true">{{ sortIcon('name') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="ariaSortFor('category_name')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="sortColumn() === 'category_name'"
+                (click)="toggleSort('category_name')"
+              >
+                <span>Categoría</span>
+                <span class="sort-arrow" aria-hidden="true">{{ sortIcon('category_name') }}</span>
+              </button>
+            </th>
+            <th class="num th-sortable" [attr.aria-sort]="ariaSortFor('current_stock')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="sortColumn() === 'current_stock'"
+                (click)="toggleSort('current_stock')"
+              >
+                <span>Disponible</span>
+                <span class="sort-arrow" aria-hidden="true">{{ sortIcon('current_stock') }}</span>
+              </button>
+            </th>
+            <th class="num th-sortable" [attr.aria-sort]="ariaSortFor('cost_price_1')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="sortColumn() === 'cost_price_1'"
+                (click)="toggleSort('cost_price_1')"
+              >
+                <span>Costo 1</span>
+                <span class="sort-arrow" aria-hidden="true">{{ sortIcon('cost_price_1') }}</span>
+              </button>
+            </th>
+            <th class="num th-sortable" [attr.aria-sort]="ariaSortFor('cost_price_2')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="sortColumn() === 'cost_price_2'"
+                (click)="toggleSort('cost_price_2')"
+              >
+                <span>Costo 2 (Comp.)</span>
+                <span class="sort-arrow" aria-hidden="true">{{ sortIcon('cost_price_2') }}</span>
+              </button>
+            </th>
+            <th class="num th-sortable" [attr.aria-sort]="ariaSortFor('margin_percent')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="sortColumn() === 'margin_percent'"
+                (click)="toggleSort('margin_percent')"
+              >
+                <span>% Margen</span>
+                <span class="sort-arrow" aria-hidden="true">{{ sortIcon('margin_percent') }}</span>
+              </button>
+            </th>
+            <th class="num th-sortable" [attr.aria-sort]="ariaSortFor('sale_price')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="sortColumn() === 'sale_price'"
+                (click)="toggleSort('sale_price')"
+              >
+                <span>Precio Venta</span>
+                <span class="sort-arrow" aria-hidden="true">{{ sortIcon('sale_price') }}</span>
+              </button>
+            </th>
             <th>Acciones</th>
           </tr>
         </thead>
         <tbody>
-          @if (products().length === 0) {
+          @if (sortedProducts().length === 0) {
             <tr>
               <td colspan="10" class="empty-cell">
                 {{
@@ -285,7 +365,7 @@
               </td>
             </tr>
           }
-          @for (prod of products(); track prod.id) {
+          @for (prod of sortedProducts(); track prod.id) {
             <tr [class.row-selected]="isSelected(prod.id)">
               <td class="col-check">
                 <input
