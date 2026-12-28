@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { FiscalApiService } from '../../core/fiscal/fiscal-api.service';
-import { TaxCondition } from '../../core/fiscal/fiscal.models';
+import { ArcaEnvironment, TaxCondition } from '../../core/fiscal/fiscal.models';
 
 @Component({
   selector: 'app-fiscal',
@@ -12,10 +12,10 @@ import { TaxCondition } from '../../core/fiscal/fiscal.models';
       <header class="action-bar">
         <div>
           <span class="module-tag">Configuración Legal Argentina (100% Opcional)</span>
-          <h1>Datos Fiscales e Impuestos (ARCA / IVA)</h1>
+          <h1>Datos Fiscales e Integración ARCA (CAE y QR)</h1>
           <p class="subtitle">
-            Podés usar DistriCloud sin activar este módulo (modo ágil con Comprobante X), o
-            activarlo cuando tu negocio requiera CUIT, IVA y Facturas A, B o C.
+            Usá DistriCloud sin impuestos (Comprobante X), probá CAE + QR al instante en modo
+            Simulación, o conectá tu certificado digital de Homologación / Producción de ARCA.
           </p>
         </div>
       </header>
@@ -34,11 +34,9 @@ import { TaxCondition } from '../../core/fiscal/fiscal.models';
             <strong>Activar datos fiscales e impuestos en comprobantes</strong>
             <span class="switch-desc">
               @if (isFiscalEnabled) {
-                Activo: los nuevos Pedidos de Venta determinarán automáticamente Factura A, B o C
-                según tu condición frente al IVA y la del cliente.
+                Activo: los Pedidos de Venta determinarán automáticamente Factura A, B o C.
               } @else {
-                Desactivado (Modo Ágil): no se exige ningún dato fiscal y todos los pedidos se
-                emiten como Comprobante / Remito X.
+                Desactivado (Modo Ágil): no se exige ningún dato fiscal y se emite Comprobante X.
               }
             </span>
           </div>
@@ -79,7 +77,7 @@ import { TaxCondition } from '../../core/fiscal/fiscal.models';
           </div>
 
           <div class="field">
-            <label for="f_pos">Punto de Venta (ej. 1 → 00001)</label>
+            <label for="f_pos">Punto de Venta ARCA (ej. 1 → 00001)</label>
             <input
               id="f_pos"
               type="number"
@@ -122,32 +120,98 @@ import { TaxCondition } from '../../core/fiscal/fiscal.models';
             />
           </div>
 
+          <div class="field full-span arca-box">
+            <div class="arca-head">
+              <div>
+                <strong>Conexión Electrónica Web Services ARCA (WSAA / WSFEv1)</strong>
+                <span class="switch-desc">
+                  Elegí <em>Simulación</em> para probar CAE y Código QR sin certificado, o
+                  <em>Homologación / Producción</em> con tu certificado digital X.509.
+                </span>
+              </div>
+              <div class="status-pills">
+                <span class="pill" [class.ok]="hasPrivateKey()">
+                  Clave (.key): {{ hasPrivateKey() ? 'Guardada' : 'Pendiente' }}
+                </span>
+                <span class="pill" [class.ok]="hasCertificate()">
+                  Certificado (.crt): {{ hasCertificate() ? 'Cargado' : 'Pendiente' }}
+                </span>
+              </div>
+            </div>
+
+            <div class="fiscal-grid">
+              <div class="field">
+                <label for="f_env">Modo de Conexión ARCA</label>
+                <select id="f_env" [(ngModel)]="arcaEnvironment" name="arcaEnvironment">
+                  <option value="DISABLED">Desactivado (Sin CAE electrónico)</option>
+                  <option value="SIMULATION">
+                    Simulación Local (Genera CAE y QR de prueba sin certificado)
+                  </option>
+                  <option value="HOMOLOGATION">
+                    Homologación Oficial ARCA (Testing con certificado WSASS)
+                  </option>
+                  <option value="PRODUCTION">
+                    Producción Oficial ARCA (Facturación electrónica legal real)
+                  </option>
+                </select>
+              </div>
+
+              @if (arcaEnvironment === 'HOMOLOGATION' || arcaEnvironment === 'PRODUCTION') {
+                <div class="field">
+                  <label>Paso 1: Generar pedido CSR (sin OpenSSL)</label>
+                  <button
+                    type="button"
+                    class="btn-secondary"
+                    [disabled]="isGeneratingCsr() || cuit.trim().length < 11"
+                    (click)="onGenerateCsr()"
+                  >
+                    {{
+                      isGeneratingCsr()
+                        ? 'Generando...'
+                        : 'Generar Clave + Descargar Pedido .CSR'
+                    }}
+                  </button>
+                </div>
+
+                <div class="field">
+                  <label for="crt_file">Paso 2: Subir Certificado .CRT devuelto por ARCA</label>
+                  <input
+                    id="crt_file"
+                    type="file"
+                    accept=".crt,.pem,.cer"
+                    (change)="onPemFileSelected($event, 'cert')"
+                  />
+                </div>
+
+                <div class="field">
+                  <label for="key_file">Clave Privada .KEY (solo si no usaste Paso 1)</label>
+                  <input
+                    id="key_file"
+                    type="file"
+                    accept=".key,.pem"
+                    (change)="onPemFileSelected($event, 'key')"
+                  />
+                </div>
+              }
+            </div>
+          </div>
+
           <div class="full-span actions-end">
+            @if (arcaEnvironment !== 'DISABLED') {
+              <button
+                type="button"
+                class="btn-secondary"
+                [disabled]="isTesting()"
+                (click)="onTestConnection()"
+              >
+                {{ isTesting() ? 'Probando...' : 'Probar Conexión ARCA' }}
+              </button>
+            }
             <button type="submit" class="btn-primary" [disabled]="isSaving()">
               {{ isSaving() ? 'Guardando...' : 'Guardar Configuración Fiscal' }}
             </button>
           </div>
         </form>
-      </section>
-
-      <section class="panel-card guide-card">
-        <h2>Guía rápida de normativa argentina aplicada automáticamente</h2>
-        <ul>
-          <li>
-            <strong>Modo Desactivado (por defecto):</strong> emite <strong>Comprobante X</strong>
-            sin requerir CUIT ni IVA en clientes, proveedores ni productos.
-          </li>
-          <li>
-            <strong>Negocio Monotributista:</strong> emite automáticamente
-            <strong>Factura C</strong> a cualquier cliente (sin discriminar IVA).
-          </li>
-          <li>
-            <strong>Negocio Responsable Inscripto:</strong> emite <strong>Factura A</strong> (con
-            Neto Gravado + IVA discriminado) cuando el cliente es Responsable Inscripto o
-            Monotributista, y <strong>Factura B</strong> (informando el <em>IVA Contenido</em> por
-            Ley 27.743 de Transparencia Fiscal) cuando el cliente es Consumidor Final o Exento.
-          </li>
-        </ul>
       </section>
     </div>
   `,
@@ -170,11 +234,6 @@ import { TaxCondition } from '../../core/fiscal/fiscal.models';
       font-size: 1.4rem;
     }
 
-    h2 {
-      margin: 0 0 0.6rem;
-      font-size: 1.05rem;
-    }
-
     .subtitle {
       margin: 0;
       color: var(--dc-muted);
@@ -188,14 +247,18 @@ import { TaxCondition } from '../../core/fiscal/fiscal.models';
       padding: 1.25rem;
     }
 
+    .switch-banner,
+    .arca-box {
+      padding: 0.95rem 1rem;
+      border-radius: 9px;
+      background: #f8fafc;
+      border: 1px solid var(--dc-border);
+    }
+
     .switch-banner {
       display: flex;
       align-items: flex-start;
       gap: 0.75rem;
-      padding: 0.9rem 1rem;
-      border-radius: 9px;
-      background: #f8fafc;
-      border: 1px solid var(--dc-border);
       cursor: pointer;
     }
 
@@ -208,16 +271,44 @@ import { TaxCondition } from '../../core/fiscal/fiscal.models';
 
     .switch-desc {
       display: block;
-      font-size: 0.84rem;
+      font-size: 0.83rem;
       color: var(--dc-muted);
       margin-top: 0.2rem;
+    }
+
+    .arca-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .status-pills {
+      display: flex;
+      gap: 0.45rem;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .pill.ok {
+      background: #ecfdf5;
+      color: #065f46;
     }
 
     .fiscal-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
       gap: 0.95rem;
-      margin-top: 1.1rem;
+      margin-top: 1rem;
     }
 
     .field {
@@ -240,31 +331,34 @@ import { TaxCondition } from '../../core/fiscal/fiscal.models';
       padding: 0.52rem 0.7rem;
       border: 1px solid var(--dc-border);
       border-radius: 7px;
-      font-size: 0.89rem;
+      font-size: 0.88rem;
     }
 
     .actions-end {
       display: flex;
       justify-content: flex-end;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+
+    .btn-primary,
+    .btn-secondary {
+      padding: 0.55rem 1rem;
+      border-radius: 7px;
+      font-weight: 600;
+      font-size: 0.86rem;
+      cursor: pointer;
+      border: 1px solid var(--dc-border);
     }
 
     .btn-primary {
-      padding: 0.55rem 1.05rem;
-      border-radius: 7px;
-      font-weight: 600;
-      font-size: 0.88rem;
-      cursor: pointer;
-      border: none;
       background: var(--dc-topbar-bg);
+      border-color: var(--dc-topbar-bg);
       color: #fff;
     }
 
-    .guide-card ul {
-      margin: 0;
-      padding-left: 1.2rem;
-      line-height: 1.6;
-      font-size: 0.88rem;
-      color: var(--dc-text);
+    .btn-secondary {
+      background: #fff;
     }
 
     .feedback-banner {
@@ -302,27 +396,68 @@ export class FiscalComponent implements OnInit {
   grossIncomeNumber = '';
   fiscalAddress = '';
   activityStartDate = '';
+  arcaEnvironment: ArcaEnvironment = 'DISABLED';
 
+  pendingCertificatePem: string | null = null;
+  pendingPrivateKeyPem: string | null = null;
+
+  readonly hasCertificate = signal(false);
+  readonly hasPrivateKey = signal(false);
   readonly isSaving = signal(false);
+  readonly isGeneratingCsr = signal(false);
+  readonly isTesting = signal(false);
   readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
 
   ngOnInit(): void {
     this.fiscalApi.getProfile().subscribe({
-      next: (prof) => {
-        this.isFiscalEnabled = prof.is_fiscal_enabled;
-        this.businessName = prof.business_name ?? '';
-        this.cuit = prof.cuit ?? '';
-        this.taxCondition = prof.tax_condition;
-        this.pointOfSale = prof.point_of_sale;
-        this.grossIncomeNumber = prof.gross_income_number ?? '';
-        this.fiscalAddress = prof.fiscal_address ?? '';
-        this.activityStartDate = prof.activity_start_date ?? '';
-      },
+      next: (prof) => this.applyProfile(prof),
       error: () =>
         this.feedback.set({
           text: 'No se pudo cargar la configuración fiscal.',
           isError: true,
         }),
+    });
+  }
+
+  async onPemFileSelected(event: Event, kind: 'cert' | 'key'): Promise<void> {
+    const inputEl = event.target as HTMLInputElement;
+    const file = inputEl.files && inputEl.files.length > 0 ? inputEl.files[0] : null;
+    if (!file) {
+      return;
+    }
+    const text = await file.text();
+    if (kind === 'cert') {
+      this.pendingCertificatePem = text;
+    } else {
+      this.pendingPrivateKeyPem = text;
+    }
+  }
+
+  onGenerateCsr(): void {
+    if (this.isGeneratingCsr() || this.cuit.trim().length < 11) {
+      return;
+    }
+    this.isGeneratingCsr.set(true);
+    this.fiscalApi.generateCsr(this.cuit.trim(), this.businessName.trim() || null).subscribe({
+      next: (res) => {
+        this.isGeneratingCsr.set(false);
+        this.hasPrivateKey.set(res.private_key_saved);
+        const blob = new Blob([res.csr_pem], { type: 'application/pkcs10' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = res.filename;
+        link.click();
+        URL.revokeObjectURL(url);
+        this.feedback.set({
+          text: `Clave privada guardada y archivo '${res.filename}' descargado. Subilo en WSASS / Certificados Digitales de ARCA para obtener tu .crt.`,
+          isError: false,
+        });
+      },
+      error: (err: unknown) => {
+        this.isGeneratingCsr.set(false);
+        this.handleHttpError(err, 'No se pudo generar el pedido CSR.');
+      },
     });
   }
 
@@ -341,26 +476,76 @@ export class FiscalComponent implements OnInit {
         gross_income_number: this.grossIncomeNumber.trim() || null,
         fiscal_address: this.fiscalAddress.trim() || null,
         activity_start_date: this.activityStartDate || null,
+        arca_environment: this.arcaEnvironment,
+        certificate_pem: this.pendingCertificatePem,
+        private_key_pem: this.pendingPrivateKeyPem,
       })
       .subscribe({
         next: (saved) => {
           this.isSaving.set(false);
-          this.cuit = saved.cuit ?? '';
+          this.pendingCertificatePem = null;
+          this.pendingPrivateKeyPem = null;
+          this.applyProfile(saved);
           this.feedback.set({
             text: saved.is_fiscal_enabled
-              ? 'Configuración fiscal activada y guardada correctamente.'
+              ? 'Configuración fiscal y modo ARCA guardados correctamente.'
               : 'Modo ágil sin impuestos guardado correctamente.',
             isError: false,
           });
         },
         error: (err: unknown) => {
           this.isSaving.set(false);
-          const detail =
-            err instanceof HttpErrorResponse && err.error?.detail
-              ? String(err.error.detail)
-              : 'No se pudo guardar la configuración fiscal.';
-          this.feedback.set({ text: detail, isError: true });
+          this.handleHttpError(err, 'No se pudo guardar la configuración fiscal.');
         },
       });
+  }
+
+  onTestConnection(): void {
+    if (this.isTesting()) {
+      return;
+    }
+    this.isTesting.set(true);
+    this.fiscalApi.testConnection().subscribe({
+      next: (res) => {
+        this.isTesting.set(false);
+        this.feedback.set({ text: res.message, isError: !res.ok });
+      },
+      error: (err: unknown) => {
+        this.isTesting.set(false);
+        this.handleHttpError(err, 'Falló la prueba de conexión con ARCA.');
+      },
+    });
+  }
+
+  private applyProfile(prof: {
+    is_fiscal_enabled: boolean;
+    business_name: string | null;
+    cuit: string | null;
+    tax_condition: TaxCondition;
+    point_of_sale: number;
+    gross_income_number: string | null;
+    fiscal_address: string | null;
+    activity_start_date: string | null;
+    arca_environment?: ArcaEnvironment;
+    has_certificate?: boolean;
+    has_private_key?: boolean;
+  }): void {
+    this.isFiscalEnabled = prof.is_fiscal_enabled;
+    this.businessName = prof.business_name ?? '';
+    this.cuit = prof.cuit ?? '';
+    this.taxCondition = prof.tax_condition;
+    this.pointOfSale = prof.point_of_sale;
+    this.grossIncomeNumber = prof.gross_income_number ?? '';
+    this.fiscalAddress = prof.fiscal_address ?? '';
+    this.activityStartDate = prof.activity_start_date ?? '';
+    this.arcaEnvironment = prof.arca_environment ?? 'DISABLED';
+    this.hasCertificate.set(Boolean(prof.has_certificate));
+    this.hasPrivateKey.set(Boolean(prof.has_private_key));
+  }
+
+  private handleHttpError(err: unknown, fallback: string): void {
+    const detail =
+      err instanceof HttpErrorResponse && err.error?.detail ? String(err.error.detail) : fallback;
+    this.feedback.set({ text: detail, isError: true });
   }
 }

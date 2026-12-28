@@ -162,6 +162,7 @@
       mode="sale"
       [invoices]="selectedInvoices()"
       [fiscalProfile]="fiscalProfile()"
+      (authorizeRequested)="onAuthorizeArcaById($event)"
       (closed)="selectedInvoices.set([])"
     />
   }
@@ -578,6 +579,15 @@
                       {{ invoiceBadgeLabel(ord.invoice_type) }}
                     </span>
                   }
+                  @if (ord.cae) {
+                    <span
+                      class="badge delivered"
+                      style="margin-left: 0.3rem"
+                      [title]="'CAE: ' + ord.cae"
+                    >
+                      CAE
+                    </span>
+                  }
                 </td>
                 <td>{{ ord.created_at | date: 'dd/MM/yyyy HH:mm' }}</td>
                 <td class="strong">{{ ord.customer_name }}</td>
@@ -622,6 +632,21 @@
                   <button type="button" class="btn-mini" (click)="openInvoiceViewer(ord)">
                     Imprimir
                   </button>
+                  @if (
+                    ord.invoice_type &&
+                    ord.invoice_type !== 'X' &&
+                    !ord.cae &&
+                    ord.delivery_status !== 'CANCELLED'
+                  ) {
+                    <button
+                      type="button"
+                      class="btn-mini"
+                      [disabled]="isSubmitting()"
+                      (click)="onAuthorizeArca(ord)"
+                    >
+                      Autorizar CAE
+                    </button>
+                  }
                   @if (ord.delivery_status === 'DRAFT') {
                     <button type="button" class="btn-mini" (click)="onConfirmOrder(ord)">
                       Confirmar

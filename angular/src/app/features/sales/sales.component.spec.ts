@@ -167,4 +167,98 @@ describe('SalesComponent', () => {
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
   });
+
+  it('authorizes a fiscal invoice in ARCA and renders the CAE and SVG QR code in the invoice viewer', () => {
+    const fixture = TestBed.createComponent(SalesComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
+
+    const fiscalOrder = {
+      id: 'so-fiscal-1',
+      order_number: 'S00010',
+      invoice_type: 'FACTURA_C' as const,
+      fiscal_voucher_number: null,
+      cae: null,
+      cae_due_date: null,
+      arca_qr_url: null,
+      customer_id: 'c1',
+      customer_name: 'Kiosco Centro',
+      customer_tax_id: '20123456786',
+      customer_tax_condition: 'CONSUMIDOR_FINAL' as const,
+      delivery_status: 'CONFIRMED' as const,
+      payment_status: 'PENDING' as const,
+      subtotal_amount: '5000.00',
+      global_discount_percent: '0.00',
+      global_discount_amount: '0.00',
+      discount_amount: '0.00',
+      net_amount: '5000.00',
+      vat_amount: '0.00',
+      total_amount: '5000.00',
+      paid_amount: '0.00',
+      remaining_amount: '5000.00',
+      notes: null,
+      created_by_id: 'u1',
+      created_at: '2026-12-28T10:00:00Z',
+      delivered_at: null,
+      lines: [
+        {
+          id: 'sl-f1',
+          product_id: 'p1',
+          product_code: '10',
+          product_name: 'Alfajor Triple',
+          quantity: 5,
+          unit_price: '1000.00',
+          discount_percent: '0.00',
+          unit_cost_snapshot: '600.00',
+          vat_rate: '21.00',
+          line_total: '5000.00',
+        },
+      ],
+    };
+    httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([fiscalOrder]);
+
+    component.openInvoiceViewer(fiscalOrder);
+    httpMock.expectOne('http://localhost:8000/api/v1/fiscal-profile').flush({
+      id: 'fp1',
+      is_fiscal_enabled: true,
+      business_name: 'Distribuidora Mateo',
+      cuit: '20123456786',
+      tax_condition: 'MONOTRIBUTO',
+      gross_income_number: '901-123',
+      activity_start_date: '2026-01-01',
+      fiscal_address: 'Entre Ríos',
+      point_of_sale: 3,
+      default_vat_rate: '21.00',
+      arca_environment: 'SIMULATION',
+      has_private_key: false,
+      has_certificate: false,
+      wsaa_token_valid: false,
+      updated_at: '2026-12-28T10:00:00Z',
+    });
+    fixture.detectChanges();
+
+    component.onAuthorizeArca(fiscalOrder);
+    const authReq = httpMock.expectOne(
+      'http://localhost:8000/api/v1/sale-orders/so-fiscal-1/authorize-arca',
+    );
+    expect(authReq.request.method).toBe('POST');
+    authReq.flush({
+      ...fiscalOrder,
+      fiscal_voucher_number: 1,
+      cae: '75123456789012',
+      cae_due_date: '2027-01-07',
+      arca_qr_url: 'https://www.arca.gob.ar/fe/qr/?p=eyJ2ZXIiOjF9',
+    });
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.textContent).toContain('00003-00000001');
+    expect(host.textContent).toContain('75123456789012');
+    expect(host.textContent).toContain('Comprobante Autorizado — ARCA');
+    expect(host.querySelector('svg.arca-qr')).not.toBeNull();
+  });
 });
