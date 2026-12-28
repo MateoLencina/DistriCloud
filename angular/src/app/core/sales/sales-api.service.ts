@@ -10,6 +10,7 @@ import {
   RegisterSalePaymentRequest,
   SaleOrder,
   SaleOrderFilters,
+  UpdateSaleOrderRequest,
 } from './sales.models';
 
 @Injectable({ providedIn: 'root' })
@@ -61,6 +62,10 @@ export class SalesApiService {
 
   createOrder(payload: CreateSaleOrderRequest): Observable<SaleOrder> {
     return this.http.post<SaleOrder>(`${this.baseUrl}/sale-orders`, payload);
+  }
+
+  updateOrder(orderId: string, payload: UpdateSaleOrderRequest): Observable<SaleOrder> {
+    return this.http.put<SaleOrder>(`${this.baseUrl}/sale-orders/${orderId}`, payload);
   }
 
   confirmOrder(orderId: string): Observable<SaleOrder> {

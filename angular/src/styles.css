@@ -350,6 +350,18 @@ body {
   border-top-color: var(--dc-accent);
 }
 
+.erp-modal-card.order-modal-card {
+  max-width: 1040px;
+}
+
+.erp-modal-card.sale-top {
+  border-top-color: var(--dc-sale);
+}
+
+.erp-modal-card.purchase-top {
+  border-top-color: var(--dc-purchase);
+}
+
 .erp-modal-footer {
   display: flex;
   justify-content: flex-end;

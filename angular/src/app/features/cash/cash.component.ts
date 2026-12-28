@@ -9,6 +9,7 @@ import {
   CashMovementType,
   ExpenseCategory,
 } from '../../core/cash/cash.models';
+import { compareNumber, compareText, createTableSorter } from '../../shared/table-sort';
 
 export type CashOperationTab = 'expense' | 'income' | 'transfer';
 
@@ -61,6 +62,34 @@ export class CashComponent implements OnInit {
   readonly totalExpensesAmount = computed(
     () => this.totalPurchaseExpenses() + this.totalOperatingExpenses(),
   );
+
+  readonly movementSorter = createTableSorter<
+    CashMovement,
+    | 'occurred_at'
+    | 'cash_account_name'
+    | 'movement_type'
+    | 'expense_category_name'
+    | 'description'
+    | 'amount'
+    | 'resulting_balance'
+  >({
+    occurred_at: (a, b, f) => compareText(a.occurred_at, b.occurred_at) * f,
+    cash_account_name: (a, b, f) => compareText(a.cash_account_name, b.cash_account_name) * f,
+    movement_type: (a, b, f) =>
+      compareText(this.movementLabel(a.movement_type), this.movementLabel(b.movement_type)) * f,
+    expense_category_name: (a, b, f) =>
+      compareText(a.expense_category_name, b.expense_category_name) * f,
+    description: (a, b, f) => compareText(a.description, b.description) * f,
+    amount: (a, b, f) =>
+      compareNumber(
+        (a.is_inflow ? 1 : -1) * Number(a.amount),
+        (b.is_inflow ? 1 : -1) * Number(b.amount),
+      ) * f,
+    resulting_balance: (a, b, f) =>
+      compareNumber(a.resulting_balance, b.resulting_balance) * f,
+  });
+
+  readonly sortedMovements = computed(() => this.movementSorter.sort(this.movements()));
 
   readonly expenseForm = this.fb.nonNullable.group({
     cash_account_id: ['', [Validators.required]],

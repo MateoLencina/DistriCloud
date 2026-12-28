@@ -277,5 +277,41 @@ describe('SalesComponent', () => {
     const delCustReq = httpMock.expectOne('http://localhost:8000/api/v1/customers/c-del');
     expect(delCustReq.request.method).toBe('DELETE');
     delCustReq.flush(null);
+
+    // Editar un pedido guardado (CONFIRMED y sin CAE), presionar Enter para sumar renglón y ordenar tabla
+    const editableOrder = {
+      ...fiscalOrder,
+      id: 'so-edit-1',
+      order_number: 'S00011',
+      cae: null,
+    };
+    component.orders.set([fiscalOrder, editableOrder]);
+    component.orderSorter.toggle('order_number');
+    component.orderSorter.toggle('order_number'); // descendente: S00011 antes que S00010
+    expect(component.orderGroups()[0].orders.map((o) => o.order_number)).toEqual([
+      'S00011',
+      'S00010',
+    ]);
+
+    component.openEditOrderForm(editableOrder);
+    fixture.detectChanges();
+    expect(host.querySelector('.erp-modal-backdrop .order-modal-card')).not.toBeNull();
+    expect(component.draftLines().length).toBe(1);
+
+    // Presionar Enter en un renglón agrega y avanza automáticamente al siguiente renglón
+    component.advanceToNextLine(0);
+    expect(component.draftLines().length).toBe(2);
+    component.removeDraftLine(1);
+    component.updateLineField(0, 'quantity', 7);
+
+    component.onSubmitOrder('CONFIRMED');
+    const putReq = httpMock.expectOne('http://localhost:8000/api/v1/sale-orders/so-edit-1');
+    expect(putReq.request.method).toBe('PUT');
+    expect(putReq.request.body.lines[0].quantity).toBe(7);
+    putReq.flush({ ...editableOrder, total_amount: '7000.00' });
+    httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
   });
 });

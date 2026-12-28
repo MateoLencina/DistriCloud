@@ -1,8 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { UserProfile, UserRole } from '../../core/auth/auth.models';
 import { AuthService } from '../../core/auth/auth.service';
+import { compareText, createTableSorter } from '../../shared/table-sort';
 
 @Component({
   selector: 'app-users',
@@ -19,14 +20,54 @@ import { AuthService } from '../../core/auth/auth.service';
         <table class="erp-table">
           <thead>
             <tr>
-              <th>Nombre</th>
-              <th>Email</th>
-              <th>Rol</th>
-              <th>Estado</th>
+              <th class="th-sortable" [attr.aria-sort]="userSorter.ariaSort('full_name')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="userSorter.isActive('full_name')"
+                  (click)="userSorter.toggle('full_name')"
+                >
+                  <span>Nombre</span>
+                  <span class="sort-arrow">{{ userSorter.icon('full_name') }}</span>
+                </button>
+              </th>
+              <th class="th-sortable" [attr.aria-sort]="userSorter.ariaSort('email')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="userSorter.isActive('email')"
+                  (click)="userSorter.toggle('email')"
+                >
+                  <span>Email</span>
+                  <span class="sort-arrow">{{ userSorter.icon('email') }}</span>
+                </button>
+              </th>
+              <th class="th-sortable" [attr.aria-sort]="userSorter.ariaSort('role')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="userSorter.isActive('role')"
+                  (click)="userSorter.toggle('role')"
+                >
+                  <span>Rol</span>
+                  <span class="sort-arrow">{{ userSorter.icon('role') }}</span>
+                </button>
+              </th>
+              <th class="th-sortable" [attr.aria-sort]="userSorter.ariaSort('status')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="userSorter.isActive('status')"
+                  (click)="userSorter.toggle('status')"
+                >
+                  <span>Estado</span>
+                  <span class="sort-arrow">{{ userSorter.icon('status') }}</span>
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
-            @for (u of users(); track u.id) {
+            @for (u of sortedUsers(); track u.id) {
               <tr>
                 <td>{{ u.full_name }}</td>
                 <td>{{ u.email }}</td>
@@ -200,6 +241,14 @@ export class UsersComponent implements OnInit {
   readonly isSaving = signal(false);
   readonly feedbackMessage = signal<string | null>(null);
   readonly isError = signal(false);
+
+  readonly userSorter = createTableSorter<UserProfile, 'full_name' | 'email' | 'role' | 'status'>({
+    full_name: (a, b, f) => compareText(a.full_name, b.full_name) * f,
+    email: (a, b, f) => compareText(a.email, b.email) * f,
+    role: (a, b, f) => compareText(a.role, b.role) * f,
+    status: (a, b, f) => compareText(a.is_active ? 'Activo' : 'Inactivo', b.is_active ? 'Activo' : 'Inactivo') * f,
+  });
+  readonly sortedUsers = computed(() => this.userSorter.sort(this.users()));
 
   readonly userForm = this.fb.nonNullable.group({
     full_name: ['', [Validators.required, Validators.minLength(2)]],

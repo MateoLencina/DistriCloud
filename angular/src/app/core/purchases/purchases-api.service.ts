@@ -10,6 +10,7 @@ import {
   PurchaseOrderFilters,
   RegisterPurchasePaymentRequest,
   Supplier,
+  UpdatePurchaseOrderRequest,
 } from './purchases.models';
 
 @Injectable({ providedIn: 'root' })
@@ -81,6 +82,10 @@ export class PurchasesApiService {
 
   createOrder(payload: CreatePurchaseOrderRequest): Observable<PurchaseOrder> {
     return this.http.post<PurchaseOrder>(`${this.baseUrl}/purchase-orders`, payload);
+  }
+
+  updateOrder(orderId: string, payload: UpdatePurchaseOrderRequest): Observable<PurchaseOrder> {
+    return this.http.put<PurchaseOrder>(`${this.baseUrl}/purchase-orders/${orderId}`, payload);
   }
 
   confirmOrder(orderId: string): Observable<PurchaseOrder> {

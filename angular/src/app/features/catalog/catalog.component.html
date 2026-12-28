@@ -523,22 +523,78 @@
         <table class="erp-table compact-top">
           <thead>
             <tr>
-              <th>Fecha y Hora</th>
-              <th>Tipo</th>
-              <th class="num">Variación</th>
-              <th class="num">Stock Resultante</th>
-              <th>Detalle / Motivo</th>
+              <th class="th-sortable" [attr.aria-sort]="movementSorter.ariaSort('occurred_at')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="movementSorter.isActive('occurred_at')"
+                  (click)="movementSorter.toggle('occurred_at')"
+                >
+                  <span>Fecha y Hora</span>
+                  <span class="sort-arrow">{{ movementSorter.icon('occurred_at') }}</span>
+                </button>
+              </th>
+              <th class="th-sortable" [attr.aria-sort]="movementSorter.ariaSort('movement_type')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="movementSorter.isActive('movement_type')"
+                  (click)="movementSorter.toggle('movement_type')"
+                >
+                  <span>Tipo</span>
+                  <span class="sort-arrow">{{ movementSorter.icon('movement_type') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="movementSorter.ariaSort('quantity_delta')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="movementSorter.isActive('quantity_delta')"
+                  (click)="movementSorter.toggle('quantity_delta')"
+                >
+                  <span>Variación</span>
+                  <span class="sort-arrow">{{ movementSorter.icon('quantity_delta') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="movementSorter.ariaSort('resulting_stock')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="movementSorter.isActive('resulting_stock')"
+                  (click)="movementSorter.toggle('resulting_stock')"
+                >
+                  <span>Stock Resultante</span>
+                  <span class="sort-arrow">{{ movementSorter.icon('resulting_stock') }}</span>
+                </button>
+              </th>
+              <th class="th-sortable" [attr.aria-sort]="movementSorter.ariaSort('notes')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="movementSorter.isActive('notes')"
+                  (click)="movementSorter.toggle('notes')"
+                >
+                  <span>Detalle / Motivo</span>
+                  <span class="sort-arrow">{{ movementSorter.icon('notes') }}</span>
+                </button>
+              </th>
             </tr>
           </thead>
           <tbody>
-            @if (stockMovements().length === 0) {
+            @if (sortedStockMovements().length === 0) {
               <tr>
                 <td colspan="5" class="empty-cell">
                   Sin movimientos registrados para este producto.
                 </td>
               </tr>
             }
-            @for (mov of stockMovements(); track mov.id) {
+            @for (mov of sortedStockMovements(); track mov.id) {
               <tr>
                 <td>{{ mov.occurred_at | date: 'dd/MM/yyyy HH:mm' }}</td>
                 <td>{{ mov.movement_type }}</td>

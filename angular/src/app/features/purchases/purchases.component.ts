@@ -1,6 +1,6 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, HostListener, OnInit, computed, inject, signal, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CashApiService } from '../../core/cash/cash-api.service';
 import { CashAccount } from '../../core/cash/cash.models';
@@ -31,8 +31,13 @@ import {
   InvoiceViewerData,
   OrderInvoiceViewerComponent,
 } from '../../shared/order-invoice-viewer.component';
+import {
+  PartyAutocompleteComponent,
+  PartyOption,
+} from '../../shared/party-autocomplete.component';
 import { ProductAutocompleteComponent } from '../../shared/product-autocomplete.component';
 import { StockAvailabilityBadgeComponent } from '../../shared/stock-availability-badge.component';
+import { compareNumber, compareText, createTableSorter } from '../../shared/table-sort';
 
 export interface DraftPurchaseLine {
   product_id: string;
@@ -67,6 +72,7 @@ function toIsoDate(d: Date): string {
     ConfirmDialogComponent,
     StockAvailabilityBadgeComponent,
     OrderInvoiceViewerComponent,
+    PartyAutocompleteComponent,
     ProductAutocompleteComponent,
   ],
   templateUrl: './purchases.component.html',
@@ -108,7 +114,11 @@ export class PurchasesComponent implements OnInit {
   readonly selectedIds = signal<string[]>([]);
   batchCashAccountId = '';
 
+  readonly lineProductInputs = viewChildren(ProductAutocompleteComponent);
   readonly showOrderForm = signal(false);
+  readonly editingOrderId = signal<string | null>(null);
+  readonly editingOrderNumber = signal<string>('');
+  readonly editingOrderStatus = signal<OrderDeliveryStatus>('DRAFT');
   selectedSupplierId = '';
   purchaseInvoiceType: ArgentineInvoiceType = 'X';
   orderNotes = '';
@@ -129,6 +139,56 @@ export class PurchasesComponent implements OnInit {
     this.orders()
       .filter((o) => o.delivery_status !== 'CANCELLED')
       .reduce((acc, o) => acc + Number(o.remaining_amount), 0),
+  );
+
+  readonly supplierOptions = computed<PartyOption[]>(() =>
+    this.suppliers().map((s) => ({
+      id: s.id,
+      name: s.name,
+      tax_id: s.tax_id,
+    })),
+  );
+
+  readonly supplierSorter = createTableSorter<Supplier, 'name' | 'tax_id' | 'tax_condition'>(
+    {
+      name: (a, b, f) => compareText(a.name, b.name) * f,
+      tax_id: (a, b, f) => compareText(a.tax_id, b.tax_id) * f,
+      tax_condition: (a, b, f) =>
+        compareText(this.formatTaxCond(a.tax_condition), this.formatTaxCond(b.tax_condition)) * f,
+    },
+    (a, b) => compareText(a.name, b.name),
+  );
+
+  readonly sortedSuppliers = computed(() => this.supplierSorter.sort(this.suppliers()));
+
+  readonly orderSorter = createTableSorter<
+    PurchaseOrder,
+    | 'order_number'
+    | 'created_at'
+    | 'supplier_name'
+    | 'products'
+    | 'delivery_status'
+    | 'payment_status'
+    | 'total_amount'
+    | 'paid_amount'
+    | 'remaining_amount'
+  >(
+    {
+      order_number: (a, b, f) => compareText(a.order_number, b.order_number) * f,
+      created_at: (a, b, f) => compareText(a.created_at, b.created_at) * f,
+      supplier_name: (a, b, f) => compareText(a.supplier_name, b.supplier_name) * f,
+      products: (a, b, f) =>
+        compareText(a.lines[0]?.product_name ?? '', b.lines[0]?.product_name ?? '') * f,
+      delivery_status: (a, b, f) =>
+        compareText(this.deliveryLabel(a.delivery_status), this.deliveryLabel(b.delivery_status)) *
+        f,
+      payment_status: (a, b, f) =>
+        compareText(this.paymentLabel(a.payment_status), this.paymentLabel(b.payment_status)) * f,
+      total_amount: (a, b, f) => compareNumber(a.total_amount, b.total_amount) * f,
+      paid_amount: (a, b, f) => compareNumber(a.paid_amount, b.paid_amount) * f,
+      remaining_amount: (a, b, f) => compareNumber(a.remaining_amount, b.remaining_amount) * f,
+    },
+    (a, b) => compareText(b.order_number, a.order_number),
   );
 
   readonly selectedOrders = computed(() => {
@@ -174,7 +234,7 @@ export class PurchasesComponent implements OnInit {
   );
 
   readonly orderGroups = computed<PurchaseOrderGroup[]>(() => {
-    const list = this.orders();
+    const list = this.orderSorter.sort(this.orders());
     const mode = this.groupBy();
     if (mode === 'NONE') {
       return [
@@ -546,6 +606,9 @@ export class PurchasesComponent implements OnInit {
   }
 
   openNewOrderForm(): void {
+    this.editingOrderId.set(null);
+    this.editingOrderNumber.set('');
+    this.editingOrderStatus.set('DRAFT');
     if (!this.selectedSupplierId && this.suppliers().length > 0) {
       this.selectedSupplierId = this.suppliers()[0].id;
     }
@@ -564,6 +627,85 @@ export class PurchasesComponent implements OnInit {
     this.updateProductCosts = true;
     this.recalculateSalePrices = false;
     this.showOrderForm.set(true);
+    setTimeout(() => this.lineProductInputs()[0]?.focusInput(), 0);
+  }
+
+  openEditOrderForm(order: PurchaseOrder): void {
+    this.editingOrderId.set(order.id);
+    this.editingOrderNumber.set(order.order_number);
+    this.editingOrderStatus.set(order.delivery_status);
+    this.selectedSupplierId = order.supplier_id;
+    this.purchaseInvoiceType = order.invoice_type ?? 'X';
+    this.orderNotes = order.notes ?? '';
+    this.globalDiscountPercent.set(Number(order.global_discount_percent));
+    this.globalDiscountAmount.set(Number(order.global_discount_amount));
+    this.updateProductCosts = false;
+    this.recalculateSalePrices = false;
+    this.draftLines.set(
+      order.lines.map((l) => ({
+        product_id: l.product_id,
+        quantity: l.quantity,
+        unit_cost: Number(l.unit_cost),
+        discount_percent: Number(l.discount_percent),
+      })),
+    );
+    this.showOrderForm.set(true);
+  }
+
+  closeOrderForm(): void {
+    this.showOrderForm.set(false);
+    this.editingOrderId.set(null);
+    this.editingOrderNumber.set('');
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapePressed(): void {
+    if (this.pendingConfirmation()) {
+      return;
+    }
+    if (this.showOrderForm() && !this.isSubmitting()) {
+      this.closeOrderForm();
+    }
+  }
+
+  onOrderModalBackdrop(event: MouseEvent): void {
+    if (event.target === event.currentTarget && !this.isSubmitting()) {
+      this.closeOrderForm();
+    }
+  }
+
+  onSupplierSelected(opt: PartyOption): void {
+    this.selectedSupplierId = opt.id;
+  }
+
+  onQuickCreateSupplier(rawName: string): void {
+    const clean = rawName.trim();
+    if (clean.length < 2) {
+      return;
+    }
+    this.purchasesApi.createSupplier(clean, null, null).subscribe({
+      next: (created) => {
+        this.suppliers.update((prev) =>
+          [...prev, created].sort((a, b) => a.name.localeCompare(b.name)),
+        );
+        this.selectedSupplierId = created.id;
+        this.setFeedback(`Proveedor '${created.name}' creado en línea.`, false);
+      },
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudo crear el proveedor.'),
+    });
+  }
+
+  advanceToNextLine(currentIndex: number): void {
+    if (currentIndex >= this.draftLines().length - 1) {
+      this.addDraftLine();
+    }
+    setTimeout(() => this.lineProductInputs()[currentIndex + 1]?.focusInput(), 0);
+  }
+
+  onLineEnter(event: Event, currentIndex: number): void {
+    event.preventDefault();
+    event.stopPropagation();
+    this.advanceToNextLine(currentIndex);
   }
 
   addDraftLine(): void {
@@ -662,17 +804,54 @@ export class PurchasesComponent implements OnInit {
       return;
     }
     this.isSubmitting.set(true);
+    const linesPayload = this.draftLines().map((l) => ({
+      product_id: l.product_id,
+      quantity: Math.trunc(Number(l.quantity)),
+      unit_cost: Number(l.unit_cost),
+      discount_percent: Number(l.discount_percent) || 0,
+    }));
+    const editId = this.editingOrderId();
+
+    if (editId) {
+      this.purchasesApi
+        .updateOrder(editId, {
+          supplier_id: this.selectedSupplierId,
+          invoice_type: this.purchaseInvoiceType,
+          lines: linesPayload,
+          global_discount_percent: Number(this.globalDiscountPercent()) || 0,
+          global_discount_amount: Number(this.globalDiscountAmount()) || 0,
+          notes: this.orderNotes.trim() || null,
+          update_product_costs: this.updateProductCosts,
+          recalculate_sale_prices: this.recalculateSalePrices,
+        })
+        .subscribe({
+          next: (updated) => {
+            if (initialStatus === 'CONFIRMED' && updated.delivery_status === 'DRAFT') {
+              this.purchasesApi.confirmOrder(updated.id).subscribe({
+                next: (confirmed) => this.finishOrderSave(confirmed, true),
+                error: (err: unknown) => {
+                  this.isSubmitting.set(false);
+                  this.handleHttpError(err, 'Se guardó el pedido pero no se pudo confirmar.');
+                },
+              });
+              return;
+            }
+            this.finishOrderSave(updated, true);
+          },
+          error: (err: unknown) => {
+            this.isSubmitting.set(false);
+            this.handleHttpError(err, 'No se pudo actualizar el pedido de compra.');
+          },
+        });
+      return;
+    }
+
     this.purchasesApi
       .createOrder({
         supplier_id: this.selectedSupplierId,
         initial_status: initialStatus,
         invoice_type: this.purchaseInvoiceType,
-        lines: this.draftLines().map((l) => ({
-          product_id: l.product_id,
-          quantity: Math.trunc(Number(l.quantity)),
-          unit_cost: Number(l.unit_cost),
-          discount_percent: Number(l.discount_percent) || 0,
-        })),
+        lines: linesPayload,
         global_discount_percent: Number(this.globalDiscountPercent()) || 0,
         global_discount_amount: Number(this.globalDiscountAmount()) || 0,
         notes: this.orderNotes.trim() || null,
@@ -680,21 +859,26 @@ export class PurchasesComponent implements OnInit {
         recalculate_sale_prices: this.recalculateSalePrices,
       })
       .subscribe({
-        next: (created) => {
-          this.isSubmitting.set(false);
-          this.showOrderForm.set(false);
-          this.loadOrders();
-          this.loadReferenceData();
-          this.setFeedback(
-            `Pedido ${created.order_number} para '${created.supplier_name}' registrado.`,
-            false,
-          );
-        },
+        next: (created) => this.finishOrderSave(created, false),
         error: (err: unknown) => {
           this.isSubmitting.set(false);
           this.handleHttpError(err, 'No se pudo crear el pedido de compra.');
         },
       });
+  }
+
+  private finishOrderSave(saved: PurchaseOrder, wasEdit: boolean): void {
+    this.isSubmitting.set(false);
+    this.closeOrderForm();
+    this.orders.update((prev) => prev.map((o) => (o.id === saved.id ? saved : o)));
+    this.loadOrders();
+    this.loadReferenceData();
+    this.setFeedback(
+      wasEdit
+        ? `Pedido ${saved.order_number} actualizado correctamente.`
+        : `Pedido ${saved.order_number} para '${saved.supplier_name}' registrado.`,
+      false,
+    );
   }
 
   onConfirmOrder(order: PurchaseOrder): void {

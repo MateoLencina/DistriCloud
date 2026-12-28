@@ -69,6 +69,17 @@ export interface CreatePurchaseOrderRequest {
   recalculate_sale_prices: boolean;
 }
 
+export interface UpdatePurchaseOrderRequest {
+  supplier_id: string;
+  lines: CreatePurchaseOrderLineRequest[];
+  invoice_type?: ArgentineInvoiceType;
+  global_discount_percent: number;
+  global_discount_amount: number;
+  notes: string | null;
+  update_product_costs: boolean;
+  recalculate_sale_prices: boolean;
+}
+
 export interface RegisterPurchasePaymentRequest {
   cash_account_id: string;
   amount: number;

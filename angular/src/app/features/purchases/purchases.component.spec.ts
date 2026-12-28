@@ -168,5 +168,25 @@ describe('PurchasesComponent', () => {
     expect(delSupReq.request.method).toBe('DELETE');
     delSupReq.flush(null);
     expect(component.suppliers().length).toBe(0);
+
+    // Editar pedido de compra en estado DRAFT/CONFIRMED en modal y avanzar de renglón con Enter
+    component.suppliers.set([{ id: 's1', name: 'Arcor', created_at: '2026-12-24T12:00:00Z' }]);
+    component.openEditOrderForm(order1);
+    fixture.detectChanges();
+    expect(host.querySelector('.erp-modal-backdrop .order-modal-card')).not.toBeNull();
+    component.advanceToNextLine(0);
+    expect(component.draftLines().length).toBe(2);
+    component.removeDraftLine(1);
+    component.updateLineField(0, 'quantity', 12);
+
+    component.onSubmitOrder('DRAFT');
+    const putPurchaseReq = httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders/o1');
+    expect(putPurchaseReq.request.method).toBe('PUT');
+    expect(putPurchaseReq.request.body.lines[0].quantity).toBe(12);
+    putPurchaseReq.flush({ ...order1, total_amount: '8400.00' });
+    httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/suppliers').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
   });
 });

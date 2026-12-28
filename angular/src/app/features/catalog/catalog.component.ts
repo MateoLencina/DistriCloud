@@ -13,6 +13,7 @@ import {
   ConfirmDialogComponent,
   ConfirmDialogState,
 } from '../../shared/confirm-dialog.component';
+import { compareNumber, compareText, createTableSorter } from '../../shared/table-sort';
 
 export type ProductSortColumn =
   | 'code'
@@ -147,6 +148,19 @@ export class CatalogComponent implements OnInit {
   readonly selectedStockProduct = signal<Product | null>(null);
   readonly stockMovements = signal<StockMovement[]>([]);
   readonly isAdjustingStock = signal(false);
+
+  readonly movementSorter = createTableSorter<
+    StockMovement,
+    'occurred_at' | 'movement_type' | 'quantity_delta' | 'resulting_stock' | 'notes'
+  >({
+    occurred_at: (a, b, f) => compareText(a.occurred_at, b.occurred_at) * f,
+    movement_type: (a, b, f) => compareText(a.movement_type, b.movement_type) * f,
+    quantity_delta: (a, b, f) => compareNumber(a.quantity_delta, b.quantity_delta) * f,
+    resulting_stock: (a, b, f) => compareNumber(a.resulting_stock, b.resulting_stock) * f,
+    notes: (a, b, f) => compareText(a.notes, b.notes) * f,
+  });
+
+  readonly sortedStockMovements = computed(() => this.movementSorter.sort(this.stockMovements()));
 
   readonly stockForm = this.fb.nonNullable.group({
     quantity_delta: [1, [Validators.required]],

@@ -1,5 +1,5 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, computed, input, output, signal } from '@angular/core';
+import { Component, ElementRef, computed, input, output, signal, viewChild } from '@angular/core';
 import { Product } from '../core/catalog/catalog.models';
 
 function normalizeText(value: string): string {
@@ -17,6 +17,7 @@ function normalizeText(value: string): string {
     <div class="ac-root">
       <div class="ac-input-wrap">
         <input
+          #searchInput
           type="text"
           class="ac-input"
           [value]="displayValue()"
@@ -220,6 +221,9 @@ export class ProductAutocompleteComponent {
 
   readonly productSelected = output<Product>();
   readonly quickCreate = output<string>();
+  readonly enterAdvance = output<void>();
+
+  readonly searchInputRef = viewChild<ElementRef<HTMLInputElement>>('searchInput');
 
   readonly isOpen = signal(false);
   readonly query = signal('');
@@ -306,17 +310,27 @@ export class ProductAutocompleteComponent {
         this.activeIndex.update((i) => (i - 1 + list.length) % list.length);
       }
     } else if (event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
       if (this.isOpen()) {
-        event.preventDefault();
         const chosen = list[this.activeIndex()];
         if (chosen) {
+          const alreadySame = this.selectedProduct()?.id === chosen.id;
           this.chooseProduct(chosen);
+          if (alreadySame) {
+            this.enterAdvance.emit();
+          }
         } else if (this.canQuickCreate()) {
           this.requestQuickCreate();
         }
+      } else if (this.selectedProduct()) {
+        this.enterAdvance.emit();
       }
     } else if (event.key === 'Escape') {
-      this.closeDropdown();
+      if (this.isOpen()) {
+        event.stopPropagation();
+        this.closeDropdown();
+      }
     }
   }
 
@@ -344,5 +358,9 @@ export class ProductAutocompleteComponent {
 
   closeDropdown(): void {
     this.isOpen.set(false);
+  }
+
+  focusInput(): void {
+    this.searchInputRef()?.nativeElement.focus();
   }
 }
