@@ -1,0 +1,594 @@
+<div class="promos-page">
+  @if (pendingConfirmation(); as dlg) {
+    <app-confirm-dialog
+      [title]="dlg.title"
+      [message]="dlg.message"
+      [confirmLabel]="dlg.confirmLabel ?? 'Sí, eliminar'"
+      [cancelLabel]="dlg.cancelLabel ?? 'No'"
+      (confirmed)="executeConfirmedAction()"
+      (cancelled)="dismissConfirmation()"
+    />
+  }
+
+  <header class="action-bar">
+    <div>
+      <span class="module-tag">Módulo Comercial y Mayorista</span>
+      <h1>🏷️ Promos y Ofertas Automáticas</h1>
+      <p class="subtitle">
+        Precios temporales (vuelven solos al original al vencer), ofertas por bulto, bonificaciones
+        MxN, descuentos por rubro o por monto total de factura.
+      </p>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" class="btn-secondary" (click)="copyWhatsAppSummary()">
+        📋 Copiar ofertas para WhatsApp ({{ activeCount() }})
+      </button>
+      <button type="button" class="btn-primary" (click)="openNewPromoModal('TEMPORARY_PRICE')">
+        + Nueva Promo / Oferta
+      </button>
+    </div>
+  </header>
+
+  @if (feedback(); as msg) {
+    <div class="feedback-banner" [class.error]="msg.isError" role="status">
+      <span>{{ msg.text }}</span>
+      <button type="button" class="btn-mini" (click)="feedback.set(null)">✕</button>
+    </div>
+  }
+
+  @if (whatsappPreviewText(); as waMsg) {
+    <section class="panel-card">
+      <div class="panel-top">
+        <h2>📲 Cartel de Ofertas Vigentes para WhatsApp</h2>
+        <button type="button" class="btn-mini" (click)="whatsappPreviewText.set(null)">
+          Cerrar
+        </button>
+      </div>
+      <textarea
+        rows="7"
+        readonly
+        [value]="waMsg"
+        style="
+          width: 100%;
+          padding: 0.75rem;
+          border-radius: 8px;
+          border: 1px solid var(--dc-border);
+          font-family: inherit;
+          font-size: 0.87rem;
+        "
+      ></textarea>
+    </section>
+  }
+
+  <div class="expenses-kpi-strip" style="margin-top: 0">
+    <div class="expense-kpi-card">
+      <span>Ofertas Vigentes Hoy (se aplican solas en Ventas)</span>
+      <strong style="color: #047857">{{ activeCount() }} activas</strong>
+    </div>
+    <div class="expense-kpi-card">
+      <span>Programadas a Futuro</span>
+      <strong style="color: #0369a1">{{ scheduledCount() }} programadas</strong>
+    </div>
+    <div class="expense-kpi-card">
+      <span>Pausadas o Vencidas (precio original restaurado)</span>
+      <strong style="color: var(--dc-muted)">{{ inactiveOrExpiredCount() }}</strong>
+    </div>
+  </div>
+
+  <div class="preset-chips">
+    <button
+      type="button"
+      class="chip-btn"
+      (click)="openNewPromoModal('TEMPORARY_PRICE')"
+    >
+      + 🔥 Precio Temporal
+    </button>
+    <button
+      type="button"
+      class="chip-btn"
+      (click)="openNewPromoModal('BULK_PRICE')"
+    >
+      + 📦 Oferta por Bulto (ej. 12u. x $10.000)
+    </button>
+    <button
+      type="button"
+      class="chip-btn"
+      (click)="openNewPromoModal('ORDER_THRESHOLD_DISCOUNT')"
+    >
+      + 💰 % Dto. si Factura supera $X
+    </button>
+    <button
+      type="button"
+      class="chip-btn"
+      (click)="openNewPromoModal('BUY_X_PAY_Y')"
+    >
+      + 🎁 Llevá X Pagá Y (ej. 6x5)
+    </button>
+    <button
+      type="button"
+      class="chip-btn"
+      (click)="openNewPromoModal('CATEGORY_DISCOUNT')"
+    >
+      + 🏷️ % Dto. por Categoría
+    </button>
+  </div>
+
+  @if (showPromoModal()) {
+    <div class="erp-modal-backdrop" (click)="onModalBackdrop($event)">
+      <section
+        class="erp-modal-card accent-top"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="promo-modal-title"
+      >
+        <div class="panel-top">
+          <h2 id="promo-modal-title">
+            {{ editingPromoId() ? 'Editar Promoción / Oferta' : 'Nueva Promoción / Oferta' }}
+          </h2>
+          <button
+            type="button"
+            class="btn-mini"
+            [disabled]="isSubmitting()"
+            (click)="closePromoModal()"
+          >
+            ✕ Cerrar
+          </button>
+        </div>
+
+        <form (ngSubmit)="onSubmitPromo()">
+          <div class="form-grid">
+            <div class="field">
+              <label for="pr_type">Tipo de Promoción *</label>
+              <select
+                id="pr_type"
+                [ngModel]="promoType"
+                (ngModelChange)="onPromoTypeChanged($event)"
+                name="promoType"
+              >
+                <option value="TEMPORARY_PRICE">
+                  🔥 Precio Temporal (vuelve al original al vencer)
+                </option>
+                <option value="BULK_PRICE">
+                  📦 Oferta por Bulto / Cantidad (ej. 12 u. x $10.000)
+                </option>
+                <option value="ORDER_THRESHOLD_DISCOUNT">
+                  💰 % Descuento si la Factura supera cierto monto
+                </option>
+                <option value="BUY_X_PAY_Y">🎁 Bonificación Llevá X y Pagá Y (ej. 6x5)</option>
+                <option value="CATEGORY_DISCOUNT">🏷️ % Descuento en toda una Categoría</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="pr_name">Nombre identificador de la promo *</label>
+              <input
+                id="pr_name"
+                type="text"
+                [(ngModel)]="promoName"
+                name="promoName"
+                placeholder="Ej. Oferta Semanal / Bulto x12 / Dto. Mayorista"
+              />
+            </div>
+          </div>
+
+          @if (
+            promoType === 'TEMPORARY_PRICE' ||
+            promoType === 'BULK_PRICE' ||
+            promoType === 'BUY_X_PAY_Y'
+          ) {
+            <div class="field" style="margin-top: 0.85rem">
+              <label>Producto en promoción *</label>
+              <app-product-autocomplete
+                [products]="products()"
+                [selectedProductId]="selectedProductId"
+                priceMode="sale"
+                (productSelected)="onProductPicked($event)"
+              />
+              @if (selectedProduct(); as prod) {
+                <small style="color: var(--dc-muted)">
+                  Precio de venta original en catálogo:
+                  <strong>
+                    {{ prod.sale_price | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                  </strong>
+                  • Costo 1:
+                  {{ prod.cost_price_1 | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </small>
+              }
+            </div>
+          }
+
+          @if (promoType === 'TEMPORARY_PRICE') {
+            <div class="form-grid">
+              <div class="field">
+                <label for="pr_temp_price">Precio temporal de oferta ($) *</label>
+                <input
+                  id="pr_temp_price"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  [(ngModel)]="promoPrice"
+                  name="promoPrice"
+                />
+                <small style="color: var(--dc-muted)">
+                  Cuando pase la fecha "Hasta", volverá solo a su precio original sin tocar nada.
+                </small>
+              </div>
+            </div>
+          }
+
+          @if (promoType === 'BULK_PRICE') {
+            <div class="form-grid">
+              <div class="field">
+                <label for="pr_bulk_qty">Llevando esta cantidad (unidades por bulto) *</label>
+                <input
+                  id="pr_bulk_qty"
+                  type="number"
+                  min="2"
+                  step="1"
+                  [(ngModel)]="minQuantity"
+                  name="minQuantity"
+                />
+              </div>
+              <div class="field">
+                <label for="pr_bulk_pack">Precio final del bulto completo ($) *</label>
+                <input
+                  id="pr_bulk_pack"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  [(ngModel)]="packPrice"
+                  name="packPrice"
+                />
+                @if (unitBulkPreview() > 0) {
+                  <small style="color: #047857; font-weight: 600">
+                    Equivale a {{ unitBulkPreview() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                    por unidad llevando {{ minQuantity }} u.
+                  </small>
+                }
+              </div>
+            </div>
+          }
+
+          @if (promoType === 'BUY_X_PAY_Y') {
+            <div class="form-grid">
+              <div class="field">
+                <label for="pr_take_x">Llevando X unidades *</label>
+                <input
+                  id="pr_take_x"
+                  type="number"
+                  min="2"
+                  step="1"
+                  [(ngModel)]="minQuantity"
+                  name="takeX"
+                />
+              </div>
+              <div class="field">
+                <label for="pr_pay_y">Paga solo Y unidades *</label>
+                <input
+                  id="pr_pay_y"
+                  type="number"
+                  min="1"
+                  step="1"
+                  [(ngModel)]="payQuantity"
+                  name="payY"
+                />
+              </div>
+            </div>
+          }
+
+          @if (promoType === 'CATEGORY_DISCOUNT') {
+            <div class="form-grid">
+              <div class="field">
+                <label for="pr_cat">Categoría alcanzada *</label>
+                <select id="pr_cat" [(ngModel)]="selectedCategoryId" name="selectedCategoryId">
+                  @for (cat of categories(); track cat.id) {
+                    <option [value]="cat.id">{{ cat.name }}</option>
+                  }
+                </select>
+              </div>
+              <div class="field">
+                <label for="pr_cat_pct">% de Descuento *</label>
+                <input
+                  id="pr_cat_pct"
+                  type="number"
+                  min="0.5"
+                  max="100"
+                  step="0.5"
+                  [(ngModel)]="discountPercent"
+                  name="catDiscountPct"
+                />
+              </div>
+            </div>
+          }
+
+          @if (promoType === 'ORDER_THRESHOLD_DISCOUNT') {
+            <div class="form-grid">
+              <div class="field">
+                <label for="pr_thresh">Si la factura alcanza o supera ($) *</label>
+                <input
+                  id="pr_thresh"
+                  type="number"
+                  min="1"
+                  step="100"
+                  [(ngModel)]="thresholdAmount"
+                  name="thresholdAmount"
+                />
+              </div>
+              <div class="field">
+                <label for="pr_thresh_pct">% de Descuento Global a ofrecer *</label>
+                <input
+                  id="pr_thresh_pct"
+                  type="number"
+                  min="0.5"
+                  max="100"
+                  step="0.5"
+                  [(ngModel)]="discountPercent"
+                  name="threshDiscountPct"
+                />
+              </div>
+            </div>
+          }
+
+          <div style="margin-top: 0.95rem">
+            <label style="font-size: 0.82rem; font-weight: 600; display: block; margin-bottom: 0.35rem">
+              Duración rápida de la oferta:
+            </label>
+            <div class="preset-chips">
+              <button type="button" class="chip-btn" (click)="applyDurationDays(0)">
+                Solo hoy
+              </button>
+              <button type="button" class="chip-btn" (click)="applyDurationDays(3)">
+                3 días
+              </button>
+              <button type="button" class="chip-btn" (click)="applyDurationDays(7)">
+                1 semana
+              </button>
+              <button type="button" class="chip-btn" (click)="applyDurationDays(14)">
+                15 días
+              </button>
+              <button type="button" class="chip-btn" (click)="applyDurationDays('MONTH')">
+                Hasta fin de mes
+              </button>
+              <button
+                type="button"
+                class="chip-btn"
+                [class.active]="noEndDate"
+                (click)="applyDurationDays('NONE')"
+              >
+                Permanente (sin vencimiento)
+              </button>
+            </div>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="pr_start">Válida desde *</label>
+              <input
+                id="pr_start"
+                type="date"
+                [(ngModel)]="startDate"
+                name="startDate"
+              />
+            </div>
+
+            @if (!noEndDate) {
+              <div class="field">
+                <label for="pr_end">Válida hasta (inclusive) *</label>
+                <input
+                  id="pr_end"
+                  type="date"
+                  [(ngModel)]="endDate"
+                  name="endDate"
+                />
+              </div>
+            }
+
+            <div class="field">
+              <label for="pr_notes">Nota interna (opcional)</label>
+              <input
+                id="pr_notes"
+                type="text"
+                [(ngModel)]="promoNotes"
+                name="promoNotes"
+                placeholder="Ej. Liquidación stock verano"
+              />
+            </div>
+          </div>
+
+          <div class="erp-modal-footer" style="margin-top: 1.1rem">
+            <button
+              type="button"
+              class="btn-secondary"
+              [disabled]="isSubmitting()"
+              (click)="closePromoModal()"
+            >
+              Cancelar
+            </button>
+            <button type="submit" class="btn-primary" [disabled]="!canSavePromo()">
+              {{ editingPromoId() ? 'Guardar Cambios' : 'Activar Promoción' }}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  }
+
+  <section class="panel-card">
+    <div class="panel-top">
+      <h2>Listado de Promociones ({{ filteredPromotions().length }})</h2>
+      <div class="preset-chips">
+        <button
+          type="button"
+          class="chip-btn"
+          [class.active]="statusFilter() === 'ALL'"
+          (click)="statusFilter.set('ALL')"
+        >
+          Todas
+        </button>
+        <button
+          type="button"
+          class="chip-btn"
+          [class.active]="statusFilter() === 'ACTIVE'"
+          (click)="statusFilter.set('ACTIVE')"
+        >
+          Vigentes hoy
+        </button>
+        <button
+          type="button"
+          class="chip-btn"
+          [class.active]="statusFilter() === 'SCHEDULED'"
+          (click)="statusFilter.set('SCHEDULED')"
+        >
+          Programadas
+        </button>
+        <button
+          type="button"
+          class="chip-btn"
+          [class.active]="statusFilter() === 'PAUSED'"
+          (click)="statusFilter.set('PAUSED')"
+        >
+          Pausadas
+        </button>
+        <button
+          type="button"
+          class="chip-btn"
+          [class.active]="statusFilter() === 'EXPIRED'"
+          (click)="statusFilter.set('EXPIRED')"
+        >
+          Vencidas
+        </button>
+      </div>
+    </div>
+
+    <input
+      type="text"
+      class="odoo-search-input"
+      style="width: 100%; padding: 0.5rem 0.7rem; border: 1px solid var(--dc-border); border-radius: 7px"
+      [(ngModel)]="searchQuery"
+      placeholder="Filtrar por nombre de oferta, producto, código o categoría..."
+    />
+
+    <table class="erp-table">
+      <thead>
+        <tr>
+          <th class="th-sortable" [attr.aria-sort]="promoSorter.ariaSort('name')">
+            <button
+              type="button"
+              class="sort-btn"
+              [class.active]="promoSorter.isActive('name')"
+              (click)="promoSorter.toggle('name')"
+            >
+              <span>Promoción</span>
+              <span class="sort-arrow">{{ promoSorter.icon('name') }}</span>
+            </button>
+          </th>
+          <th class="th-sortable" [attr.aria-sort]="promoSorter.ariaSort('type')">
+            <button
+              type="button"
+              class="sort-btn"
+              [class.active]="promoSorter.isActive('type')"
+              (click)="promoSorter.toggle('type')"
+            >
+              <span>Tipo</span>
+              <span class="sort-arrow">{{ promoSorter.icon('type') }}</span>
+            </button>
+          </th>
+          <th class="th-sortable" [attr.aria-sort]="promoSorter.ariaSort('rule')">
+            <button
+              type="button"
+              class="sort-btn"
+              [class.active]="promoSorter.isActive('rule')"
+              (click)="promoSorter.toggle('rule')"
+            >
+              <span>Detalle / Condición</span>
+              <span class="sort-arrow">{{ promoSorter.icon('rule') }}</span>
+            </button>
+          </th>
+          <th class="th-sortable" [attr.aria-sort]="promoSorter.ariaSort('dates')">
+            <button
+              type="button"
+              class="sort-btn"
+              [class.active]="promoSorter.isActive('dates')"
+              (click)="promoSorter.toggle('dates')"
+            >
+              <span>Vigencia</span>
+              <span class="sort-arrow">{{ promoSorter.icon('dates') }}</span>
+            </button>
+          </th>
+          <th class="th-sortable" [attr.aria-sort]="promoSorter.ariaSort('status')">
+            <button
+              type="button"
+              class="sort-btn"
+              [class.active]="promoSorter.isActive('status')"
+              (click)="promoSorter.toggle('status')"
+            >
+              <span>Estado</span>
+              <span class="sort-arrow">{{ promoSorter.icon('status') }}</span>
+            </button>
+          </th>
+          <th class="num">Opciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        @if (filteredPromotions().length === 0) {
+          <tr>
+            <td colspan="6" style="text-align: center; padding: 1.2rem; color: var(--dc-muted)">
+              No hay promociones cargadas para este filtro. Creá una oferta temporal, por bulto o
+              por monto con los botones de arriba.
+            </td>
+          </tr>
+        }
+        @for (p of filteredPromotions(); track p.id) {
+          <tr>
+            <td>
+              <strong>{{ p.name }}</strong>
+              @if (p.notes) {
+                <small style="display: block; color: var(--dc-muted)">{{ p.notes }}</small>
+              }
+            </td>
+            <td>{{ typeLabel(p.promotion_type) }}</td>
+            <td>{{ ruleSummary(p) }}</td>
+            <td>
+              {{ p.start_date }} →
+              <strong>{{ p.end_date ?? 'Permanente' }}</strong>
+            </td>
+            <td>
+              <span
+                class="badge"
+                [class.promo-status-active]="p.status === 'ACTIVE'"
+                [class.promo-status-scheduled]="p.status === 'SCHEDULED'"
+                [class.promo-status-paused]="p.status === 'PAUSED' || p.status === 'EXPIRED'"
+              >
+                {{ statusLabel(p.status) }}
+              </span>
+            </td>
+            <td class="num">
+              <button type="button" class="btn-mini" (click)="openEditPromoModal(p)">
+                Editar
+              </button>
+              @if (p.status !== 'EXPIRED') {
+                <button
+                  type="button"
+                  class="btn-mini"
+                  style="margin-left: 0.3rem"
+                  (click)="onToggleActive(p)"
+                >
+                  {{ p.is_active ? 'Pausar' : 'Activar' }}
+                </button>
+              }
+              <button
+                type="button"
+                class="btn-mini danger"
+                style="margin-left: 0.3rem"
+                (click)="requestDeletePromo(p)"
+              >
+                Eliminar
+              </button>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </section>
+</div>

@@ -136,6 +136,25 @@ class ArcaEnvironment(StrEnum):
     PRODUCTION = "PRODUCTION"
 
 
+class PromotionType(StrEnum):
+    """Tipos de promociones y ofertas comerciales para distribuidora (#44)."""
+
+    TEMPORARY_PRICE = "TEMPORARY_PRICE"
+    BULK_PRICE = "BULK_PRICE"
+    BUY_X_PAY_Y = "BUY_X_PAY_Y"
+    CATEGORY_DISCOUNT = "CATEGORY_DISCOUNT"
+    ORDER_THRESHOLD_DISCOUNT = "ORDER_THRESHOLD_DISCOUNT"
+
+
+class PromotionStatus(StrEnum):
+    """Estado de vigencia calculado automáticamente según fechas e interruptor activo."""
+
+    ACTIVE = "ACTIVE"
+    SCHEDULED = "SCHEDULED"
+    EXPIRED = "EXPIRED"
+    PAUSED = "PAUSED"
+
+
 class ArgentineInvoiceType(StrEnum):
     """Tipos de comprobantes comerciales y fiscales argentinos (RG 1415 ARCA)."""
 

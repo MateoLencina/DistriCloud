@@ -10,6 +10,7 @@ from app.application.services.auth_service import AuthService
 from app.application.services.cash_service import CashService
 from app.application.services.catalog_service import CatalogService
 from app.application.services.fiscal_service import FiscalService
+from app.application.services.promotion_service import PromotionService
 from app.application.services.purchase_service import PurchaseService
 from app.application.services.reports_service import ReportsService
 from app.application.services.sales_service import SalesService
@@ -31,6 +32,9 @@ from app.infrastructure.repositories.sqlalchemy_catalog_repository import (
 )
 from app.infrastructure.repositories.sqlalchemy_fiscal_repository import (
     SqlAlchemyFiscalProfileRepository,
+)
+from app.infrastructure.repositories.sqlalchemy_promotion_repository import (
+    SqlAlchemyPromotionRepository,
 )
 from app.infrastructure.repositories.sqlalchemy_purchase_repository import (
     SqlAlchemyPurchaseOrderRepository,
@@ -189,3 +193,15 @@ def get_settings_service(session: DbSessionDep) -> SettingsService:
 
 
 SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
+
+
+def get_promotion_service(session: DbSessionDep) -> PromotionService:
+    """Construye PromotionService conectado a productos y categorías en la misma sesión."""
+    return PromotionService(
+        promotion_repo=SqlAlchemyPromotionRepository(session),
+        product_repo=SqlAlchemyProductRepository(session),
+        category_repo=SqlAlchemyCategoryRepository(session),
+    )
+
+
+PromotionServiceDep = Annotated[PromotionService, Depends(get_promotion_service)]

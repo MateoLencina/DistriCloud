@@ -7,6 +7,7 @@ const ROUTE_BY_KEY: Record<string, string> = {
   'catalog-stock': '/catalogo',
   purchases: '/compras',
   sales: '/ventas',
+  promotions: '/promociones',
   'cash-expenses': '/cajas',
   reports: '/informes',
   fiscal: '/ajustes',
@@ -260,6 +261,13 @@ export class DashboardComponent implements OnInit {
       name: 'Pedidos de Venta y Cta. Cte.',
       description: 'Ventas a kioscos: Confirmado → Entregado (-Stock), cobros y cuenta corriente.',
       route: '/ventas',
+      status: 'Activo',
+    },
+    {
+      key: 'promotions',
+      name: 'Promos y Ofertas (🏷️)',
+      description: 'Precios temporales, ofertas por bulto, MxN, dto. por rubro y monto de factura.',
+      route: '/promociones',
       status: 'Activo',
     },
     {
