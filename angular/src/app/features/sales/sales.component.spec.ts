@@ -64,6 +64,7 @@ describe('SalesComponent', () => {
         created_at: '2026-12-24T12:00:00Z',
       },
     ]);
+    httpMock.expectOne('http://localhost:8000/api/v1/promotions?only_active=true').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([]);
 
     component.openNewOrderForm();
@@ -185,6 +186,7 @@ describe('SalesComponent', () => {
     httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/promotions?only_active=true').flush([]);
 
     const fiscalOrder = {
       id: 'so-fiscal-1',
@@ -384,5 +386,135 @@ describe('SalesComponent', () => {
     httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
     httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
+  });
+
+  it('applies temporary price, bulk pack price and invoice threshold discount automatically', () => {
+    const fixture = TestBed.createComponent(SalesComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([
+      {
+        id: 'c1',
+        name: 'Kiosco Norte',
+        address: null,
+        phone: null,
+        email: null,
+        pending_balance: '0.00',
+        created_at: '2026-12-29T10:00:00Z',
+      },
+    ]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([
+      {
+        id: 'p1',
+        code: '100',
+        name: 'Producto A',
+        category_id: null,
+        category_name: 'General',
+        current_stock: 40,
+        cost_price_1: '650.00',
+        cost_price_2: null,
+        margin_percent: '30.00',
+        suggested_sale_price: '845.00',
+        sale_price: '1000.00',
+        is_active: true,
+        created_at: '2026-12-29T10:00:00Z',
+      },
+    ]);
+    httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/promotions?only_active=true').flush([
+      {
+        id: 'pr-temp',
+        name: 'Oferta Semanal',
+        promotion_type: 'TEMPORARY_PRICE',
+        status: 'ACTIVE',
+        is_active: true,
+        start_date: '2020-01-01',
+        end_date: '2099-12-31',
+        product_id: 'p1',
+        product_code: '100',
+        product_name: 'Producto A',
+        product_base_price: '1000.00',
+        category_id: null,
+        category_name: null,
+        promo_price: '900.00',
+        min_quantity: null,
+        pack_price: null,
+        pay_quantity: null,
+        discount_percent: null,
+        threshold_amount: null,
+        notes: null,
+        created_at: '2026-12-29T10:00:00Z',
+      },
+      {
+        id: 'pr-bulk',
+        name: 'Bulto x10',
+        promotion_type: 'BULK_PRICE',
+        status: 'ACTIVE',
+        is_active: true,
+        start_date: '2020-01-01',
+        end_date: null,
+        product_id: 'p1',
+        product_code: '100',
+        product_name: 'Producto A',
+        product_base_price: '1000.00',
+        category_id: null,
+        category_name: null,
+        promo_price: null,
+        min_quantity: 10,
+        pack_price: '8000.00',
+        pay_quantity: null,
+        discount_percent: null,
+        threshold_amount: null,
+        notes: null,
+        created_at: '2026-12-29T10:00:00Z',
+      },
+      {
+        id: 'pr-thresh',
+        name: '5% OFF Factura > $7.500',
+        promotion_type: 'ORDER_THRESHOLD_DISCOUNT',
+        status: 'ACTIVE',
+        is_active: true,
+        start_date: '2020-01-01',
+        end_date: null,
+        product_id: null,
+        product_code: null,
+        product_name: null,
+        product_base_price: null,
+        category_id: null,
+        category_name: null,
+        promo_price: null,
+        min_quantity: null,
+        pack_price: null,
+        pay_quantity: null,
+        discount_percent: '5.00',
+        threshold_amount: '7500.00',
+        notes: null,
+        created_at: '2026-12-29T10:00:00Z',
+      },
+    ]);
+    httpMock.expectOne('http://localhost:8000/api/v1/sale-orders').flush([]);
+
+    component.openNewOrderForm();
+    fixture.detectChanges();
+
+    // Encabezados limpios: "Producto" y "Cantidad"
+    const headers = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('.lines-table thead th'),
+    ).map((th) => (th.textContent ?? '').trim());
+    expect(headers[0]).toBe('Producto');
+    expect(headers[1]).toBe('Cantidad');
+
+    // Con 1 u., aplica oferta temporal $900
+    component.onLineProductSelected(0, component.products()[0]);
+    expect(component.draftLines()[0].unit_price).toBe(900);
+    expect(component.globalDiscountPercent()).toBe(0);
+
+    // Al subir a 10 u., aplica oferta por bulto ($8.000 -> $800 c/u) y como supera $7.500 activa 5% global
+    component.updateLineField(0, 'quantity', 10);
+    expect(component.draftLines()[0].unit_price).toBe(800);
+    expect(component.draftSubtotal()).toBe(8000);
+    expect(component.globalDiscountPercent()).toBe(5);
+    expect(component.draftTotal()).toBe(7600);
   });
 });

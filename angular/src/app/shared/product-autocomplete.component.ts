@@ -1,6 +1,7 @@
 import { CurrencyPipe } from '@angular/common';
 import { Component, ElementRef, computed, input, output, signal, viewChild } from '@angular/core';
 import { Product } from '../core/catalog/catalog.models';
+import { Promotion, isPromotionEffectiveToday } from '../core/promotions/promotions.models';
 
 function normalizeText(value: string): string {
   return value
@@ -41,7 +42,7 @@ function normalizeText(value: string): string {
       </div>
 
       @if (isOpen()) {
-        <ul class="ac-menu" role="listbox">
+        <ul #menuList class="ac-menu" role="listbox">
           @for (prod of filteredProducts(); track prod.id; let idx = $index) {
             <li
               class="ac-item"
@@ -53,6 +54,9 @@ function normalizeText(value: string): string {
               <div class="ac-main">
                 <code class="ac-code">{{ prod.code }}</code>
                 <span class="ac-name">{{ prod.name }}</span>
+                @if (priceMode() === 'sale' && promoBadgeFor(prod); as badge) {
+                  <span class="ac-promo-tag">{{ badge }}</span>
+                }
               </div>
               <div class="ac-meta">
                 <span class="ac-stock" [class.neg]="prod.current_stock <= 0">
@@ -60,7 +64,7 @@ function normalizeText(value: string): string {
                 </span>
                 <strong>
                   {{
-                    (priceMode() === 'sale' ? prod.sale_price : prod.cost_price_1)
+                    effectiveDisplayPrice(prod)
                       | currency: 'ARS' : 'symbol-narrow' : '1.0-2'
                   }}
                 </strong>
@@ -177,6 +181,16 @@ function normalizeText(value: string): string {
       text-overflow: ellipsis;
     }
 
+    .ac-promo-tag {
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 0.08rem 0.38rem;
+      border-radius: 999px;
+      background: #fef3c7;
+      color: #b45309;
+      white-space: nowrap;
+    }
+
     .ac-meta {
       display: flex;
       align-items: center;
@@ -217,6 +231,7 @@ export class ProductAutocompleteComponent {
   readonly products = input.required<Product[]>();
   readonly selectedProductId = input<string>('');
   readonly priceMode = input<'sale' | 'cost'>('sale');
+  readonly promotions = input<Promotion[]>([]);
   readonly placeholder = input<string>('Escriba código o nombre para buscar un producto...');
 
   readonly productSelected = output<Product>();
@@ -224,6 +239,7 @@ export class ProductAutocompleteComponent {
   readonly enterAdvance = output<void>();
 
   readonly searchInputRef = viewChild<ElementRef<HTMLInputElement>>('searchInput');
+  readonly menuListRef = viewChild<ElementRef<HTMLUListElement>>('menuList');
 
   readonly isOpen = signal(false);
   readonly query = signal('');
@@ -249,7 +265,7 @@ export class ProductAutocompleteComponent {
     const all = this.products();
     const q = normalizeText(this.query());
     if (!q) {
-      return all.slice(0, 12);
+      return all.slice(0, 40);
     }
 
     const scored: { prod: Product; score: number }[] = [];
@@ -265,7 +281,7 @@ export class ProductAutocompleteComponent {
       }
     }
     scored.sort((a, b) => a.score - b.score || a.prod.name.localeCompare(b.prod.name));
-    return scored.slice(0, 12).map((s) => s.prod);
+    return scored.slice(0, 50).map((s) => s.prod);
   });
 
   readonly canQuickCreate = computed(() => {
@@ -276,6 +292,47 @@ export class ProductAutocompleteComponent {
     const norm = normalizeText(clean);
     return !this.products().some((p) => normalizeText(p.name) === norm);
   });
+
+  effectiveDisplayPrice(prod: Product): string | number {
+    if (this.priceMode() !== 'sale') {
+      return prod.cost_price_1;
+    }
+    const activeTemp = this.promotions().filter(
+      (p) =>
+        p.promotion_type === 'TEMPORARY_PRICE' &&
+        p.product_id === prod.id &&
+        p.promo_price !== null &&
+        isPromotionEffectiveToday(p),
+    );
+    if (activeTemp.length > 0) {
+      return Math.min(...activeTemp.map((p) => Number(p.promo_price)));
+    }
+    return prod.sale_price;
+  }
+
+  promoBadgeFor(prod: Product): string | null {
+    const promos = this.promotions().filter((p) => isPromotionEffectiveToday(p));
+    if (promos.length === 0) {
+      return null;
+    }
+    const direct = promos.find((p) => p.product_id === prod.id);
+    if (direct) {
+      if (direct.promotion_type === 'TEMPORARY_PRICE') return '🔥 Oferta';
+      if (direct.promotion_type === 'BULK_PRICE') return `📦 Bulto x${direct.min_quantity}`;
+      if (direct.promotion_type === 'BUY_X_PAY_Y') {
+        return `🎁 ${direct.min_quantity}x${direct.pay_quantity}`;
+      }
+    }
+    if (prod.category_id) {
+      const cat = promos.find(
+        (p) => p.promotion_type === 'CATEGORY_DISCOUNT' && p.category_id === prod.category_id,
+      );
+      if (cat) {
+        return `🏷️ -${Number(cat.discount_percent)}%`;
+      }
+    }
+    return null;
+  }
 
   onFocus(event: FocusEvent): void {
     const sel = this.selectedProduct();
@@ -293,6 +350,7 @@ export class ProductAutocompleteComponent {
     this.query.set(val);
     this.activeIndex.set(0);
     this.isOpen.set(true);
+    this.scrollActiveIntoView();
   }
 
   onKeyDown(event: KeyboardEvent): void {
@@ -302,12 +360,14 @@ export class ProductAutocompleteComponent {
       this.isOpen.set(true);
       if (list.length > 0) {
         this.activeIndex.update((i) => (i + 1) % list.length);
+        this.scrollActiveIntoView();
       }
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       this.isOpen.set(true);
       if (list.length > 0) {
         this.activeIndex.update((i) => (i - 1 + list.length) % list.length);
+        this.scrollActiveIntoView();
       }
     } else if (event.key === 'Enter') {
       event.preventDefault();
@@ -362,5 +422,29 @@ export class ProductAutocompleteComponent {
 
   focusInput(): void {
     this.searchInputRef()?.nativeElement.focus();
+  }
+
+  private scrollActiveIntoView(): void {
+    setTimeout(() => {
+      const menu = this.menuListRef()?.nativeElement;
+      if (!menu) {
+        return;
+      }
+      const items = menu.querySelectorAll<HTMLElement>('.ac-item');
+      const activeEl = items[this.activeIndex()];
+      if (!activeEl) {
+        return;
+      }
+      if (typeof activeEl.scrollIntoView === 'function') {
+        activeEl.scrollIntoView({ block: 'nearest' });
+      }
+      const top = activeEl.offsetTop;
+      const bottom = top + activeEl.offsetHeight;
+      if (top < menu.scrollTop) {
+        menu.scrollTop = top;
+      } else if (bottom > menu.scrollTop + menu.clientHeight) {
+        menu.scrollTop = bottom - menu.clientHeight;
+      }
+    }, 0);
   }
 }

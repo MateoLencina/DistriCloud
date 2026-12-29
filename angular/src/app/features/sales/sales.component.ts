@@ -18,6 +18,12 @@ import {
   OrderGroupBy,
   PaymentStatus,
 } from '../../core/purchases/purchases.models';
+import { PromotionsApiService } from '../../core/promotions/promotions-api.service';
+import {
+  Promotion,
+  evaluateOrderThresholdPromotion,
+  evaluateProductLinePromotion,
+} from '../../core/promotions/promotions.models';
 import { SalesApiService } from '../../core/sales/sales-api.service';
 import {
   Customer,
@@ -49,6 +55,9 @@ export interface DraftSaleLine {
   unit_price: number;
   discount_percent: number;
   unit_cost_snapshot?: number;
+  manual_override?: boolean;
+  promo_label?: string | null;
+  promo_hint?: string | null;
 }
 
 export interface SaleOrderGroup {
@@ -87,9 +96,11 @@ export class SalesComponent implements OnInit {
   private readonly cashApi = inject(CashApiService);
   private readonly fiscalApi = inject(FiscalApiService);
   private readonly settingsApi = inject(SettingsApiService);
+  private readonly promotionsApi = inject(PromotionsApiService);
 
   readonly customers = signal<Customer[]>([]);
   readonly products = signal<Product[]>([]);
+  readonly activePromotions = signal<Promotion[]>([]);
   readonly cashAccounts = signal<CashAccount[]>([]);
   readonly activeCashAccounts = computed(() => {
     const active = this.cashAccounts().filter((a) => a.is_active);
@@ -143,6 +154,8 @@ export class SalesComponent implements OnInit {
   orderNotes = '';
   readonly globalDiscountPercent = signal<number>(0);
   readonly globalDiscountAmount = signal<number>(0);
+  readonly manualGlobalDiscount = signal<boolean>(false);
+  readonly thresholdPromoDismissed = signal<boolean>(false);
   readonly draftLines = signal<DraftSaleLine[]>([]);
 
   // Panel de cobro individual (+Caja / Cuenta Corriente)
@@ -346,9 +359,23 @@ export class SalesComponent implements OnInit {
     return Math.round(((diff / cost) * 100 + Number.EPSILON) * 10) / 10;
   });
 
+  readonly activeThresholdPromo = computed<Promotion | null>(() => {
+    if (this.editingOrderId() || this.manualGlobalDiscount() || this.thresholdPromoDismissed()) {
+      return null;
+    }
+    return evaluateOrderThresholdPromotion(this.draftSubtotal(), this.activePromotions());
+  });
+
   ngOnInit(): void {
     this.loadReferenceData();
+    this.loadPromotions();
     this.loadOrders();
+  }
+
+  loadPromotions(): void {
+    this.promotionsApi.listPromotions(true).subscribe({
+      next: (items) => this.activePromotions.set(items),
+    });
   }
 
   loadReferenceData(): void {
@@ -761,6 +788,8 @@ export class SalesComponent implements OnInit {
     this.forceComprobanteX = false;
     this.globalDiscountPercent.set(0);
     this.globalDiscountAmount.set(0);
+    this.manualGlobalDiscount.set(false);
+    this.thresholdPromoDismissed.set(false);
     this.showOrderForm.set(true);
     setTimeout(() => this.lineProductInputs()[0]?.focusInput(), 0);
   }
@@ -774,6 +803,8 @@ export class SalesComponent implements OnInit {
     this.orderNotes = order.notes ?? '';
     this.globalDiscountPercent.set(Number(order.global_discount_percent));
     this.globalDiscountAmount.set(Number(order.global_discount_amount));
+    this.manualGlobalDiscount.set(true);
+    this.thresholdPromoDismissed.set(false);
     this.draftLines.set(
       order.lines.map((l) => ({
         product_id: l.product_id,
@@ -781,6 +812,7 @@ export class SalesComponent implements OnInit {
         unit_price: Number(l.unit_price),
         discount_percent: Number(l.discount_percent),
         unit_cost_snapshot: Number(l.unit_cost_snapshot),
+        manual_override: true,
       })),
     );
     this.showOrderForm.set(true);
@@ -901,21 +933,30 @@ export class SalesComponent implements OnInit {
 
   removeDraftLine(index: number): void {
     this.draftLines.update((lines) => lines.filter((_, idx) => idx !== index));
+    this.syncOrderThresholdPromotion();
   }
 
   onLineProductSelected(index: number, prod: Product): void {
+    const promos = this.activePromotions();
     this.draftLines.update((lines) =>
-      lines.map((line, idx) =>
-        idx === index
-          ? {
-              ...line,
-              product_id: prod.id,
-              unit_price: Number(prod.sale_price),
-              unit_cost_snapshot: Number(prod.cost_price_1),
-            }
-          : line,
-      ),
+      lines.map((line, idx) => {
+        if (idx !== index) {
+          return line;
+        }
+        const evaluated = evaluateProductLinePromotion(prod, line.quantity, promos);
+        return {
+          ...line,
+          product_id: prod.id,
+          unit_price: evaluated.unitPrice,
+          discount_percent: evaluated.discountPercent,
+          unit_cost_snapshot: Number(prod.cost_price_1),
+          manual_override: false,
+          promo_label: evaluated.appliedLabel,
+          promo_hint: evaluated.hintLabel,
+        };
+      }),
     );
+    this.syncOrderThresholdPromotion();
   }
 
   onQuickCreateProduct(index: number, rawName: string): void {
@@ -952,9 +993,59 @@ export class SalesComponent implements OnInit {
     field: 'quantity' | 'unit_price' | 'discount_percent',
     rawValue: number,
   ): void {
+    const numVal = Number(rawValue);
+    const prods = this.products();
+    const promos = this.activePromotions();
+
     this.draftLines.update((lines) =>
-      lines.map((line, idx) => (idx === index ? { ...line, [field]: Number(rawValue) } : line)),
+      lines.map((line, idx) => {
+        if (idx !== index) {
+          return line;
+        }
+        if (field === 'quantity' && line.product_id && !line.manual_override) {
+          const prod = prods.find((p) => p.id === line.product_id);
+          if (prod) {
+            const evaluated = evaluateProductLinePromotion(prod, numVal, promos);
+            return {
+              ...line,
+              quantity: numVal,
+              unit_price: evaluated.unitPrice,
+              discount_percent: evaluated.discountPercent,
+              promo_label: evaluated.appliedLabel,
+              promo_hint: evaluated.hintLabel,
+            };
+          }
+        }
+        if (field === 'unit_price' || field === 'discount_percent') {
+          return {
+            ...line,
+            [field]: numVal,
+            manual_override: true,
+            promo_label: null,
+          };
+        }
+        return { ...line, [field]: numVal };
+      }),
     );
+    this.syncOrderThresholdPromotion();
+  }
+
+  onManualGlobalDiscountPercent(rawValue: number): void {
+    this.manualGlobalDiscount.set(true);
+    this.globalDiscountPercent.set(Number(rawValue) || 0);
+  }
+
+  dismissThresholdPromo(): void {
+    this.thresholdPromoDismissed.set(true);
+    this.globalDiscountPercent.set(0);
+  }
+
+  private syncOrderThresholdPromotion(): void {
+    if (this.editingOrderId() || this.manualGlobalDiscount() || this.thresholdPromoDismissed()) {
+      return;
+    }
+    const promo = evaluateOrderThresholdPromotion(this.draftSubtotal(), this.activePromotions());
+    this.globalDiscountPercent.set(promo ? Number(promo.discount_percent ?? 0) : 0);
   }
 
   lineNetSubtotal(line: DraftSaleLine): number {

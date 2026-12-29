@@ -1,4 +1,4 @@
-import { Component, computed, input, output, signal } from '@angular/core';
+import { Component, ElementRef, computed, input, output, signal, viewChild } from '@angular/core';
 
 export interface PartyOption {
   id: string;
@@ -44,7 +44,7 @@ function normalizeText(value: string): string {
       </div>
 
       @if (isOpen()) {
-        <ul class="pac-menu" role="listbox">
+        <ul #menuList class="pac-menu" role="listbox">
           @for (item of filteredItems(); track item.id; let idx = $index) {
             <li
               class="pac-item"
@@ -187,6 +187,7 @@ export class PartyAutocompleteComponent {
 
   readonly itemSelected = output<PartyOption>();
   readonly quickCreate = output<string>();
+  readonly menuListRef = viewChild<ElementRef<HTMLUListElement>>('menuList');
 
   readonly isOpen = signal(false);
   readonly query = signal('');
@@ -211,7 +212,7 @@ export class PartyAutocompleteComponent {
     const all = this.items();
     const q = normalizeText(this.query());
     if (!q) {
-      return all.slice(0, 15);
+      return all.slice(0, 40);
     }
 
     const scored: { item: PartyOption; score: number }[] = [];
@@ -227,7 +228,7 @@ export class PartyAutocompleteComponent {
       }
     }
     scored.sort((a, b) => a.score - b.score || a.item.name.localeCompare(b.item.name, 'es'));
-    return scored.slice(0, 15).map((s) => s.item);
+    return scored.slice(0, 50).map((s) => s.item);
   });
 
   readonly canQuickCreate = computed(() => {
@@ -264,12 +265,14 @@ export class PartyAutocompleteComponent {
       this.isOpen.set(true);
       if (list.length > 0) {
         this.activeIndex.update((i) => (i + 1) % list.length);
+        this.scrollActiveIntoView();
       }
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       this.isOpen.set(true);
       if (list.length > 0) {
         this.activeIndex.update((i) => (i - 1 + list.length) % list.length);
+        this.scrollActiveIntoView();
       }
     } else if (event.key === 'Enter') {
       if (this.isOpen()) {
@@ -314,5 +317,29 @@ export class PartyAutocompleteComponent {
 
   closeDropdown(): void {
     this.isOpen.set(false);
+  }
+
+  private scrollActiveIntoView(): void {
+    setTimeout(() => {
+      const menu = this.menuListRef()?.nativeElement;
+      if (!menu) {
+        return;
+      }
+      const items = menu.querySelectorAll<HTMLElement>('.pac-item');
+      const activeEl = items[this.activeIndex()];
+      if (!activeEl) {
+        return;
+      }
+      if (typeof activeEl.scrollIntoView === 'function') {
+        activeEl.scrollIntoView({ block: 'nearest' });
+      }
+      const top = activeEl.offsetTop;
+      const bottom = top + activeEl.offsetHeight;
+      if (top < menu.scrollTop) {
+        menu.scrollTop = top;
+      } else if (bottom > menu.scrollTop + menu.clientHeight) {
+        menu.scrollTop = bottom - menu.clientHeight;
+      }
+    }, 0);
   }
 }

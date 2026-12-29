@@ -1076,3 +1076,60 @@ body {
   color: #fca5a5;
   border-color: rgba(239, 68, 68, 0.4);
 }
+
+/* Estados y badges de Promociones y Ofertas (#44) */
+.promo-status-active {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.promo-status-scheduled {
+  background: #e0f2fe;
+  color: #075985;
+}
+
+.promo-status-paused {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.line-promo-pill {
+  display: inline-block;
+  margin-top: 0.24rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.line-promo-hint {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.72rem;
+  color: var(--dc-muted);
+}
+
+.threshold-promo-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.85rem;
+  margin-top: 0.65rem;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 0.83rem;
+}
+
+[data-theme='dark'] .line-promo-pill,
+[data-theme='dark'] .threshold-promo-banner {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.35);
+}
