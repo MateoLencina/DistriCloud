@@ -7,6 +7,7 @@ export type OrderGroupBy = 'NONE' | 'COUNTERPARTY' | 'DATE' | 'DELIVERY_STATUS' 
 export interface Supplier {
   id: string;
   name: string;
+  city?: string | null;
   tax_id?: string | null;
   tax_condition?: TaxCondition | null;
   created_at: string;

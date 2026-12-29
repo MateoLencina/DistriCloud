@@ -203,5 +203,27 @@ describe('PurchasesComponent', () => {
     expect(delPurchaseReq.request.method).toBe('DELETE');
     delPurchaseReq.flush(null);
     expect(component.orders().length).toBe(0);
+
+    // Alta de proveedor con Ciudad e Importación de proveedores (#46)
+    component.openNewSupplierForm();
+    component.newSupplierName = 'Molinos';
+    component.newSupplierCity = 'Victoria';
+    component.onCreateSupplier();
+    const supCreateReq = httpMock.expectOne('http://localhost:8000/api/v1/suppliers');
+    expect(supCreateReq.request.body.city).toBe('Victoria');
+    supCreateReq.flush({
+      id: 's2',
+      name: 'Molinos',
+      city: 'Victoria',
+      created_at: '2026-12-29T12:00:00Z',
+    });
+
+    component.importSuppliersFromBase64('proveedores.csv', 'UHJvdmVlZG9yLENpdWRhZA==');
+    const impSupReq = httpMock.expectOne('http://localhost:8000/api/v1/suppliers/import');
+    expect(impSupReq.request.method).toBe('POST');
+    impSupReq.flush({ created_count: 1, updated_count: 0, skipped_count: 0, warnings: [] });
+    httpMock.expectOne('http://localhost:8000/api/v1/suppliers').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
   });
 });

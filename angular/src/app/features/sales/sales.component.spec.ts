@@ -516,5 +516,31 @@ describe('SalesComponent', () => {
     expect(component.draftSubtotal()).toBe(8000);
     expect(component.globalDiscountPercent()).toBe(5);
     expect(component.draftTotal()).toBe(7600);
+
+    // Alta de cliente con Ciudad e Importación de clientes (#46)
+    component.openNewCustomerForm();
+    component.customerName = 'Kiosco Colón';
+    component.customerCity = 'Colón';
+    component.onCreateCustomer();
+    const custCreateReq = httpMock.expectOne('http://localhost:8000/api/v1/customers');
+    expect(custCreateReq.request.body.city).toBe('Colón');
+    custCreateReq.flush({
+      id: 'c2',
+      name: 'Kiosco Colón',
+      city: 'Colón',
+      address: null,
+      phone: null,
+      email: null,
+      pending_balance: '0.00',
+      created_at: '2026-12-29T12:00:00Z',
+    });
+
+    component.importCustomersFromBase64('clientes.csv', 'Tm9tYnJlLENpdWRhZA==');
+    const impCustReq = httpMock.expectOne('http://localhost:8000/api/v1/customers/import');
+    expect(impCustReq.request.method).toBe('POST');
+    impCustReq.flush({ created_count: 1, updated_count: 0, skipped_count: 0, warnings: [] });
+    httpMock.expectOne('http://localhost:8000/api/v1/customers').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
+    httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
   });
 });

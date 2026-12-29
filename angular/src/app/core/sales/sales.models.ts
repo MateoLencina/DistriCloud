@@ -4,6 +4,7 @@ import { OrderDeliveryStatus, PaymentStatus } from '../purchases/purchases.model
 export interface Customer {
   id: string;
   name: string;
+  city?: string | null;
   address: string | null;
   phone: string | null;
   email: string | null;
@@ -15,11 +16,25 @@ export interface Customer {
 
 export interface CreateCustomerRequest {
   name: string;
+  city?: string | null;
   address: string | null;
   phone: string | null;
   email: string | null;
   tax_id?: string | null;
   tax_condition?: TaxCondition | null;
+}
+
+export interface ImportPartiesRequest {
+  filename: string;
+  content_base64: string;
+  update_existing: boolean;
+}
+
+export interface ImportPartiesResult {
+  created_count: number;
+  updated_count: number;
+  skipped_count: number;
+  warnings: string[];
 }
 
 export interface SaleOrderLine {

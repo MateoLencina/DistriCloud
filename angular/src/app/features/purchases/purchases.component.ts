@@ -64,6 +64,16 @@ function toIsoDate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
 @Component({
   selector: 'app-purchases',
   imports: [
@@ -104,8 +114,13 @@ export class PurchasesComponent implements OnInit {
   readonly pendingConfirmation = signal<ConfirmDialogState | null>(null);
 
   readonly showSupplierForm = signal(false);
+  readonly showSupplierImport = signal(false);
+  readonly isImportingSuppliers = signal(false);
+  selectedSupplierImportFile: File | null = null;
+  updateExistingSuppliersOnImport = true;
   readonly editingSupplierId = signal<string | null>(null);
   newSupplierName = '';
+  newSupplierCity = '';
   newSupplierTaxId = '';
   newSupplierTaxCondition: '' | TaxCondition = '';
   readonly fiscalProfile = signal<FiscalProfile | null>(null);
@@ -172,15 +187,20 @@ export class PurchasesComponent implements OnInit {
       id: s.id,
       name: s.name,
       tax_id: s.tax_id,
+      detail: s.city || null,
     })),
   );
 
-  readonly supplierSorter = createTableSorter<Supplier, 'name' | 'tax_id' | 'tax_condition'>(
+  readonly supplierSorter = createTableSorter<
+    Supplier,
+    'name' | 'tax_id' | 'tax_condition' | 'city'
+  >(
     {
       name: (a, b, f) => compareText(a.name, b.name) * f,
       tax_id: (a, b, f) => compareText(a.tax_id, b.tax_id) * f,
       tax_condition: (a, b, f) =>
         compareText(this.formatTaxCond(a.tax_condition), this.formatTaxCond(b.tax_condition)) * f,
+      city: (a, b, f) => compareText(a.city, b.city) * f,
     },
     (a, b) => compareText(a.name, b.name),
   );
@@ -493,6 +513,7 @@ export class PurchasesComponent implements OnInit {
   openNewSupplierForm(): void {
     this.editingSupplierId.set(null);
     this.newSupplierName = '';
+    this.newSupplierCity = '';
     this.newSupplierTaxId = '';
     this.newSupplierTaxCondition = '';
     this.showSupplierForm.set(true);
@@ -501,6 +522,7 @@ export class PurchasesComponent implements OnInit {
   openEditSupplierForm(sup: Supplier): void {
     this.editingSupplierId.set(sup.id);
     this.newSupplierName = sup.name;
+    this.newSupplierCity = sup.city ?? '';
     this.newSupplierTaxId = sup.tax_id ?? '';
     this.newSupplierTaxCondition = sup.tax_condition ?? '';
     this.showSupplierForm.set(true);
@@ -701,6 +723,7 @@ export class PurchasesComponent implements OnInit {
     if (clean.length < 2) {
       return;
     }
+    const cleanCity = this.newSupplierCity.trim() || null;
     const editId = this.editingSupplierId();
     const req$ = editId
       ? this.purchasesApi.renameSupplier(
@@ -708,11 +731,13 @@ export class PurchasesComponent implements OnInit {
           clean,
           this.newSupplierTaxId.trim() || null,
           this.newSupplierTaxCondition || null,
+          cleanCity,
         )
       : this.purchasesApi.createSupplier(
           clean,
           this.newSupplierTaxId.trim() || null,
           this.newSupplierTaxCondition || null,
+          cleanCity,
         );
 
     req$.subscribe({
@@ -724,6 +749,7 @@ export class PurchasesComponent implements OnInit {
         this.selectedSupplierId = saved.id;
         this.editingSupplierId.set(null);
         this.newSupplierName = '';
+        this.newSupplierCity = '';
         this.newSupplierTaxId = '';
         this.newSupplierTaxCondition = '';
         this.setFeedback(
@@ -733,6 +759,68 @@ export class PurchasesComponent implements OnInit {
       },
       error: (err: unknown) => this.handleHttpError(err, 'No se pudo guardar el proveedor.'),
     });
+  }
+
+  onExportSuppliers(format: 'xlsx' | 'csv'): void {
+    this.purchasesApi.exportSuppliers(format).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `proveedores_districloud.${format}`;
+        link.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err: unknown) =>
+        this.handleHttpError(err, 'No se pudo exportar el listado de proveedores.'),
+    });
+  }
+
+  onSupplierImportFileSelected(event: Event): void {
+    const inputEl = event.target as HTMLInputElement;
+    this.selectedSupplierImportFile =
+      inputEl.files && inputEl.files.length > 0 ? inputEl.files[0] : null;
+  }
+
+  async onSubmitSupplierImport(): Promise<void> {
+    if (!this.selectedSupplierImportFile || this.isImportingSuppliers()) {
+      return;
+    }
+    this.isImportingSuppliers.set(true);
+    try {
+      const buffer = await this.selectedSupplierImportFile.arrayBuffer();
+      const base64 = arrayBufferToBase64(buffer);
+      this.importSuppliersFromBase64(this.selectedSupplierImportFile.name, base64);
+    } catch {
+      this.isImportingSuppliers.set(false);
+      this.setFeedback('No se pudo leer el archivo seleccionado.', true);
+    }
+  }
+
+  importSuppliersFromBase64(filename: string, contentBase64: string): void {
+    this.isImportingSuppliers.set(true);
+    this.purchasesApi
+      .importSuppliers({
+        filename,
+        content_base64: contentBase64,
+        update_existing: this.updateExistingSuppliersOnImport,
+      })
+      .subscribe({
+        next: (res) => {
+          this.isImportingSuppliers.set(false);
+          this.selectedSupplierImportFile = null;
+          this.showSupplierImport.set(false);
+          this.loadReferenceData();
+          this.setFeedback(
+            `Importación de proveedores completada: ${res.created_count} nuevos, ${res.updated_count} actualizados y ${res.skipped_count} omitidos.`,
+            false,
+          );
+        },
+        error: (err: unknown) => {
+          this.isImportingSuppliers.set(false);
+          this.handleHttpError(err, 'No se pudo importar el archivo de proveedores.');
+        },
+      });
   }
 
   openNewOrderForm(): void {
@@ -1153,13 +1241,15 @@ export class PurchasesComponent implements OnInit {
   }
 
   private mapOrderToInvoice(order: PurchaseOrder): InvoiceViewerData {
+    const sup = this.suppliers().find((s) => s.id === order.supplier_id);
     return {
       id: order.id,
       order_number: order.order_number,
       invoice_type: order.invoice_type ?? 'X',
       counterparty_name: order.supplier_name,
-      counterparty_tax_id: order.supplier_tax_id ?? null,
-      counterparty_tax_condition: order.supplier_tax_condition ?? null,
+      counterparty_tax_id: order.supplier_tax_id ?? sup?.tax_id ?? null,
+      counterparty_tax_condition: order.supplier_tax_condition ?? sup?.tax_condition ?? null,
+      counterparty_address: sup?.city ?? null,
       created_at: order.created_at,
       delivery_status: order.delivery_status,
       payment_status: order.payment_status,

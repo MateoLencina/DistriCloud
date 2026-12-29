@@ -23,6 +23,13 @@
       <button
         type="button"
         class="btn-secondary"
+        (click)="showAccountsReceivable.set(!showAccountsReceivable())"
+      >
+        Clientes ({{ customers().length }})
+      </button>
+      <button
+        type="button"
+        class="btn-secondary"
         (click)="showCustomerForm() ? showCustomerForm.set(false) : openNewCustomerForm()"
       >
         + Nuevo Cliente
@@ -90,6 +97,16 @@
           </select>
         </div>
         <div class="field">
+          <label for="cust_city">Ciudad / Localidad (opcional)</label>
+          <input
+            id="cust_city"
+            type="text"
+            [(ngModel)]="customerCity"
+            name="customerCity"
+            placeholder="Ej. Concepción del Uruguay"
+          />
+        </div>
+        <div class="field">
           <label for="cust_addr">Dirección (opcional)</label>
           <input
             id="cust_addr"
@@ -131,11 +148,63 @@
   @if (showAccountsReceivable()) {
     <section class="panel-card no-print">
       <div class="panel-top">
-        <h2>Clientes y Estado de Cuentas Corrientes</h2>
-        <button type="button" class="btn-link" (click)="showAccountsReceivable.set(false)">
-          Cerrar
-        </button>
+        <h2>Clientes y Estado de Cuentas Corrientes ({{ customers().length }})</h2>
+        <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap">
+          <button
+            type="button"
+            class="btn-secondary"
+            (click)="showCustomerImport.set(!showCustomerImport())"
+          >
+            Importar
+          </button>
+          <button type="button" class="btn-secondary" (click)="onExportCustomers('xlsx')">
+            Exportar Excel
+          </button>
+          <button type="button" class="btn-secondary" (click)="onExportCustomers('csv')">
+            Exportar CSV
+          </button>
+          <button type="button" class="btn-link" (click)="showAccountsReceivable.set(false)">
+            Cerrar
+          </button>
+        </div>
       </div>
+
+      @if (showCustomerImport()) {
+        <div
+          style="
+            padding: 0.85rem 1rem;
+            margin-bottom: 0.85rem;
+            border: 1px dashed var(--dc-border);
+            border-radius: 8px;
+          "
+        >
+          <p style="margin: 0 0 0.55rem; font-size: 0.83rem; color: var(--dc-muted)">
+            Subí un archivo Excel (<code>.xlsx</code>) o CSV (<code>.csv</code>). Reconoce columnas
+            como <em>Nombre</em>, <em>CUIT / NIF</em>, <em>Condición IVA</em>, <em>Ciudad</em>,
+            <em>Dirección / Calle</em>, <em>Teléfono</em> y <em>Email</em>.
+          </p>
+          <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap">
+            <input
+              type="file"
+              accept=".xlsx,.csv,.txt"
+              (change)="onCustomerImportFileSelected($event)"
+            />
+            <label style="font-size: 0.82rem; display: inline-flex; align-items: center; gap: 0.3rem">
+              <input type="checkbox" [(ngModel)]="updateExistingCustomersOnImport" />
+              Actualizar si ya existe por CUIT o nombre
+            </label>
+            <button
+              type="button"
+              class="btn-primary"
+              [disabled]="!selectedCustomerImportFile || isImportingCustomers()"
+              (click)="onSubmitCustomerImport()"
+            >
+              {{ isImportingCustomers() ? 'Importando...' : 'Importar Clientes' }}
+            </button>
+          </div>
+        </div>
+      }
+
       <table class="erp-table">
         <thead>
           <tr>
@@ -172,6 +241,17 @@
                 <span class="sort-arrow">{{ customerSorter.icon('tax_condition') }}</span>
               </button>
             </th>
+            <th class="th-sortable" [attr.aria-sort]="customerSorter.ariaSort('city')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="customerSorter.isActive('city')"
+                (click)="customerSorter.toggle('city')"
+              >
+                <span>Ciudad</span>
+                <span class="sort-arrow">{{ customerSorter.icon('city') }}</span>
+              </button>
+            </th>
             <th class="th-sortable" [attr.aria-sort]="customerSorter.ariaSort('contact')">
               <button
                 type="button"
@@ -203,6 +283,7 @@
               <td class="strong">{{ cust.name }}</td>
               <td>{{ cust.tax_id || '—' }}</td>
               <td>{{ formatTaxCond(cust.tax_condition) }}</td>
+              <td>{{ cust.city || '—' }}</td>
               <td>{{ cust.phone || cust.address || cust.email || '—' }}</td>
               <td class="num strong" [class.debt-text]="cust.pending_balance !== '0.00'">
                 {{ cust.pending_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
