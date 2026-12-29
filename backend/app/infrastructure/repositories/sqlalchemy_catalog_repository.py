@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.domain.entities.catalog import Category, Product, StockMovement
 from app.domain.enums import OrderDeliveryStatus
+from app.infrastructure.db.models.account_models import CreditNoteLineModel
 from app.infrastructure.db.models.catalog_models import (
     CategoryModel,
     ProductModel,
@@ -164,7 +165,15 @@ class SqlAlchemyProductRepository:
                 SaleOrderModel.delivery_status != cancelled,
             )
         )
-        return (self._session.scalar(s_stmt) or 0) > 0
+        if (self._session.scalar(s_stmt) or 0) > 0:
+            return True
+
+        cn_stmt = (
+            select(func.count())
+            .select_from(CreditNoteLineModel)
+            .where(CreditNoteLineModel.product_id == product_id)
+        )
+        return (self._session.scalar(cn_stmt) or 0) > 0
 
     def get_many_by_ids(self, product_ids: list[UUID]) -> list[Product]:
         found: list[Product] = []
@@ -201,6 +210,12 @@ class SqlAlchemyProductRepository:
                 .distinct()
             )
             referenced.update(self._session.scalars(s_stmt).all())
+            cn_stmt = (
+                select(CreditNoteLineModel.product_id)
+                .where(CreditNoteLineModel.product_id.in_(chunk))
+                .distinct()
+            )
+            referenced.update(self._session.scalars(cn_stmt).all())
         return referenced
 
     def delete_many(self, product_ids: list[UUID]) -> None:

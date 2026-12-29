@@ -82,6 +82,8 @@ class CashMovement:
     expense_category_id: UUID | None = None
     purchase_order_id: UUID | None = None
     sale_order_id: UUID | None = None
+    customer_id: UUID | None = None
+    supplier_id: UUID | None = None
     description: str | None = None
     id: UUID = field(default_factory=uuid4)
     occurred_at: datetime = field(default_factory=lambda: datetime.now(UTC))

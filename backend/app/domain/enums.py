@@ -76,6 +76,8 @@ class StockMovementType(StrEnum):
 
     PURCHASE_DELIVERY = "PURCHASE_DELIVERY"
     SALE_DELIVERY = "SALE_DELIVERY"
+    SALE_RETURN = "SALE_RETURN"
+    PURCHASE_RETURN = "PURCHASE_RETURN"
     MANUAL_ADJUSTMENT = "MANUAL_ADJUSTMENT"
 
 
@@ -93,6 +95,8 @@ class CashMovementType(StrEnum):
     MANUAL_INCOME = "MANUAL_INCOME"
     CUSTOMER_PAYMENT = "CUSTOMER_PAYMENT"
     SUPPLIER_PAYMENT = "SUPPLIER_PAYMENT"
+    CUSTOMER_REFUND = "CUSTOMER_REFUND"
+    SUPPLIER_REFUND = "SUPPLIER_REFUND"
     OPERATING_EXPENSE = "OPERATING_EXPENSE"
     INTERNAL_TRANSFER_IN = "INTERNAL_TRANSFER_IN"
     INTERNAL_TRANSFER_OUT = "INTERNAL_TRANSFER_OUT"
@@ -103,8 +107,16 @@ class CashMovementType(StrEnum):
         return self in (
             CashMovementType.MANUAL_INCOME,
             CashMovementType.CUSTOMER_PAYMENT,
+            CashMovementType.SUPPLIER_REFUND,
             CashMovementType.INTERNAL_TRANSFER_IN,
         )
+
+
+class CreditSettlementMode(StrEnum):
+    """Modo de liquidación financiera de una Devolución / Nota de Crédito (#50)."""
+
+    ACCOUNT_CREDIT = "ACCOUNT_CREDIT"
+    CASH_REFUND = "CASH_REFUND"
 
 
 class TaxCondition(StrEnum):

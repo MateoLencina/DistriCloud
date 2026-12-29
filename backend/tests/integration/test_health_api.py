@@ -60,7 +60,7 @@ def test_health_overview_and_executive_dashboard_endpoints() -> None:
         assert overview_resp.status_code == 200
         payload = overview_resp.json()
         assert payload["cloud_ready"] is True
-        assert len(payload["modules"]) == 7
+        assert len(payload["modules"]) == 8
 
         login = client.post(
             "/api/v1/auth/login",

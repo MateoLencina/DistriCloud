@@ -41,6 +41,15 @@ class SystemStatusService:
                 status="Activo",
             ),
             ModuleSummaryDto(
+                key="contacts-accounts",
+                name="Contactos y Ctas. Ctes.",
+                description=(
+                    "Directorio 360°, extractos imprimibles, cobros/pagos FIFO y devoluciones."
+                ),
+                route="/contactos",
+                status="Activo",
+            ),
+            ModuleSummaryDto(
                 key="promotions",
                 name="Promociones y Ofertas",
                 description=(

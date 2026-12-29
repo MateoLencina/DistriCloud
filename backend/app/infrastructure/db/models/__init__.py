@@ -1,5 +1,9 @@
 """Registro central de modelos ORM para autodescubrimiento de Alembic."""
 
+from app.infrastructure.db.models.account_models import (
+    CreditNoteLineModel,
+    CreditNoteModel,
+)
 from app.infrastructure.db.models.cash_models import (
     CashAccountModel,
     CashMovementModel,
@@ -29,6 +33,8 @@ __all__ = [
     "CashAccountModel",
     "CashMovementModel",
     "CategoryModel",
+    "CreditNoteLineModel",
+    "CreditNoteModel",
     "CustomerModel",
     "ExpenseCategoryModel",
     "FiscalProfileModel",
