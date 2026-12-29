@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     catalog,
     fiscal,
     health,
+    promotions,
     purchases,
     reports,
     sales,
@@ -20,6 +21,7 @@ api_v1_router.include_router(auth.router)
 api_v1_router.include_router(settings.router)
 api_v1_router.include_router(fiscal.router)
 api_v1_router.include_router(catalog.router)
+api_v1_router.include_router(promotions.router)
 api_v1_router.include_router(cash.router)
 api_v1_router.include_router(purchases.router)
 api_v1_router.include_router(sales.router)

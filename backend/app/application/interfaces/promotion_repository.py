@@ -1,0 +1,13 @@
+"""Puerto de salida (Repositorio) para reglas de Promociones y Ofertas (#44)."""
+
+from typing import Protocol
+from uuid import UUID
+
+from app.domain.entities.promotions import Promotion
+
+
+class PromotionRepository(Protocol):
+    def save(self, promotion: Promotion) -> Promotion: ...
+    def get_by_id(self, promotion_id: UUID) -> Promotion | None: ...
+    def list_all(self) -> list[Promotion]: ...
+    def delete(self, promotion_id: UUID) -> None: ...
