@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.application.services.auth_service import AuthService
 from app.application.services.cash_service import CashService
 from app.application.services.catalog_service import CatalogService
+from app.application.services.dashboard_service import DashboardService
 from app.application.services.fiscal_service import FiscalService
 from app.application.services.promotion_service import PromotionService
 from app.application.services.purchase_service import PurchaseService
@@ -205,3 +206,21 @@ def get_promotion_service(session: DbSessionDep) -> PromotionService:
 
 
 PromotionServiceDep = Annotated[PromotionService, Depends(get_promotion_service)]
+
+
+def get_dashboard_service(session: DbSessionDep) -> DashboardService:
+    """Construye DashboardService consolidando métricas operativas en tiempo real (#48)."""
+    return DashboardService(
+        settings_repo=SqlAlchemySystemSettingsRepository(session),
+        product_repo=SqlAlchemyProductRepository(session),
+        customer_repo=SqlAlchemyCustomerRepository(session),
+        sale_order_repo=SqlAlchemySaleOrderRepository(session),
+        supplier_repo=SqlAlchemySupplierRepository(session),
+        purchase_order_repo=SqlAlchemyPurchaseOrderRepository(session),
+        cash_account_repo=SqlAlchemyCashAccountRepository(session),
+        cash_movement_repo=SqlAlchemyCashMovementRepository(session),
+        promotion_repo=SqlAlchemyPromotionRepository(session),
+    )
+
+
+DashboardServiceDep = Annotated[DashboardService, Depends(get_dashboard_service)]

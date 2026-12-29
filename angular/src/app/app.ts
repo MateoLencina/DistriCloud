@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AuthService } from './core/auth/auth.service';
 import { SystemApiService } from './core/services/system-api.service';
@@ -6,6 +6,15 @@ import { SettingsApiService } from './core/settings/settings-api.service';
 import { ThemeService } from './core/theme/theme.service';
 
 export type ApiConnectionState = 'online' | 'waking' | 'offline';
+
+export interface AppLauncherItem {
+  label: string;
+  subtitle: string;
+  route: string;
+  exact?: boolean;
+  accent: string;
+  icon: 'dashboard' | 'catalog' | 'purchases' | 'sales' | 'promos' | 'cash' | 'reports' | 'settings';
+}
 
 @Component({
   selector: 'app-root',
@@ -22,6 +31,67 @@ export class App implements OnInit {
 
   readonly apiState = signal<ApiConnectionState>('waking');
   readonly apiConnected = computed(() => this.apiState() === 'online');
+  readonly appMenuOpen = signal(false);
+
+  readonly appLauncherItems: AppLauncherItem[] = [
+    {
+      label: 'Tablero Ejecutivo',
+      subtitle: 'KPIs y operación del día',
+      route: '/',
+      exact: true,
+      accent: '#714b67',
+      icon: 'dashboard',
+    },
+    {
+      label: 'Catálogo y Stock',
+      subtitle: 'Productos, precios y Kardex',
+      route: '/catalogo',
+      accent: '#017e84',
+      icon: 'catalog',
+    },
+    {
+      label: 'Pedidos de Compra',
+      subtitle: 'Proveedores y reposición',
+      route: '/compras',
+      accent: '#1d4ed8',
+      icon: 'purchases',
+    },
+    {
+      label: 'Pedidos de Venta',
+      subtitle: 'Facturación y cuenta corriente',
+      route: '/ventas',
+      accent: '#047857',
+      icon: 'sales',
+    },
+    {
+      label: 'Promos y Ofertas',
+      subtitle: 'Descuentos temporales y bulto',
+      route: '/promociones',
+      accent: '#b45309',
+      icon: 'promos',
+    },
+    {
+      label: 'Cajas y Gastos',
+      subtitle: 'Efectivo, cuentas y egresos',
+      route: '/cajas',
+      accent: '#0f766e',
+      icon: 'cash',
+    },
+    {
+      label: 'Informes Gerenciales',
+      subtitle: 'Rentabilidad, márgenes y saldos',
+      route: '/informes',
+      accent: '#4338ca',
+      icon: 'reports',
+    },
+    {
+      label: 'Ajustes del Sistema',
+      subtitle: 'Comprobantes, ARCA y respaldos',
+      route: '/ajustes',
+      accent: '#475569',
+      icon: 'settings',
+    },
+  ];
 
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private retryCount = 0;
@@ -33,6 +103,22 @@ export class App implements OnInit {
 
   ngOnInit(): void {
     this.checkApiConnection();
+  }
+
+  @HostListener('document:click')
+  onDocumentClick(): void {
+    if (this.appMenuOpen()) {
+      this.appMenuOpen.set(false);
+    }
+  }
+
+  toggleAppMenu(event: MouseEvent): void {
+    event.stopPropagation();
+    this.appMenuOpen.update((v) => !v);
+  }
+
+  closeAppMenu(): void {
+    this.appMenuOpen.set(false);
   }
 
   checkApiConnection(): void {
@@ -60,6 +146,7 @@ export class App implements OnInit {
   }
 
   onLogout(): void {
+    this.closeAppMenu();
     this.auth.logout(true);
   }
 

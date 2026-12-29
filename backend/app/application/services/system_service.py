@@ -15,7 +15,7 @@ class SystemStatusService:
         modules = [
             ModuleSummaryDto(
                 key="catalog-stock",
-                name="Catálogo y Stock",
+                name="Catálogo e Inventario",
                 description=(
                     "Productos con doble costo comparativo, margen automático, redondeo y Kardex."
                 ),
@@ -24,27 +24,36 @@ class SystemStatusService:
             ),
             ModuleSummaryDto(
                 key="purchases",
-                name="Pedidos de Compra",
+                name="Compras y Proveedores",
                 description=(
-                    "Compras a proveedores: Confirmado -> Entregado suma stock, pagos restan Caja."
+                    "Órdenes de compra, recepción con alta de stock y pagos imputados a gastos."
                 ),
                 route="/compras",
                 status="Activo",
             ),
             ModuleSummaryDto(
                 key="sales",
-                name="Pedidos de Venta y Cta. Cte.",
+                name="Ventas y Cuenta Corriente",
                 description=(
-                    "Ventas a kioscos: Confirmado -> Entregado resta stock, cobros y cta. cte."
+                    "Facturación comercial/ARCA, entregas con descuento de stock y saldos."
                 ),
                 route="/ventas",
                 status="Activo",
             ),
             ModuleSummaryDto(
-                key="cash-expenses",
-                name="Cajas y Gastos",
+                key="promotions",
+                name="Promociones y Ofertas",
                 description=(
-                    "Efectivo y cuentas MP renombrables, categorías de gastos y transferencias."
+                    "Precios temporales automáticos, ofertas por bulto, MxN y descuento por monto."
+                ),
+                route="/promociones",
+                status="Activo",
+            ),
+            ModuleSummaryDto(
+                key="cash-expenses",
+                name="Tesorería, Cajas y Gastos",
+                description=(
+                    "Efectivo, billeteras digitales y bancos, gastos por categoría y arqueo."
                 ),
                 route="/cajas",
                 status="Activo",
@@ -53,9 +62,18 @@ class SystemStatusService:
                 key="reports",
                 name="Informes Gerenciales",
                 description=(
-                    "Ganancia neta real, cuentas corrientes, flujo de cajas, stock y rankings."
+                    "Estado de resultados real, márgenes %, flujo monetario, valuación y rankings."
                 ),
                 route="/informes",
+                status="Activo",
+            ),
+            ModuleSummaryDto(
+                key="settings",
+                name="Ajustes y Comprobantes",
+                description=(
+                    "Apariencia, diseñador de facturas, reglas comerciales, ARCA, equipo y backup."
+                ),
+                route="/ajustes",
                 status="Activo",
             ),
         ]

@@ -65,18 +65,18 @@ import { AuthService } from '../../core/auth/auth.service';
       align-items: center;
       justify-content: center;
       padding: 1.5rem;
-      background: linear-gradient(145deg, #f1f5f9 0%, #e2e8f0 100%);
+      background-color: var(--dc-bg);
     }
 
     .login-card {
       width: 100%;
-      max-width: 420px;
+      max-width: 410px;
       background: var(--dc-surface);
       border: 1px solid var(--dc-border);
       border-top: 4px solid var(--dc-topbar-bg);
-      border-radius: 12px;
+      border-radius: 6px;
       padding: 2rem;
-      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.06);
+      box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.1);
     }
 
     .login-brand {
