@@ -17,12 +17,14 @@ from app.domain.enums import (
 
 class CreateSupplierDto(BaseModel):
     name: str = Field(min_length=2, max_length=120)
+    city: str | None = Field(default=None, max_length=100)
     tax_id: str | None = Field(default=None, max_length=20)
     tax_condition: TaxCondition | None = None
 
 
 class RenameSupplierDto(BaseModel):
     name: str = Field(min_length=2, max_length=120)
+    city: str | None = Field(default=None, max_length=100)
     tax_id: str | None = Field(default=None, max_length=20)
     tax_condition: TaxCondition | None = None
 
@@ -30,6 +32,7 @@ class RenameSupplierDto(BaseModel):
 class SupplierResponseDto(BaseModel):
     id: UUID
     name: str
+    city: str | None = None
     tax_id: str | None
     tax_condition: TaxCondition | None
     created_at: datetime
@@ -39,6 +42,7 @@ class SupplierResponseDto(BaseModel):
         return cls(
             id=supplier.id,
             name=supplier.name,
+            city=supplier.city,
             tax_id=supplier.tax_id,
             tax_condition=supplier.tax_condition,
             created_at=supplier.created_at,

@@ -212,6 +212,7 @@ class SettingsService:
                 "Nombre",
                 "CUIT/CUIL/DNI",
                 "Condición IVA",
+                "Ciudad",
                 "Teléfono",
                 "Dirección",
                 "Email",
@@ -222,6 +223,7 @@ class SettingsService:
                     c.name,
                     c.tax_id or "",
                     c.tax_condition.value if c.tax_condition else "",
+                    c.city or "",
                     c.phone or "",
                     c.address or "",
                     c.email or "",
@@ -229,19 +231,22 @@ class SettingsService:
                 ]
                 for c in customers
             ],
+            sheet_name="Clientes",
         )
 
         # 3. Proveedores
         sup_xlsx = write_xlsx_bytes(
-            ["Proveedor", "CUIT", "Condición IVA"],
+            ["Proveedor", "CUIT", "Condición IVA", "Ciudad"],
             [
                 [
                     s.name,
                     s.tax_id or "",
                     s.tax_condition.value if s.tax_condition else "",
+                    s.city or "",
                 ]
                 for s in suppliers
             ],
+            sheet_name="Proveedores",
         )
 
         # 4. Pedidos de Venta y Compra

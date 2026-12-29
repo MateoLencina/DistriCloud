@@ -18,6 +18,7 @@ from app.domain.enums import (
 
 class CreateCustomerDto(BaseModel):
     name: str = Field(min_length=2, max_length=120)
+    city: str | None = Field(default=None, max_length=100)
     address: str | None = Field(default=None, max_length=200)
     phone: str | None = Field(default=None, max_length=60)
     email: str | None = Field(default=None, max_length=255)
@@ -27,6 +28,7 @@ class CreateCustomerDto(BaseModel):
 
 class UpdateCustomerDto(BaseModel):
     name: str = Field(min_length=2, max_length=120)
+    city: str | None = Field(default=None, max_length=100)
     address: str | None = Field(default=None, max_length=200)
     phone: str | None = Field(default=None, max_length=60)
     email: str | None = Field(default=None, max_length=255)
@@ -37,6 +39,7 @@ class UpdateCustomerDto(BaseModel):
 class CustomerResponseDto(BaseModel):
     id: UUID
     name: str
+    city: str | None = None
     address: str | None
     phone: str | None
     email: str | None
@@ -52,6 +55,7 @@ class CustomerResponseDto(BaseModel):
         return cls(
             id=customer.id,
             name=customer.name,
+            city=customer.city,
             address=customer.address,
             phone=customer.phone,
             email=customer.email,
@@ -60,6 +64,19 @@ class CustomerResponseDto(BaseModel):
             pending_balance=pending_balance,
             created_at=customer.created_at,
         )
+
+
+class ImportPartiesFileDto(BaseModel):
+    filename: str = Field(min_length=3, max_length=200)
+    content_base64: str = Field(min_length=1)
+    update_existing: bool = True
+
+
+class ImportPartiesResultDto(BaseModel):
+    created_count: int
+    updated_count: int
+    skipped_count: int
+    warnings: list[str]
 
 
 class CreateSaleOrderLineDto(BaseModel):

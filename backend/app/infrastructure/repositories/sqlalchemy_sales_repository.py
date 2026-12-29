@@ -42,6 +42,7 @@ class SqlAlchemyCustomerRepository:
             self._session.add(model)
         else:
             existing.name = customer.name
+            existing.city = customer.city
             existing.address = customer.address
             existing.phone = customer.phone
             existing.email = customer.email

@@ -44,6 +44,7 @@ class Supplier:
     """Proveedor de mercadería (solo nombre obligatorio; CUIT y condición IVA opcionales)."""
 
     name: str
+    city: str | None = None
     tax_id: str | None = None
     tax_condition: TaxCondition | None = None
     id: UUID = field(default_factory=uuid4)
@@ -55,6 +56,7 @@ class Supplier:
             raise BusinessRuleViolationError(
                 "El nombre del proveedor debe tener al menos 2 caracteres."
             )
+        self.city = self.city.strip()[:100] if self.city and self.city.strip() else None
         self.tax_id = normalize_and_validate_tax_id(self.tax_id)
 
     def update_details(
@@ -62,6 +64,7 @@ class Supplier:
         new_name: str,
         tax_id: str | None = None,
         tax_condition: TaxCondition | None = None,
+        city: str | None = None,
     ) -> None:
         cleaned = new_name.strip()
         if len(cleaned) < 2:
@@ -70,10 +73,16 @@ class Supplier:
             )
         self.tax_id = normalize_and_validate_tax_id(tax_id)
         self.tax_condition = tax_condition
+        self.city = city.strip()[:100] if city and city.strip() else None
         self.name = cleaned
 
     def rename(self, new_name: str) -> None:
-        self.update_details(new_name, tax_id=self.tax_id, tax_condition=self.tax_condition)
+        self.update_details(
+            new_name,
+            tax_id=self.tax_id,
+            tax_condition=self.tax_condition,
+            city=self.city,
+        )
 
 
 @dataclass

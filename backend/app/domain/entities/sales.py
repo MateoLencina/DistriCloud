@@ -26,6 +26,7 @@ class Customer:
     """Cliente (kiosco/comercio) con nombre obligatorio y datos fiscales/contacto opcionales."""
 
     name: str
+    city: str | None = None
     address: str | None = None
     phone: str | None = None
     email: str | None = None
@@ -42,6 +43,7 @@ class Customer:
             self.email,
             self.tax_id,
             self.tax_condition,
+            self.city,
         )
 
     def update_details(
@@ -52,8 +54,9 @@ class Customer:
         email: str | None = None,
         tax_id: str | None = None,
         tax_condition: TaxCondition | None = None,
+        city: str | None = None,
     ) -> None:
-        self._apply_and_validate(name, address, phone, email, tax_id, tax_condition)
+        self._apply_and_validate(name, address, phone, email, tax_id, tax_condition, city)
 
     def _apply_and_validate(
         self,
@@ -63,6 +66,7 @@ class Customer:
         email: str | None,
         tax_id: str | None = None,
         tax_condition: TaxCondition | None = None,
+        city: str | None = None,
     ) -> None:
         clean_name = name.strip()
         if len(clean_name) < 2:
@@ -79,6 +83,7 @@ class Customer:
         clean_tax_id = normalize_and_validate_tax_id(tax_id)
 
         self.name = clean_name
+        self.city = city.strip()[:100] if city and city.strip() else None
         self.address = address.strip() if address and address.strip() else None
         self.phone = phone.strip() if phone and phone.strip() else None
         self.email = clean_email

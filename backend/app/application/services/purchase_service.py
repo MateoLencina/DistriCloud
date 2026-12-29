@@ -1,7 +1,10 @@
 """Casos de uso de Proveedores y Pedidos de Compra conectados a Stock y Cajas (HU-02, #15)."""
 
+import base64
+import binascii
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from app.application.dtos.purchase_dto import (
@@ -16,6 +19,10 @@ from app.application.dtos.purchase_dto import (
     RenameSupplierDto,
     SupplierResponseDto,
     UpdatePurchaseOrderDto,
+)
+from app.application.dtos.sales_dto import (
+    ImportPartiesFileDto,
+    ImportPartiesResultDto,
 )
 from app.application.interfaces.cash_repository import (
     CashAccountRepository,
@@ -32,8 +39,10 @@ from app.application.interfaces.purchase_repository import (
 )
 from app.application.interfaces.settings_repository import SystemSettingsRepository
 from app.application.services.cash_service import MERCHANDISE_EXPENSE_CATEGORY_NAME
+from app.application.services.party_tabular_io import parse_party_table
+from app.application.services.product_tabular_io import write_csv_bytes, write_xlsx_bytes
 from app.domain.entities.cash import CashMovement, ExpenseCategory
-from app.domain.entities.catalog import Product, StockMovement
+from app.domain.entities.catalog import Product, StockMovement, quantize_money
 from app.domain.entities.purchases import PurchaseOrder, PurchaseOrderLine, Supplier
 from app.domain.enums import (
     CashMovementType,
@@ -96,6 +105,7 @@ class PurchaseService:
         saved = self._supplier_repo.save(
             Supplier(
                 name=clean_name,
+                city=dto.city,
                 tax_id=dto.tax_id,
                 tax_condition=dto.tax_condition,
             )
@@ -114,12 +124,128 @@ class PurchaseService:
             clean_name,
             tax_id=dto.tax_id,
             tax_condition=dto.tax_condition,
+            city=dto.city,
         )
         saved = self._supplier_repo.save(supplier)
         return SupplierResponseDto.from_entity(saved)
 
     def list_suppliers(self) -> list[SupplierResponseDto]:
         return [SupplierResponseDto.from_entity(s) for s in self._supplier_repo.list_all()]
+
+    def export_suppliers(
+        self, export_format: Literal["xlsx", "csv"] = "xlsx"
+    ) -> tuple[bytes, str, str]:
+        """Exporta la lista completa de proveedores y sus saldos pendientes a pagar."""
+        suppliers = self._supplier_repo.list_all()
+        balances: dict[UUID, Decimal] = {}
+        for order in self._order_repo.list_all():
+            if order.delivery_status != OrderDeliveryStatus.CANCELLED:
+                prev = balances.get(order.supplier_id, Decimal("0.00"))
+                balances[order.supplier_id] = quantize_money(prev + order.remaining_amount)
+
+        headers = [
+            "Proveedor",
+            "CUIT",
+            "Condición IVA",
+            "Ciudad",
+            "Saldo Pendiente a Pagar",
+            "Fecha de Alta",
+        ]
+        rows: list[list[str | int | Decimal]] = [
+            [
+                s.name,
+                s.tax_id or "",
+                s.tax_condition.value if s.tax_condition else "",
+                s.city or "",
+                balances.get(s.id, Decimal("0.00")),
+                s.created_at.strftime("%Y-%m-%d"),
+            ]
+            for s in suppliers
+        ]
+        if export_format == "csv":
+            return (
+                write_csv_bytes(headers, rows),
+                "text/csv; charset=utf-8",
+                "proveedores_districloud.csv",
+            )
+        return (
+            write_xlsx_bytes(headers, rows, sheet_name="Proveedores"),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "proveedores_districloud.xlsx",
+        )
+
+    def import_suppliers(self, dto: ImportPartiesFileDto) -> ImportPartiesResultDto:
+        """Importa proveedores desde archivo Excel (.xlsx) o CSV (.csv)."""
+        try:
+            raw_bytes = base64.b64decode(dto.content_base64, validate=False)
+        except (binascii.Error, ValueError) as exc:
+            raise BusinessRuleViolationError(
+                "El contenido del archivo de proveedores no es un Base64 válido."
+            ) from exc
+
+        rows, warnings = parse_party_table(
+            dto.filename, raw_bytes, entity_label="proveedores"
+        )
+        existing_all = self._supplier_repo.list_all()
+        by_name = {s.name.lower(): s for s in existing_all}
+        by_tax = {s.tax_id: s for s in existing_all if s.tax_id}
+
+        created = 0
+        updated = 0
+        skipped = 0
+
+        for row in rows:
+            target = (by_tax.get(row.tax_id) if row.tax_id else None) or by_name.get(
+                row.name.lower()
+            )
+            if target is not None:
+                if not dto.update_existing:
+                    skipped += 1
+                    continue
+                new_name = target.name
+                name_conflict = by_name.get(row.name.lower())
+                if name_conflict is None or name_conflict.id == target.id:
+                    new_name = row.name
+                old_key = target.name.lower()
+                target.update_details(
+                    new_name,
+                    tax_id=row.tax_id if row.tax_id is not None else target.tax_id,
+                    tax_condition=(
+                        row.tax_condition
+                        if row.tax_condition is not None
+                        else target.tax_condition
+                    ),
+                    city=row.city if row.city is not None else target.city,
+                )
+                saved = self._supplier_repo.save(target)
+                by_name.pop(old_key, None)
+                by_name[saved.name.lower()] = saved
+                if saved.tax_id:
+                    by_tax[saved.tax_id] = saved
+                updated += 1
+            else:
+                if row.name.lower() in by_name:
+                    skipped += 1
+                    continue
+                saved = self._supplier_repo.save(
+                    Supplier(
+                        name=row.name,
+                        city=row.city,
+                        tax_id=row.tax_id,
+                        tax_condition=row.tax_condition,
+                    )
+                )
+                by_name[saved.name.lower()] = saved
+                if saved.tax_id:
+                    by_tax[saved.tax_id] = saved
+                created += 1
+
+        return ImportPartiesResultDto(
+            created_count=created,
+            updated_count=updated,
+            skipped_count=skipped,
+            warnings=warnings[:30],
+        )
 
     def delete_supplier(self, supplier_id: UUID) -> None:
         """Elimina un proveedor si no tiene pedidos de compra activos o con pagos."""

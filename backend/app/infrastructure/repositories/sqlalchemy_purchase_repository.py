@@ -42,6 +42,7 @@ class SqlAlchemySupplierRepository:
             self._session.add(model)
         else:
             existing.name = supplier.name
+            existing.city = supplier.city
             existing.tax_id = supplier.tax_id
             existing.tax_condition = (
                 supplier.tax_condition.value if supplier.tax_condition else None
