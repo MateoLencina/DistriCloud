@@ -1,10 +1,11 @@
-"""Endpoints de salud y resumen modular del sistema."""
+"""Endpoints de salud, resumen modular y Tablero Ejecutivo en vivo (#48)."""
 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from app.application.dtos.system_dto import SystemOverviewDto
+from app.api.deps import CurrentUserDep, DashboardServiceDep
+from app.application.dtos.system_dto import ExecutiveDashboardDto, SystemOverviewDto
 from app.application.services.system_service import SystemStatusService
 from app.core.config import Settings, get_settings
 
@@ -41,3 +42,15 @@ def health_check(settings: SettingsDep) -> dict[str, str]:
 )
 def system_overview(service: SystemServiceDep) -> SystemOverviewDto:
     return service.get_overview()
+
+
+@router.get(
+    "/system/dashboard",
+    response_model=ExecutiveDashboardDto,
+    summary="Obtener métricas operativas y financieras en tiempo real del Tablero Ejecutivo (#48)",
+)
+def executive_dashboard(
+    _current_user: CurrentUserDep,
+    service: DashboardServiceDep,
+) -> ExecutiveDashboardDto:
+    return service.get_executive_dashboard()
