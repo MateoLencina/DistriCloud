@@ -1,7 +1,10 @@
 """Casos de uso de Clientes, Pedidos de Venta, acciones masivas y Cuenta Corriente (#15)."""
 
+import base64
+import binascii
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from app.application.dtos.sales_dto import (
@@ -12,6 +15,8 @@ from app.application.dtos.sales_dto import (
     CreateCustomerDto,
     CreateSaleOrderDto,
     CustomerResponseDto,
+    ImportPartiesFileDto,
+    ImportPartiesResultDto,
     RegisterSalePaymentDto,
     SaleOrderResponseDto,
     UpdateCustomerDto,
@@ -32,6 +37,8 @@ from app.application.interfaces.sales_repository import (
     SaleOrderRepository,
 )
 from app.application.interfaces.settings_repository import SystemSettingsRepository
+from app.application.services.party_tabular_io import parse_party_table
+from app.application.services.product_tabular_io import write_csv_bytes, write_xlsx_bytes
 from app.domain.entities.cash import CashMovement
 from app.domain.entities.catalog import Product, StockMovement, quantize_money
 from app.domain.entities.fiscal import FiscalProfile
@@ -101,6 +108,7 @@ class SalesService:
         saved = self._customer_repo.save(
             Customer(
                 name=clean_name,
+                city=dto.city,
                 address=dto.address,
                 phone=dto.phone,
                 email=dto.email,
@@ -121,6 +129,7 @@ class SalesService:
 
         customer.update_details(
             name=clean_name,
+            city=dto.city,
             address=dto.address,
             phone=dto.phone,
             email=dto.email,
@@ -155,6 +164,125 @@ class SalesService:
             )
             for c in self._customer_repo.list_all()
         ]
+
+    def export_customers(
+        self, export_format: Literal["xlsx", "csv"] = "xlsx"
+    ) -> tuple[bytes, str, str]:
+        """Exporta el padrón completo de clientes y sus saldos en Cuenta Corriente."""
+        customers_dtos = self.list_customers()
+        headers = [
+            "Nombre",
+            "CUIT/CUIL/DNI",
+            "Condición IVA",
+            "Ciudad",
+            "Dirección",
+            "Teléfono",
+            "Email",
+            "Saldo Deudor (Cta. Cte.)",
+            "Fecha de Alta",
+        ]
+        rows: list[list[str | int | Decimal]] = [
+            [
+                c.name,
+                c.tax_id or "",
+                c.tax_condition.value if c.tax_condition else "",
+                c.city or "",
+                c.address or "",
+                c.phone or "",
+                c.email or "",
+                c.pending_balance,
+                c.created_at.strftime("%Y-%m-%d"),
+            ]
+            for c in customers_dtos
+        ]
+        if export_format == "csv":
+            return (
+                write_csv_bytes(headers, rows),
+                "text/csv; charset=utf-8",
+                "clientes_districloud.csv",
+            )
+        return (
+            write_xlsx_bytes(headers, rows, sheet_name="Clientes"),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "clientes_districloud.xlsx",
+        )
+
+    def import_customers(self, dto: ImportPartiesFileDto) -> ImportPartiesResultDto:
+        """Importa clientes desde Excel (.xlsx) o CSV (.csv) de Odoo o planilla propia."""
+        try:
+            raw_bytes = base64.b64decode(dto.content_base64, validate=False)
+        except (binascii.Error, ValueError) as exc:
+            raise BusinessRuleViolationError(
+                "El contenido del archivo de clientes no es un Base64 válido."
+            ) from exc
+
+        rows, warnings = parse_party_table(dto.filename, raw_bytes, entity_label="clientes")
+        existing_all = self._customer_repo.list_all()
+        by_name = {c.name.lower(): c for c in existing_all}
+        by_tax = {c.tax_id: c for c in existing_all if c.tax_id}
+
+        created = 0
+        updated = 0
+        skipped = 0
+
+        for row in rows:
+            target = (by_tax.get(row.tax_id) if row.tax_id else None) or by_name.get(
+                row.name.lower()
+            )
+            if target is not None:
+                if not dto.update_existing:
+                    skipped += 1
+                    continue
+                new_name = target.name
+                name_conflict = by_name.get(row.name.lower())
+                if name_conflict is None or name_conflict.id == target.id:
+                    new_name = row.name
+                old_key = target.name.lower()
+                target.update_details(
+                    name=new_name,
+                    city=row.city if row.city is not None else target.city,
+                    address=row.address if row.address is not None else target.address,
+                    phone=row.phone if row.phone is not None else target.phone,
+                    email=row.email if row.email is not None else target.email,
+                    tax_id=row.tax_id if row.tax_id is not None else target.tax_id,
+                    tax_condition=(
+                        row.tax_condition
+                        if row.tax_condition is not None
+                        else target.tax_condition
+                    ),
+                )
+                saved = self._customer_repo.save(target)
+                by_name.pop(old_key, None)
+                by_name[saved.name.lower()] = saved
+                if saved.tax_id:
+                    by_tax[saved.tax_id] = saved
+                updated += 1
+            else:
+                if row.name.lower() in by_name:
+                    skipped += 1
+                    continue
+                saved = self._customer_repo.save(
+                    Customer(
+                        name=row.name,
+                        city=row.city,
+                        address=row.address,
+                        phone=row.phone,
+                        email=row.email,
+                        tax_id=row.tax_id,
+                        tax_condition=row.tax_condition,
+                    )
+                )
+                by_name[saved.name.lower()] = saved
+                if saved.tax_id:
+                    by_tax[saved.tax_id] = saved
+                created += 1
+
+        return ImportPartiesResultDto(
+            created_count=created,
+            updated_count=updated,
+            skipped_count=skipped,
+            warnings=warnings[:30],
+        )
 
     def create_sale_order(
         self, dto: CreateSaleOrderDto, actor_id: UUID

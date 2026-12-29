@@ -51,8 +51,62 @@
     <section class="panel-card no-print">
       <div class="panel-top">
         <h2>{{ editingSupplierId() ? 'Editar Proveedor' : 'Proveedores Registrados y Alta' }}</h2>
-        <button type="button" class="btn-link" (click)="showSupplierForm.set(false)">Cerrar</button>
+        <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap">
+          <button
+            type="button"
+            class="btn-secondary"
+            (click)="showSupplierImport.set(!showSupplierImport())"
+          >
+            Importar
+          </button>
+          <button type="button" class="btn-secondary" (click)="onExportSuppliers('xlsx')">
+            Exportar Excel
+          </button>
+          <button type="button" class="btn-secondary" (click)="onExportSuppliers('csv')">
+            Exportar CSV
+          </button>
+          <button type="button" class="btn-link" (click)="showSupplierForm.set(false)">
+            Cerrar
+          </button>
+        </div>
       </div>
+
+      @if (showSupplierImport()) {
+        <div
+          style="
+            padding: 0.85rem 1rem;
+            margin-bottom: 0.85rem;
+            border: 1px dashed var(--dc-border);
+            border-radius: 8px;
+          "
+        >
+          <p style="margin: 0 0 0.55rem; font-size: 0.83rem; color: var(--dc-muted)">
+            Subí un archivo Excel (<code>.xlsx</code>) o CSV (<code>.csv</code>). Reconoce columnas
+            como <em>Proveedor / Nombre</em>, <em>CUIT / NIF</em>, <em>Condición IVA</em> y
+            <em>Ciudad / Localidad</em>.
+          </p>
+          <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap">
+            <input
+              type="file"
+              accept=".xlsx,.csv,.txt"
+              (change)="onSupplierImportFileSelected($event)"
+            />
+            <label style="font-size: 0.82rem; display: inline-flex; align-items: center; gap: 0.3rem">
+              <input type="checkbox" [(ngModel)]="updateExistingSuppliersOnImport" />
+              Actualizar si ya existe por CUIT o nombre
+            </label>
+            <button
+              type="button"
+              class="btn-primary"
+              [disabled]="!selectedSupplierImportFile || isImportingSuppliers()"
+              (click)="onSubmitSupplierImport()"
+            >
+              {{ isImportingSuppliers() ? 'Importando...' : 'Importar Proveedores' }}
+            </button>
+          </div>
+        </div>
+      }
+
       <form class="inline-row" (ngSubmit)="onCreateSupplier()">
         <label for="sup_name">Proveedor *:</label>
         <input
@@ -61,6 +115,12 @@
           [(ngModel)]="newSupplierName"
           name="newSupplierName"
           placeholder="Ej. Arcor, PepsiCo..."
+        />
+        <input
+          type="text"
+          [(ngModel)]="newSupplierCity"
+          name="newSupplierCity"
+          placeholder="Ciudad (opcional)"
         />
         <input
           type="text"
@@ -121,6 +181,17 @@
                   <span class="sort-arrow">{{ supplierSorter.icon('tax_condition') }}</span>
                 </button>
               </th>
+              <th class="th-sortable" [attr.aria-sort]="supplierSorter.ariaSort('city')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  [class.active]="supplierSorter.isActive('city')"
+                  (click)="supplierSorter.toggle('city')"
+                >
+                  <span>Ciudad</span>
+                  <span class="sort-arrow">{{ supplierSorter.icon('city') }}</span>
+                </button>
+              </th>
               <th class="num">Acciones</th>
             </tr>
           </thead>
@@ -130,6 +201,7 @@
                 <td class="strong">{{ sup.name }}</td>
                 <td>{{ sup.tax_id || '—' }}</td>
                 <td>{{ formatTaxCond(sup.tax_condition) }}</td>
+                <td>{{ sup.city || '—' }}</td>
                 <td class="num">
                   <button type="button" class="btn-mini" (click)="openEditSupplierForm(sup)">
                     Editar

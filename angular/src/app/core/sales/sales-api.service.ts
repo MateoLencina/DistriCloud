@@ -8,6 +8,8 @@ import {
   CreateCustomerRequest,
   CreateSaleOrderRequest,
   Customer,
+  ImportPartiesRequest,
+  ImportPartiesResult,
   RegisterSalePaymentRequest,
   SaleOrder,
   SaleOrderFilters,
@@ -33,6 +35,18 @@ export class SalesApiService {
 
   deleteCustomer(customerId: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/customers/${customerId}`);
+  }
+
+  exportCustomers(format: 'xlsx' | 'csv'): Observable<Blob> {
+    const params = new HttpParams().set('format', format);
+    return this.http.get(`${this.baseUrl}/customers/export`, {
+      params,
+      responseType: 'blob',
+    });
+  }
+
+  importCustomers(payload: ImportPartiesRequest): Observable<ImportPartiesResult> {
+    return this.http.post<ImportPartiesResult>(`${this.baseUrl}/customers/import`, payload);
   }
 
   listOrders(filters?: SaleOrderFilters): Observable<SaleOrder[]> {

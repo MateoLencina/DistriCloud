@@ -1,7 +1,7 @@
 """Endpoints REST protegidos para Proveedores y Pedidos de Compra (HU-02, HU-03, #15)."""
 
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
@@ -19,6 +19,10 @@ from app.application.dtos.purchase_dto import (
     RenameSupplierDto,
     SupplierResponseDto,
     UpdatePurchaseOrderDto,
+)
+from app.application.dtos.sales_dto import (
+    ImportPartiesFileDto,
+    ImportPartiesResultDto,
 )
 from app.domain.enums import OrderDeliveryStatus, PaymentStatus
 
@@ -49,6 +53,36 @@ def create_supplier(
     service: PurchaseServiceDep,
 ) -> SupplierResponseDto:
     return service.create_supplier(payload)
+
+
+@router.get(
+    "/suppliers/export",
+    summary="Exportar el listado de proveedores a Excel (.xlsx) o CSV (.csv) (#46)",
+)
+def export_suppliers(
+    _current_user: CurrentUserDep,
+    service: PurchaseServiceDep,
+    format: Annotated[Literal["xlsx", "csv"], Query()] = "xlsx",
+) -> Response:
+    content, media_type, filename = service.export_suppliers(export_format=format)
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post(
+    "/suppliers/import",
+    response_model=ImportPartiesResultDto,
+    summary="Importar proveedores desde archivo Excel (.xlsx) o CSV (.csv) (#46)",
+)
+def import_suppliers(
+    payload: ImportPartiesFileDto,
+    _current_user: CurrentUserDep,
+    service: PurchaseServiceDep,
+) -> ImportPartiesResultDto:
+    return service.import_suppliers(payload)
 
 
 @router.put(

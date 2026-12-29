@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { TaxCondition } from '../fiscal/fiscal.models';
+import { ImportPartiesRequest, ImportPartiesResult } from '../sales/sales.models';
 import {
   BatchDeletePurchaseOrdersResult,
   BatchPurchaseOperationResult,
@@ -27,8 +28,12 @@ export class PurchasesApiService {
     name: string,
     taxId?: string | null,
     taxCondition?: TaxCondition | null,
+    city?: string | null,
   ): Observable<Supplier> {
     const body: Record<string, unknown> = { name };
+    if (city) {
+      body['city'] = city;
+    }
     if (taxId) {
       body['tax_id'] = taxId;
     }
@@ -43,9 +48,11 @@ export class PurchasesApiService {
     name: string,
     taxId?: string | null,
     taxCondition?: TaxCondition | null,
+    city?: string | null,
   ): Observable<Supplier> {
     return this.http.put<Supplier>(`${this.baseUrl}/suppliers/${supplierId}`, {
       name,
+      city: city ?? null,
       tax_id: taxId ?? null,
       tax_condition: taxCondition ?? null,
     });
@@ -53,6 +60,18 @@ export class PurchasesApiService {
 
   deleteSupplier(supplierId: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/suppliers/${supplierId}`);
+  }
+
+  exportSuppliers(format: 'xlsx' | 'csv'): Observable<Blob> {
+    const params = new HttpParams().set('format', format);
+    return this.http.get(`${this.baseUrl}/suppliers/export`, {
+      params,
+      responseType: 'blob',
+    });
+  }
+
+  importSuppliers(payload: ImportPartiesRequest): Observable<ImportPartiesResult> {
+    return this.http.post<ImportPartiesResult>(`${this.baseUrl}/suppliers/import`, payload);
   }
 
   listOrders(filters?: PurchaseOrderFilters): Observable<PurchaseOrder[]> {

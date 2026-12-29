@@ -23,6 +23,7 @@ class SupplierModel(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(120), unique=True, index=True, nullable=False)
+    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
     tax_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
     tax_condition: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -35,6 +36,7 @@ class SupplierModel(Base):
         return Supplier(
             id=self.id,
             name=self.name,
+            city=self.city,
             tax_id=self.tax_id,
             tax_condition=TaxCondition(self.tax_condition) if self.tax_condition else None,
             created_at=_ensure_utc(self.created_at),
@@ -45,6 +47,7 @@ class SupplierModel(Base):
         return cls(
             id=entity.id,
             name=entity.name,
+            city=entity.city,
             tax_id=entity.tax_id,
             tax_condition=entity.tax_condition.value if entity.tax_condition else None,
             created_at=entity.created_at,

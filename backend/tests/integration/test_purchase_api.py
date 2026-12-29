@@ -203,7 +203,37 @@ def test_suppliers_and_purchase_orders_end_to_end_with_batch_actions(
     assert blocked_sup.status_code == 422
 
     temp_sup = client.post(
-        "/api/v1/suppliers", headers=headers, json={"name": "Proveedor Temporal"}
+        "/api/v1/suppliers",
+        headers=headers,
+        json={"name": "Proveedor Temporal", "city": "Paraná"},
     ).json()
+    assert temp_sup["city"] == "Paraná"
     ok_sup = client.delete(f"/api/v1/suppliers/{temp_sup['id']}", headers=headers)
     assert ok_sup.status_code == 204
+
+    # Importar proveedores desde CSV y exportar en Excel (.xlsx) y CSV (.csv)
+    import base64
+
+    csv_suppliers = (
+        "Proveedor;CUIT;Condición IVA;Ciudad\n"
+        "Molinos Río;30500858628;Responsable Inscripto;Victoria\n"
+        "Distribuidora Litoral;;Monotributo;Concordia\n"
+    ).encode()
+    imp_sup = client.post(
+        "/api/v1/suppliers/import",
+        headers=headers,
+        json={
+            "filename": "proveedores.csv",
+            "content_base64": base64.b64encode(csv_suppliers).decode("ascii"),
+            "update_existing": True,
+        },
+    )
+    assert imp_sup.status_code == 200
+    assert imp_sup.json()["created_count"] == 2
+
+    exp_sup_csv = client.get("/api/v1/suppliers/export?format=csv", headers=headers)
+    assert exp_sup_csv.status_code == 200
+    assert "Victoria" in exp_sup_csv.content.decode("utf-8-sig")
+    exp_sup_xlsx = client.get("/api/v1/suppliers/export?format=xlsx", headers=headers)
+    assert exp_sup_xlsx.status_code == 200
+    assert exp_sup_xlsx.content[:2] == b"PK"

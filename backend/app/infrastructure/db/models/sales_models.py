@@ -23,6 +23,7 @@ class CustomerModel(Base):
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(120), unique=True, index=True, nullable=False)
+    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
     address: Mapped[str | None] = mapped_column(String(200), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(60), nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -38,6 +39,7 @@ class CustomerModel(Base):
         return Customer(
             id=self.id,
             name=self.name,
+            city=self.city,
             address=self.address,
             phone=self.phone,
             email=self.email,
@@ -51,6 +53,7 @@ class CustomerModel(Base):
         return cls(
             id=entity.id,
             name=entity.name,
+            city=entity.city,
             address=entity.address,
             phone=entity.phone,
             email=entity.email,

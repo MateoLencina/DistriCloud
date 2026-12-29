@@ -409,8 +409,13 @@ def write_csv_bytes(headers: list[str], rows: list[list[str | int | Decimal]]) -
     return buf.getvalue().encode("utf-8-sig")
 
 
-def write_xlsx_bytes(headers: list[str], rows: list[list[str | int | Decimal]]) -> bytes:
+def write_xlsx_bytes(
+    headers: list[str],
+    rows: list[list[str | int | Decimal]],
+    sheet_name: str = "Productos",
+) -> bytes:
     """Genera un archivo Excel OpenXML (.xlsx) estándar sin dependencias externas."""
+    safe_sheet = escape(sheet_name.strip()[:31] or "Datos")
     all_rows: list[list[str | int | Decimal]] = [headers, *rows]
     xml_rows: list[str] = []
 
@@ -457,7 +462,7 @@ def write_xlsx_bytes(headers: list[str], rows: list[list[str | int | Decimal]]) 
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         f'<workbook xmlns="{_MAIN_NS}" '
         'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-        '<sheets><sheet name="Productos" sheetId="1" r:id="rId1"/></sheets>'
+        f'<sheets><sheet name="{safe_sheet}" sheetId="1" r:id="rId1"/></sheets>'
         "</workbook>"
     )
     wb_rels_xml = (

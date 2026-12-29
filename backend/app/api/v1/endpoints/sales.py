@@ -1,7 +1,7 @@
 """Endpoints REST protegidos para Clientes (Kioscos), Pedidos de Venta y Acciones Masivas (#15)."""
 
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
@@ -15,6 +15,8 @@ from app.application.dtos.sales_dto import (
     CreateCustomerDto,
     CreateSaleOrderDto,
     CustomerResponseDto,
+    ImportPartiesFileDto,
+    ImportPartiesResultDto,
     RegisterSalePaymentDto,
     SaleOrderResponseDto,
     UpdateCustomerDto,
@@ -41,7 +43,7 @@ def list_customers(
     "/customers",
     response_model=CustomerResponseDto,
     status_code=status.HTTP_201_CREATED,
-    summary="Registrar un nuevo cliente (solo nombre obligatorio; dirección, tel y email opc.)",
+    summary="Registrar un nuevo cliente (solo nombre obligatorio; ciudad, dirección, tel opc.)",
 )
 def create_customer(
     payload: CreateCustomerDto,
@@ -49,6 +51,36 @@ def create_customer(
     service: SalesServiceDep,
 ) -> CustomerResponseDto:
     return service.create_customer(payload)
+
+
+@router.get(
+    "/customers/export",
+    summary="Exportar el listado de clientes a Excel (.xlsx) o CSV (.csv) (#46)",
+)
+def export_customers(
+    _current_user: CurrentUserDep,
+    service: SalesServiceDep,
+    format: Annotated[Literal["xlsx", "csv"], Query()] = "xlsx",
+) -> Response:
+    content, media_type, filename = service.export_customers(export_format=format)
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post(
+    "/customers/import",
+    response_model=ImportPartiesResultDto,
+    summary="Importar clientes desde archivo Excel (.xlsx) o CSV (.csv) (#46)",
+)
+def import_customers(
+    payload: ImportPartiesFileDto,
+    _current_user: CurrentUserDep,
+    service: SalesServiceDep,
+) -> ImportPartiesResultDto:
+    return service.import_customers(payload)
 
 
 @router.put(

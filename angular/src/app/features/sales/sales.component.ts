@@ -75,6 +75,16 @@ function toIsoDate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
 @Component({
   selector: 'app-sales',
   imports: [
@@ -119,6 +129,7 @@ export class SalesComponent implements OnInit {
   readonly showCustomerForm = signal(false);
   readonly editingCustomerId = signal<string | null>(null);
   customerName = '';
+  customerCity = '';
   customerAddress = '';
   customerPhone = '';
   customerEmail = '';
@@ -127,6 +138,10 @@ export class SalesComponent implements OnInit {
   readonly fiscalProfile = signal<FiscalProfile | null>(null);
 
   readonly showAccountsReceivable = signal(false);
+  readonly showCustomerImport = signal(false);
+  readonly isImportingCustomers = signal(false);
+  selectedCustomerImportFile: File | null = null;
+  updateExistingCustomersOnImport = true;
 
   // Filtros estilo Odoo y Agrupación
   filterSearch = '';
@@ -180,19 +195,20 @@ export class SalesComponent implements OnInit {
       id: c.id,
       name: c.name,
       tax_id: c.tax_id,
-      detail: c.phone || c.address || null,
+      detail: [c.city, c.phone || c.address].filter(Boolean).join(' • ') || null,
     })),
   );
 
   readonly customerSorter = createTableSorter<
     Customer,
-    'name' | 'tax_id' | 'tax_condition' | 'contact' | 'pending_balance'
+    'name' | 'tax_id' | 'tax_condition' | 'city' | 'contact' | 'pending_balance'
   >(
     {
       name: (a, b, f) => compareText(a.name, b.name) * f,
       tax_id: (a, b, f) => compareText(a.tax_id, b.tax_id) * f,
       tax_condition: (a, b, f) =>
         compareText(this.formatTaxCond(a.tax_condition), this.formatTaxCond(b.tax_condition)) * f,
+      city: (a, b, f) => compareText(a.city, b.city) * f,
       contact: (a, b, f) =>
         compareText(a.phone || a.address || a.email, b.phone || b.address || b.email) * f,
       pending_balance: (a, b, f) => compareNumber(a.pending_balance, b.pending_balance) * f,
@@ -714,6 +730,7 @@ export class SalesComponent implements OnInit {
   openNewCustomerForm(): void {
     this.editingCustomerId.set(null);
     this.customerName = '';
+    this.customerCity = '';
     this.customerAddress = '';
     this.customerPhone = '';
     this.customerEmail = '';
@@ -725,6 +742,7 @@ export class SalesComponent implements OnInit {
   openEditCustomerForm(cust: Customer): void {
     this.editingCustomerId.set(cust.id);
     this.customerName = cust.name;
+    this.customerCity = cust.city ?? '';
     this.customerAddress = cust.address ?? '';
     this.customerPhone = cust.phone ?? '';
     this.customerEmail = cust.email ?? '';
@@ -740,6 +758,7 @@ export class SalesComponent implements OnInit {
     }
     const payload = {
       name: cleanName,
+      city: this.customerCity.trim() || null,
       address: this.customerAddress.trim() || null,
       phone: this.customerPhone.trim() || null,
       email: this.customerEmail.trim() || null,
@@ -1305,8 +1324,71 @@ export class SalesComponent implements OnInit {
     return map[status];
   }
 
+  onExportCustomers(format: 'xlsx' | 'csv'): void {
+    this.salesApi.exportCustomers(format).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `clientes_districloud.${format}`;
+        link.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err: unknown) =>
+        this.handleHttpError(err, 'No se pudo exportar el listado de clientes.'),
+    });
+  }
+
+  onCustomerImportFileSelected(event: Event): void {
+    const inputEl = event.target as HTMLInputElement;
+    this.selectedCustomerImportFile =
+      inputEl.files && inputEl.files.length > 0 ? inputEl.files[0] : null;
+  }
+
+  async onSubmitCustomerImport(): Promise<void> {
+    if (!this.selectedCustomerImportFile || this.isImportingCustomers()) {
+      return;
+    }
+    this.isImportingCustomers.set(true);
+    try {
+      const buffer = await this.selectedCustomerImportFile.arrayBuffer();
+      const base64 = arrayBufferToBase64(buffer);
+      this.importCustomersFromBase64(this.selectedCustomerImportFile.name, base64);
+    } catch {
+      this.isImportingCustomers.set(false);
+      this.setFeedback('No se pudo leer el archivo seleccionado.', true);
+    }
+  }
+
+  importCustomersFromBase64(filename: string, contentBase64: string): void {
+    this.isImportingCustomers.set(true);
+    this.salesApi
+      .importCustomers({
+        filename,
+        content_base64: contentBase64,
+        update_existing: this.updateExistingCustomersOnImport,
+      })
+      .subscribe({
+        next: (res) => {
+          this.isImportingCustomers.set(false);
+          this.selectedCustomerImportFile = null;
+          this.showCustomerImport.set(false);
+          this.loadReferenceData();
+          this.setFeedback(
+            `Importación de clientes completada: ${res.created_count} nuevos, ${res.updated_count} actualizados y ${res.skipped_count} omitidos.`,
+            false,
+          );
+        },
+        error: (err: unknown) => {
+          this.isImportingCustomers.set(false);
+          this.handleHttpError(err, 'No se pudo importar el archivo de clientes.');
+        },
+      });
+  }
+
   private mapOrderToInvoice(order: SaleOrder): InvoiceViewerData {
     const cust = this.customers().find((c) => c.id === order.customer_id);
+    const fullAddr = [cust?.address, cust?.city].filter(Boolean).join(', ') || null;
     return {
       id: order.id,
       order_number: order.order_number,
@@ -1318,7 +1400,7 @@ export class SalesComponent implements OnInit {
       counterparty_name: order.customer_name,
       counterparty_tax_id: order.customer_tax_id ?? cust?.tax_id ?? null,
       counterparty_tax_condition: order.customer_tax_condition ?? cust?.tax_condition ?? null,
-      counterparty_address: cust?.address ?? null,
+      counterparty_address: fullAddr,
       counterparty_phone: cust?.phone ?? null,
       account_balance: cust?.pending_balance ?? order.remaining_amount,
       created_at: order.created_at,

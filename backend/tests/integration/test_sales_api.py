@@ -211,7 +211,38 @@ def test_customers_sale_orders_batch_actions_and_filters_end_to_end(
 
     # Cliente sin pedidos activos (o solo con pedidos cancelados de prueba) sí se elimina (204)
     temp_cust = client.post(
-        "/api/v1/customers", headers=headers, json={"name": "Kiosco Temporal"}
+        "/api/v1/customers",
+        headers=headers,
+        json={"name": "Kiosco Temporal", "city": "Concepción del Uruguay"},
     ).json()
+    assert temp_cust["city"] == "Concepción del Uruguay"
     ok_del = client.delete(f"/api/v1/customers/{temp_cust['id']}", headers=headers)
     assert ok_del.status_code == 204
+
+    # Importar clientes desde CSV estilo Odoo (con prefijo AR en CUIT y Ciudad) y exportar Excel/CSV
+    import base64
+
+    csv_customers = (
+        "Nombre,NIF,Responsabilidad AFIP,Ciudad,Calle,Teléfono,Correo electrónico\n"
+        "Kiosco La Plaza,AR20123456786,Responsable Monotributo,Colón,"
+        "12 de Abril 150,3447-400100,plaza@mail.com\n"
+        "Despensa Sur,,Consumidor Final,Gualeguaychú,Urquiza 800,,\n"
+    ).encode()
+    imp_cust = client.post(
+        "/api/v1/customers/import",
+        headers=headers,
+        json={
+            "filename": "clientes_odoo.csv",
+            "content_base64": base64.b64encode(csv_customers).decode("ascii"),
+            "update_existing": True,
+        },
+    )
+    assert imp_cust.status_code == 200
+    assert imp_cust.json()["created_count"] == 2
+
+    exp_cust_csv = client.get("/api/v1/customers/export?format=csv", headers=headers)
+    assert exp_cust_csv.status_code == 200
+    assert "Colón" in exp_cust_csv.content.decode("utf-8-sig")
+    exp_cust_xlsx = client.get("/api/v1/customers/export?format=xlsx", headers=headers)
+    assert exp_cust_xlsx.status_code == 200
+    assert exp_cust_xlsx.content[:2] == b"PK"
