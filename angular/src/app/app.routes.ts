@@ -33,6 +33,12 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
+    path: 'contactos',
+    loadComponent: () =>
+      import('./features/contacts/contacts.component').then((m) => m.ContactsComponent),
+    canActivate: [authGuard],
+  },
+  {
     path: 'promociones',
     loadComponent: () =>
       import('./features/promotions/promotions.component').then((m) => m.PromotionsComponent),

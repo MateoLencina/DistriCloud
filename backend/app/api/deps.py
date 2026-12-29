@@ -6,6 +6,7 @@ from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.application.services.account_service import AccountService
 from app.application.services.auth_service import AuthService
 from app.application.services.cash_service import CashService
 from app.application.services.catalog_service import CatalogService
@@ -21,6 +22,9 @@ from app.domain.entities.user import User
 from app.domain.exceptions import AuthenticationError
 from app.infrastructure.arca.arca_wsfe_gateway import ArcaWsfeGateway
 from app.infrastructure.db.session import get_db_session
+from app.infrastructure.repositories.sqlalchemy_account_repository import (
+    SqlAlchemyCreditNoteRepository,
+)
 from app.infrastructure.repositories.sqlalchemy_cash_repository import (
     SqlAlchemyCashAccountRepository,
     SqlAlchemyCashMovementRepository,
@@ -224,3 +228,23 @@ def get_dashboard_service(session: DbSessionDep) -> DashboardService:
 
 
 DashboardServiceDep = Annotated[DashboardService, Depends(get_dashboard_service)]
+
+
+def get_account_service(session: DbSessionDep) -> AccountService:
+    """Construye AccountService unificando Contactos, Extractos, FIFO y Notas de Crédito (#50)."""
+    return AccountService(
+        customer_repo=SqlAlchemyCustomerRepository(session),
+        sale_order_repo=SqlAlchemySaleOrderRepository(session),
+        supplier_repo=SqlAlchemySupplierRepository(session),
+        purchase_order_repo=SqlAlchemyPurchaseOrderRepository(session),
+        credit_note_repo=SqlAlchemyCreditNoteRepository(session),
+        product_repo=SqlAlchemyProductRepository(session),
+        stock_movement_repo=SqlAlchemyStockMovementRepository(session),
+        cash_account_repo=SqlAlchemyCashAccountRepository(session),
+        cash_movement_repo=SqlAlchemyCashMovementRepository(session),
+        expense_category_repo=SqlAlchemyExpenseCategoryRepository(session),
+        settings_repo=SqlAlchemySystemSettingsRepository(session),
+    )
+
+
+AccountServiceDep = Annotated[AccountService, Depends(get_account_service)]

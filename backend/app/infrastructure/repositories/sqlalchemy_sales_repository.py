@@ -8,6 +8,10 @@ from sqlalchemy.orm import Session
 
 from app.domain.entities.sales import Customer, SaleOrder
 from app.domain.enums import ArgentineInvoiceType, OrderDeliveryStatus
+from app.infrastructure.db.models.account_models import (
+    CreditNoteLineModel,
+    CreditNoteModel,
+)
 from app.infrastructure.db.models.cash_models import CashMovementModel
 from app.infrastructure.db.models.sales_models import (
     CustomerModel,
@@ -70,7 +74,14 @@ class SqlAlchemyCustomerRepository:
                 ),
             )
         )
-        return (self._session.scalar(stmt) or 0) > 0
+        if (self._session.scalar(stmt) or 0) > 0:
+            return True
+        cn_stmt = (
+            select(func.count())
+            .select_from(CreditNoteModel)
+            .where(CreditNoteModel.customer_id == customer_id)
+        )
+        return (self._session.scalar(cn_stmt) or 0) > 0
 
     def delete(self, customer_id: UUID) -> None:
         cancelled_ids = list(
@@ -218,6 +229,20 @@ class SqlAlchemySaleOrderRepository:
             .where(CashMovementModel.sale_order_id == order_id)
             .values(sale_order_id=None)
         )
+        cn_ids = list(
+            self._session.scalars(
+                select(CreditNoteModel.id).where(CreditNoteModel.sale_order_id == order_id)
+            ).all()
+        )
+        if cn_ids:
+            self._session.execute(
+                delete(CreditNoteLineModel).where(
+                    CreditNoteLineModel.credit_note_id.in_(cn_ids)
+                )
+            )
+            self._session.execute(
+                delete(CreditNoteModel).where(CreditNoteModel.id.in_(cn_ids))
+            )
         self._session.execute(
             delete(SaleOrderLineModel).where(SaleOrderLineModel.sale_order_id == order_id)
         )

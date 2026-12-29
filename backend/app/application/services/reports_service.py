@@ -274,10 +274,12 @@ class ReportsService:
         # Excluimos transferencias internas propias para no duplicar ingresos/egresos reales
         real_inflow_types = (
             CashMovementType.CUSTOMER_PAYMENT,
+            CashMovementType.SUPPLIER_REFUND,
             CashMovementType.MANUAL_INCOME,
         )
         real_outflow_types = (
             CashMovementType.SUPPLIER_PAYMENT,
+            CashMovementType.CUSTOMER_REFUND,
             CashMovementType.OPERATING_EXPENSE,
         )
 

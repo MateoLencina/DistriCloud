@@ -57,7 +57,12 @@ export interface AdjustStockRequest {
 export interface StockMovement {
   id: string;
   product_id: string;
-  movement_type: 'PURCHASE_DELIVERY' | 'SALE_DELIVERY' | 'MANUAL_ADJUSTMENT';
+  movement_type:
+    | 'PURCHASE_DELIVERY'
+    | 'SALE_DELIVERY'
+    | 'SALE_RETURN'
+    | 'PURCHASE_RETURN'
+    | 'MANUAL_ADJUSTMENT';
   quantity_delta: number;
   resulting_stock: number;
   created_by_id: string;

@@ -13,6 +13,7 @@ const ROUTE_BY_KEY: Record<string, string> = {
   'catalog-stock': '/catalogo',
   purchases: '/compras',
   sales: '/ventas',
+  'contacts-accounts': '/contactos',
   promotions: '/promociones',
   'cash-expenses': '/cajas',
   reports: '/informes',
@@ -360,6 +361,13 @@ export class DashboardComponent implements OnInit {
       name: 'Pedidos de Venta y Cta. Cte.',
       description: 'Ventas a clientes: Confirmado → Entregado (-Stock), cobros y cuenta corriente.',
       route: '/ventas',
+      status: 'Activo',
+    },
+    {
+      key: 'contacts-accounts',
+      name: 'Contactos y Ctas. Ctes.',
+      description: 'Directorio 360°, extractos imprimibles, cobros/pagos FIFO y devoluciones.',
+      route: '/contactos',
       status: 'Activo',
     },
     {

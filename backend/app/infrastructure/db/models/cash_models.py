@@ -118,6 +118,18 @@ class CashMovementModel(Base):
         index=True,
         nullable=True,
     )
+    customer_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("customers.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    supplier_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("suppliers.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_by_id: Mapped[UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -140,6 +152,8 @@ class CashMovementModel(Base):
             expense_category_id=self.expense_category_id,
             purchase_order_id=self.purchase_order_id,
             sale_order_id=self.sale_order_id,
+            customer_id=self.customer_id,
+            supplier_id=self.supplier_id,
             description=self.description,
             created_by_id=self.created_by_id,
             occurred_at=_ensure_utc(self.occurred_at),
@@ -156,6 +170,8 @@ class CashMovementModel(Base):
             expense_category_id=entity.expense_category_id,
             purchase_order_id=entity.purchase_order_id,
             sale_order_id=entity.sale_order_id,
+            customer_id=entity.customer_id,
+            supplier_id=entity.supplier_id,
             description=entity.description,
             created_by_id=entity.created_by_id,
             occurred_at=entity.occurred_at,

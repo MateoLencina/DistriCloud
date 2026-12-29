@@ -1308,3 +1308,33 @@ tfoot.erp-table-foot td {
   color: #fcd34d;
   border-color: rgba(245, 158, 11, 0.35);
 }
+
+/* Extracto Cronológico Imprimible de Cuenta Corriente (#50) */
+.statement-sheet {
+  background: var(--dc-surface);
+  border: 1px solid var(--dc-border);
+  border-top: 4px solid var(--dc-topbar-bg);
+  border-radius: var(--dc-radius);
+  padding: 1.25rem 1.35rem;
+}
+
+.statement-doc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding-bottom: 0.9rem;
+  margin-bottom: 0.9rem;
+  border-bottom: 1px solid var(--dc-border);
+}
+
+@media print {
+  .statement-sheet {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+    padding: 0.5rem !important;
+  }
+}
