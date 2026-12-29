@@ -1,23 +1,35 @@
 :root {
-  --dc-topbar-bg: #5c3b58;
+  --dc-topbar-bg: #714b67;
+  --dc-topbar-bg-hover: #5d3d54;
   --dc-topbar-text: #ffffff;
   --dc-accent: #017e84;
-  --dc-bg: #f6f7f9;
+  --dc-accent-hover: #016368;
+  --dc-bg: #f8f9fa;
   --dc-surface: #ffffff;
-  --dc-border: #e2e8f0;
-  --dc-text: #1e293b;
-  --dc-muted: #64748b;
-  --dc-purchase: #2563eb;
-  --dc-sale: #059669;
+  --dc-surface-subtle: #f1f3f5;
+  --dc-table-head-bg: #f8f9fa;
+  --dc-border: #dee2e6;
+  --dc-border-strong: #ced4da;
+  --dc-text: #212529;
+  --dc-muted: #6c757d;
+  --dc-purchase: #1d4ed8;
+  --dc-sale: #047857;
+  --dc-radius: 6px;
+  --dc-radius-sm: 4px;
 }
 
 [data-theme='dark'] {
-  --dc-topbar-bg: #2c1d2b;
+  --dc-topbar-bg: #2a1b27;
+  --dc-topbar-bg-hover: #3b2637;
   --dc-topbar-text: #f8fafc;
   --dc-accent: #14b8a6;
+  --dc-accent-hover: #0d9488;
   --dc-bg: #0f172a;
   --dc-surface: #1e293b;
+  --dc-surface-subtle: #162032;
+  --dc-table-head-bg: #162032;
   --dc-border: #334155;
+  --dc-border-strong: #475569;
   --dc-text: #f1f5f9;
   --dc-muted: #94a3b8;
   --dc-purchase: #3b82f6;
@@ -29,22 +41,185 @@
   box-sizing: border-box;
 }
 
+html {
+  font-size: 14px;
+}
+
 body {
   margin: 0;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 1rem;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
   background-color: var(--dc-bg);
   color: var(--dc-text);
+}
+
+/* Sistema visual corporativo inspirado en Odoo 20 Enterprise (#48) */
+.erp-table,
+.num,
+.kpi-value,
+.total-preview,
+.account-balance,
+.receivable-box,
+.debt-box,
+.total-box,
+.order-num-code {
+  font-variant-numeric: tabular-nums;
+}
+
+.action-bar {
+  background: var(--dc-surface);
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius);
+  padding: 0.9rem 1.15rem;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.panel-card,
+.account-card,
+.kpi-card {
+  border-radius: var(--dc-radius) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+input:not([type='checkbox']):not([type='radio']),
+select,
+textarea {
+  border-radius: var(--dc-radius-sm);
+  color: var(--dc-text);
+  background-color: var(--dc-surface);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+input:not([type='checkbox']):not([type='radio']):focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--dc-topbar-bg);
+  box-shadow: 0 0 0 2px rgba(113, 75, 103, 0.16);
+}
+
+.btn-primary,
+.btn-secondary,
+.btn-mini {
+  border-radius: var(--dc-radius-sm) !important;
+  letter-spacing: 0.01em;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.btn-primary {
+  background-color: var(--dc-topbar-bg);
+  color: #ffffff;
+  border: 1px solid transparent;
+  padding: 0.48rem 0.85rem;
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.btn-secondary {
+  background-color: var(--dc-surface);
+  color: var(--dc-text);
+  border: 1px solid var(--dc-border);
+  padding: 0.48rem 0.85rem;
+  font-weight: 600;
+  font-size: 0.85rem;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.erp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+.erp-table th,
+.erp-table td {
+  padding: 0.52rem 0.48rem;
+  border-bottom: 1px solid var(--dc-border);
+  text-align: left;
+}
+
+.erp-table .num {
+  text-align: right;
+}
+
+.badge {
+  display: inline-block;
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.badge.delivered {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.badge.partial {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--dc-topbar-bg-hover);
+}
+
+.btn-secondary:hover:not(:disabled),
+.btn-mini:hover:not(:disabled) {
+  background-color: var(--dc-surface-subtle);
+}
+
+.erp-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background-color: var(--dc-table-head-bg);
+  border-bottom: 2px solid var(--dc-border) !important;
+  font-size: 0.76rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--dc-muted);
+}
+
+.erp-table tbody tr:hover {
+  background-color: rgba(113, 75, 103, 0.035);
+}
+
+[data-theme='dark'] .erp-table tbody tr:hover {
+  background-color: rgba(148, 163, 184, 0.08);
+}
+
+tfoot.erp-table-foot td {
+  background-color: var(--dc-surface-subtle);
+  border-top: 2px solid var(--dc-border-strong) !important;
+  border-bottom: 1px solid var(--dc-border);
+  padding: 0.62rem 0.5rem !important;
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: var(--dc-text);
+}
+
+.badge {
+  border-radius: 4px !important;
+  font-size: 0.73rem !important;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  padding: 0.16rem 0.48rem !important;
 }
 
 /* Barra de filtros y agrupación estilo Odoo compartida por Ventas y Compras */
 .odoo-filter-shell {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  padding: 0.9rem;
-  background: #f8fafc;
+  gap: 0.7rem;
+  padding: 0.85rem;
+  background: var(--dc-surface-subtle);
   border: 1px solid var(--dc-border);
-  border-radius: 9px;
+  border-radius: var(--dc-radius);
   margin-top: 0.75rem;
 }
 
@@ -69,12 +244,12 @@ body {
 }
 
 .chip-btn {
-  padding: 0.34rem 0.68rem;
+  padding: 0.32rem 0.65rem;
   font-size: 0.78rem;
   font-weight: 600;
-  border-radius: 999px;
+  border-radius: var(--dc-radius-sm);
   border: 1px solid var(--dc-border);
-  background: #ffffff;
+  background: var(--dc-surface);
   color: var(--dc-text);
   cursor: pointer;
 }

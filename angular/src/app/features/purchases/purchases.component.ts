@@ -276,6 +276,18 @@ export class PurchasesComponent implements OnInit {
       this.selectedOrders().every((o) => o.delivery_status !== 'CANCELLED'),
   );
 
+  readonly visibleOrdersTotal = computed(() =>
+    this.orders().reduce((acc, o) => acc + Number(o.total_amount), 0),
+  );
+
+  readonly visibleOrdersPaid = computed(() =>
+    this.orders().reduce((acc, o) => acc + Number(o.paid_amount), 0),
+  );
+
+  readonly visibleOrdersRemaining = computed(() =>
+    this.orders().reduce((acc, o) => acc + Number(o.remaining_amount), 0),
+  );
+
   readonly orderGroups = computed<PurchaseOrderGroup[]>(() => {
     const list = this.orderSorter.sort(this.orders());
     const mode = this.groupBy();

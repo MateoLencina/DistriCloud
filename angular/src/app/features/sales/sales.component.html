@@ -1135,6 +1135,26 @@
             }
           }
         </tbody>
+        @if (orders().length > 0) {
+          <tfoot class="erp-table-foot">
+            <tr>
+              <td colspan="6">
+                Total listado ({{ orders().length }}
+                {{ orders().length === 1 ? 'pedido' : 'pedidos' }})
+              </td>
+              <td class="num">
+                {{ visibleOrdersTotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td class="num">
+                {{ visibleOrdersPaid() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td class="num" [class.debt-text]="visibleOrdersRemaining() > 0">
+                {{ visibleOrdersRemaining() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td></td>
+            </tr>
+          </tfoot>
+        }
       </table>
     </div>
   </section>
