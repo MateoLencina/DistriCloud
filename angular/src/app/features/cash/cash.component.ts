@@ -297,6 +297,8 @@ export class CashComponent implements OnInit {
       INTERNAL_TRANSFER_OUT: 'Transf. Enviada',
       CUSTOMER_PAYMENT: 'Cobro Venta',
       SUPPLIER_PAYMENT: 'Gasto Compra Mercadería',
+      CUSTOMER_REFUND: 'Reembolso Devolución Cliente',
+      SUPPLIER_REFUND: 'Reintegro Devolución Proveedor',
     };
     return labels[type];
   }

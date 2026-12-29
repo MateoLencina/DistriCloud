@@ -13,7 +13,16 @@ export interface AppLauncherItem {
   route: string;
   exact?: boolean;
   accent: string;
-  icon: 'dashboard' | 'catalog' | 'purchases' | 'sales' | 'promos' | 'cash' | 'reports' | 'settings';
+  icon:
+    | 'dashboard'
+    | 'catalog'
+    | 'purchases'
+    | 'sales'
+    | 'contacts'
+    | 'promos'
+    | 'cash'
+    | 'reports'
+    | 'settings';
 }
 
 @Component({
@@ -62,6 +71,13 @@ export class App implements OnInit {
       route: '/ventas',
       accent: '#047857',
       icon: 'sales',
+    },
+    {
+      label: 'Contactos y Ctas. Ctes.',
+      subtitle: 'Extractos 360°, FIFO y devoluciones',
+      route: '/contactos',
+      accent: '#0284c7',
+      icon: 'contacts',
     },
     {
       label: 'Promos y Ofertas',

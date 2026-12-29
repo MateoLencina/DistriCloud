@@ -1,0 +1,821 @@
+<div class="contacts-page">
+  <header class="action-bar no-print">
+    <div>
+      <span class="module-tag">Módulo Contactos y Cuentas Corrientes</span>
+      <h1>Directorio 360°, Extractos FIFO y Devoluciones</h1>
+      <p class="subtitle">
+        Estado de cuenta cronológico imprimible por cliente o proveedor, cobros/pagos globales a
+        cuenta con imputación FIFO y Notas de Crédito con reingreso a stock.
+      </p>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" class="btn-secondary" (click)="toggleCreditNotesHistory()">
+        {{ showCreditNotesPanel() ? 'Ocultar Notas de Crédito' : 'Notas de Crédito (' + overview().credit_notes_count + ')' }}
+      </button>
+      <button type="button" class="btn-primary" (click)="openNewCreditNoteModal()">
+        + Devolución / Nota de Crédito
+      </button>
+    </div>
+  </header>
+
+  @if (feedback(); as msg) {
+    <div class="feedback-banner no-print" [class.error]="msg.isError" role="status">
+      <span>{{ msg.text }}</span>
+      <button type="button" class="btn-link" (click)="feedback.set(null)">✕</button>
+    </div>
+  }
+
+  <section class="kpi-strip no-print" aria-label="Saldos consolidados de cuentas corrientes">
+    <div class="mini-kpi sale-kpi">
+      <span>Total a Cobrar (Clientes)</span>
+      <strong>{{ totalReceivableNum() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+      <small>{{ overview().customers_with_debt_count }} clientes con saldo pendiente</small>
+    </div>
+
+    <div class="mini-kpi purchase-kpi">
+      <span>Total a Pagar (Proveedores)</span>
+      <strong>{{ totalPayableNum() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+      <small>{{ overview().suppliers_with_debt_count }} proveedores con boletas abiertas</small>
+    </div>
+
+    <div class="mini-kpi teal-kpi">
+      <span>Posición Comercial Neta</span>
+      <strong
+        [class.favor-text]="totalReceivableNum() - totalPayableNum() >= 0"
+        [class.debt-text]="totalReceivableNum() - totalPayableNum() < 0"
+      >
+        {{ totalReceivableNum() - totalPayableNum() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+      </strong>
+      <small>{{ overview().credit_notes_count }} devoluciones / notas de crédito registradas</small>
+    </div>
+  </section>
+
+  @if (activeStatement(); as stmt) {
+    <section class="statement-sheet" aria-label="Extracto de cuenta corriente">
+      <div class="stmt-toolbar no-print" style="margin-bottom: 0.9rem">
+        <div class="inline-controls">
+          <label style="font-size: 0.8rem; font-weight: 600">
+            Desde:
+            <input type="date" [(ngModel)]="statementStartDate" (change)="refreshActiveStatement()" />
+          </label>
+          <label style="font-size: 0.8rem; font-weight: 600">
+            Hasta:
+            <input type="date" [(ngModel)]="statementEndDate" (change)="refreshActiveStatement()" />
+          </label>
+          @if (statementStartDate || statementEndDate) {
+            <button type="button" class="btn-mini" (click)="clearStatementDates()">
+              Ver todo el historial
+            </button>
+          }
+        </div>
+
+        <div class="inline-controls">
+          <button type="button" class="btn-primary" (click)="openFifoModalFromStatement(stmt)">
+            {{ stmt.party_type === 'CUSTOMER' ? 'Cobrar a Cuenta (FIFO)' : 'Pagar a Cuenta (FIFO)' }}
+          </button>
+          <button
+            type="button"
+            class="btn-secondary"
+            (click)="openNewCreditNoteModal({ partyId: stmt.party_id, partyType: stmt.party_type })"
+          >
+            + Devolución / NC
+          </button>
+          <button type="button" class="btn-secondary" (click)="copyStatementWhatsApp()">
+            Copiar para WhatsApp
+          </button>
+          <button type="button" class="btn-secondary" (click)="printStatement()">
+            Imprimir Extracto / PDF
+          </button>
+          <button type="button" class="btn-mini" (click)="activeStatement.set(null)">
+            Cerrar Extracto
+          </button>
+        </div>
+      </div>
+
+      <div class="statement-doc-head">
+        <div>
+          <span class="module-tag">
+            Extracto de Cuenta Corriente • {{ stmt.company_name }}
+          </span>
+          <h2>
+            {{ stmt.party_name }}
+            <span
+              class="party-pill"
+              [class.customer]="stmt.party_type === 'CUSTOMER'"
+              [class.supplier]="stmt.party_type === 'SUPPLIER'"
+              style="margin-left: 0.45rem; vertical-align: middle"
+            >
+              {{ stmt.party_type === 'CUSTOMER' ? 'Cliente' : 'Proveedor' }}
+            </span>
+          </h2>
+          <p class="subtitle">
+            CUIT/DNI: {{ stmt.tax_id || 'No informado' }} • IVA:
+            {{ formatTaxCond(stmt.tax_condition) }}
+            @if (stmt.city) {
+              • Ciudad: {{ stmt.city }}
+            }
+            @if (stmt.phone) {
+              • Tel: {{ stmt.phone }}
+            }
+          </p>
+        </div>
+
+        <div style="text-align: right; font-size: 0.82rem; color: var(--dc-muted)">
+          <div>
+            Período:
+            <strong>
+              {{ stmt.start_date || 'Inicio' }} al {{ stmt.end_date || 'Hoy' }}
+            </strong>
+          </div>
+          <div>
+            Pedidos activos: <strong>{{ stmt.orders_count }}</strong> ({{ stmt.open_orders_count }}
+            con saldo)
+          </div>
+        </div>
+      </div>
+
+      <div class="stmt-summary-grid">
+        <div class="stmt-box">
+          <span>Saldo Anterior</span>
+          <strong>{{ stmt.opening_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+        </div>
+        <div class="stmt-box">
+          <span>Total Debe (Comprobantes)</span>
+          <strong>{{ stmt.total_debit | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+        </div>
+        <div class="stmt-box">
+          <span>Total Haber (Pagos y NC)</span>
+          <strong>{{ stmt.total_credit | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+        </div>
+        <div class="stmt-box">
+          <span>Saldo Final Actual</span>
+          <strong
+            [class.debt-text]="num(stmt.closing_balance) > 0"
+            [class.favor-text]="num(stmt.closing_balance) < 0"
+          >
+            {{ stmt.closing_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+          </strong>
+        </div>
+      </div>
+
+      <div class="table-wrapper">
+        <table class="erp-table">
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Tipo</th>
+              <th>Referencia</th>
+              <th>Concepto / Detalle</th>
+              <th class="num">Debe (+)</th>
+              <th class="num">Haber (-)</th>
+              <th class="num">Saldo Acumulado</th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (stmt.start_date || num(stmt.opening_balance) !== 0) {
+              <tr>
+                <td>{{ stmt.start_date || '—' }}</td>
+                <td><span class="badge">Apertura</span></td>
+                <td class="strong">SALDO ANT.</td>
+                <td>Saldo acumulado previo al período consultado</td>
+                <td class="num">—</td>
+                <td class="num">—</td>
+                <td class="num strong">
+                  {{ stmt.opening_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </td>
+              </tr>
+            }
+            @if (stmt.entries.length === 0) {
+              <tr>
+                <td colspan="7" class="empty-hint">
+                  No se registran movimientos en cuenta corriente para este período.
+                </td>
+              </tr>
+            }
+            @for (row of stmt.entries; track $index) {
+              <tr>
+                <td>{{ row.occurred_at | date: 'dd/MM/yyyy HH:mm' }}</td>
+                <td>
+                  <span
+                    class="badge"
+                    [class.delivered]="row.entry_type === 'PAYMENT' || row.entry_type === 'ADVANCE'"
+                    [class.partial]="row.entry_type === 'CREDIT_NOTE'"
+                  >
+                    {{ entryTypeLabel(row.entry_type) }}
+                  </span>
+                </td>
+                <td><span class="order-num-code">{{ row.reference }}</span></td>
+                <td>{{ row.description }}</td>
+                <td class="num">
+                  {{
+                    num(row.debit) > 0
+                      ? (row.debit | currency: 'ARS' : 'symbol-narrow' : '1.2-2')
+                      : '—'
+                  }}
+                </td>
+                <td class="num">
+                  {{
+                    num(row.credit) > 0
+                      ? (row.credit | currency: 'ARS' : 'symbol-narrow' : '1.2-2')
+                      : '—'
+                  }}
+                </td>
+                <td
+                  class="num strong"
+                  [class.debt-text]="num(row.running_balance) > 0"
+                  [class.favor-text]="num(row.running_balance) < 0"
+                >
+                  {{ row.running_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </td>
+              </tr>
+            }
+          </tbody>
+          <tfoot class="erp-table-foot">
+            <tr>
+              <td colspan="4">Totales del Extracto ({{ stmt.entries.length }} movimientos)</td>
+              <td class="num">
+                {{ stmt.total_debit | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td class="num">
+                {{ stmt.total_credit | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td
+                class="num"
+                [class.debt-text]="num(stmt.closing_balance) > 0"
+                [class.favor-text]="num(stmt.closing_balance) < 0"
+              >
+                {{ stmt.closing_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  }
+
+  @if (showCreditNotesPanel()) {
+    <section class="panel-card no-print">
+      <div class="panel-top">
+        <h2>Historial de Devoluciones y Notas de Crédito</h2>
+        <button type="button" class="btn-mini" (click)="showCreditNotesPanel.set(false)">
+          Cerrar
+        </button>
+      </div>
+      <div class="table-wrapper">
+        <table class="erp-table">
+          <thead>
+            <tr>
+              <th>Número</th>
+              <th>Fecha</th>
+              <th>Tipo</th>
+              <th>Contacto</th>
+              <th>Comprobante Asoc.</th>
+              <th>Stock</th>
+              <th>Liquidación</th>
+              <th>Motivo</th>
+              <th class="num">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (creditNotes().length === 0) {
+              <tr>
+                <td colspan="9" class="empty-hint">
+                  Aún no hay devoluciones ni notas de crédito registradas.
+                </td>
+              </tr>
+            }
+            @for (cn of creditNotes(); track cn.id) {
+              <tr>
+                <td><span class="order-num-code">{{ cn.credit_note_number }}</span></td>
+                <td>{{ cn.created_at | date: 'dd/MM/yyyy HH:mm' }}</td>
+                <td>
+                  <span
+                    class="party-pill"
+                    [class.customer]="cn.order_type === 'SALE'"
+                    [class.supplier]="cn.order_type === 'PURCHASE'"
+                  >
+                    {{ cn.order_type === 'SALE' ? 'Venta' : 'Compra' }}
+                  </span>
+                </td>
+                <td class="strong">{{ cn.party_name }}</td>
+                <td>{{ cn.related_order_number || 'Directa' }}</td>
+                <td>{{ cn.restock_items ? 'Impactó Kardex' : 'Sin mov. stock' }}</td>
+                <td>
+                  {{ cn.settlement_mode === 'ACCOUNT_CREDIT' ? 'Cuenta Corriente' : 'Reembolso Caja' }}
+                </td>
+                <td>{{ cn.reason || '—' }}</td>
+                <td class="num strong">
+                  {{ cn.total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  <section class="panel-card no-print">
+    <div class="panel-top">
+      <h2>Directorio Unificado de Clientes y Proveedores ({{ overview().items.length }})</h2>
+      <button type="button" class="btn-secondary" (click)="loadDirectory()">Actualizar</button>
+    </div>
+
+    <div class="odoo-filter-shell">
+      <div class="odoo-search-row">
+        <input
+          type="text"
+          class="odoo-search-input"
+          [(ngModel)]="filterSearch"
+          (keyup.enter)="loadDirectory()"
+          placeholder="Buscar contacto por nombre, CUIT/DNI, ciudad o teléfono..."
+        />
+        <button type="button" class="btn-secondary" (click)="loadDirectory()">Buscar</button>
+
+        <div class="preset-chips">
+          <button
+            type="button"
+            class="chip-btn"
+            [class.active]="filterPartyType() === 'ALL'"
+            (click)="setPartyTypeFilter('ALL')"
+          >
+            Todos
+          </button>
+          <button
+            type="button"
+            class="chip-btn"
+            [class.active]="filterPartyType() === 'CUSTOMER'"
+            (click)="setPartyTypeFilter('CUSTOMER')"
+          >
+            Clientes
+          </button>
+          <button
+            type="button"
+            class="chip-btn"
+            [class.active]="filterPartyType() === 'SUPPLIER'"
+            (click)="setPartyTypeFilter('SUPPLIER')"
+          >
+            Proveedores
+          </button>
+          <button
+            type="button"
+            class="chip-btn"
+            [class.active]="onlyWithBalance()"
+            (click)="toggleOnlyWithBalance()"
+          >
+            Con Saldo Pendiente
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="table-wrapper">
+      <table class="erp-table">
+        <thead>
+          <tr>
+            <th class="th-sortable" [attr.aria-sort]="directorySorter.ariaSort('name')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="directorySorter.isActive('name')"
+                (click)="directorySorter.toggle('name')"
+              >
+                <span>Contacto</span>
+                <span class="sort-arrow">{{ directorySorter.icon('name') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="directorySorter.ariaSort('party_type')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="directorySorter.isActive('party_type')"
+                (click)="directorySorter.toggle('party_type')"
+              >
+                <span>Rol</span>
+                <span class="sort-arrow">{{ directorySorter.icon('party_type') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="directorySorter.ariaSort('city')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="directorySorter.isActive('city')"
+                (click)="directorySorter.toggle('city')"
+              >
+                <span>Ciudad</span>
+                <span class="sort-arrow">{{ directorySorter.icon('city') }}</span>
+              </button>
+            </th>
+            <th class="th-sortable" [attr.aria-sort]="directorySorter.ariaSort('tax_id')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="directorySorter.isActive('tax_id')"
+                (click)="directorySorter.toggle('tax_id')"
+              >
+                <span>CUIT / Teléfono</span>
+                <span class="sort-arrow">{{ directorySorter.icon('tax_id') }}</span>
+              </button>
+            </th>
+            <th class="num th-sortable" [attr.aria-sort]="directorySorter.ariaSort('orders_count')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="directorySorter.isActive('orders_count')"
+                (click)="directorySorter.toggle('orders_count')"
+              >
+                <span>Abiertos / Total</span>
+                <span class="sort-arrow">{{ directorySorter.icon('orders_count') }}</span>
+              </button>
+            </th>
+            <th class="num th-sortable" [attr.aria-sort]="directorySorter.ariaSort('total_billed')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="directorySorter.isActive('total_billed')"
+                (click)="directorySorter.toggle('total_billed')"
+              >
+                <span>Facturado</span>
+                <span class="sort-arrow">{{ directorySorter.icon('total_billed') }}</span>
+              </button>
+            </th>
+            <th class="num th-sortable" [attr.aria-sort]="directorySorter.ariaSort('net_balance')">
+              <button
+                type="button"
+                class="sort-btn"
+                [class.active]="directorySorter.isActive('net_balance')"
+                (click)="directorySorter.toggle('net_balance')"
+              >
+                <span>Saldo Neto</span>
+                <span class="sort-arrow">{{ directorySorter.icon('net_balance') }}</span>
+              </button>
+            </th>
+            <th class="num">Operaciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @if (sortedDirectoryItems().length === 0) {
+            <tr>
+              <td colspan="8" class="empty-hint">
+                No se encontraron contactos para los filtros seleccionados.
+              </td>
+            </tr>
+          }
+          @for (item of sortedDirectoryItems(); track item.party_id) {
+            <tr>
+              <td class="strong">{{ item.name }}</td>
+              <td>
+                <span
+                  class="party-pill"
+                  [class.customer]="item.party_type === 'CUSTOMER'"
+                  [class.supplier]="item.party_type === 'SUPPLIER'"
+                >
+                  {{ item.party_type === 'CUSTOMER' ? 'Cliente' : 'Proveedor' }}
+                </span>
+              </td>
+              <td>{{ item.city || '—' }}</td>
+              <td>{{ item.tax_id || item.phone || '—' }}</td>
+              <td class="num">{{ item.open_orders_count }} / {{ item.orders_count }}</td>
+              <td class="num">
+                {{ item.total_billed | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td
+                class="num strong"
+                [class.debt-text]="num(item.net_balance) > 0"
+                [class.favor-text]="num(item.net_balance) < 0"
+              >
+                {{ item.net_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                @if (num(item.net_balance) < 0) {
+                  <small style="display: block; font-size: 0.7rem">A favor</small>
+                }
+              </td>
+              <td class="num">
+                <div class="row-actions" style="justify-content: flex-end">
+                  <button type="button" class="btn-mini" (click)="openStatement(item)">
+                    Extracto 360°
+                  </button>
+                  <button type="button" class="btn-mini" (click)="openFifoModalForItem(item)">
+                    {{ item.party_type === 'CUSTOMER' ? 'Cobro FIFO' : 'Pago FIFO' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-mini"
+                    (click)="openNewCreditNoteModal({ partyId: item.party_id, partyType: item.party_type })"
+                  >
+                    Devolución
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  @if (fifoModalOpen() && fifoTargetParty(); as target) {
+    <div class="erp-modal-backdrop no-print" (click)="$event.target === $event.currentTarget && !isSubmitting() && fifoModalOpen.set(false)">
+      <section class="erp-modal-card payment-modal-card" role="dialog" aria-modal="true">
+        <div class="panel-top">
+          <h2>
+            {{ target.type === 'CUSTOMER' ? 'Cobro a Cuenta (FIFO)' : 'Pago a Cuenta (FIFO)' }} —
+            {{ target.name }}
+          </h2>
+          <button
+            type="button"
+            class="btn-link"
+            [disabled]="isSubmitting()"
+            (click)="fifoModalOpen.set(false)"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="payment-summary-box">
+          <span>Deuda pendiente en pedidos abiertos:</span>
+          <strong class="debt-text">
+            {{ target.pendingDebt | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+          </strong>
+        </div>
+
+        <div class="payment-modal-fields">
+          <div class="field">
+            <label for="fifo_acc">Caja / Cuenta *</label>
+            <select id="fifo_acc" [(ngModel)]="fifoCashAccountId">
+              @for (acc of activeCashAccounts(); track acc.id) {
+                <option [value]="acc.id">
+                  {{ acc.name }} ({{ acc.current_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }})
+                </option>
+              }
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="fifo_amt">Importe global entregado ($) *</label>
+            <input
+              id="fifo_amt"
+              type="number"
+              min="0.01"
+              step="0.01"
+              [ngModel]="fifoAmount()"
+              (ngModelChange)="fifoAmount.set($event)"
+            />
+          </div>
+
+          <div class="field">
+            <label for="fifo_desc">Detalle / Recibo (opcional)</label>
+            <input
+              id="fifo_desc"
+              type="text"
+              [(ngModel)]="fifoDescription"
+              placeholder="Ej. Entrega efectivo / Transferencia a cuenta"
+            />
+          </div>
+        </div>
+
+        <div class="fifo-preview-box">
+          <strong>Simulación de imputación automática FIFO (del más antiguo al más nuevo):</strong>
+          @if (fifoSimulation().slices.length === 0 && fifoSimulation().advanceExcess <= 0) {
+            <p style="margin: 0.35rem 0 0" class="muted">
+              Ingresá un monto mayor a cero para previsualizar qué comprobantes se cancelarán.
+            </p>
+          } @else {
+            <ul style="margin: 0.45rem 0 0; padding-left: 1.15rem">
+              @for (sl of fifoSimulation().slices; track sl.order_number) {
+                <li>
+                  <strong>{{ sl.order_number }}</strong>: aplica
+                  {{ sl.will_apply | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }} →
+                  {{
+                    sl.remaining_after === 0
+                      ? 'Queda Cancelado ($0.00)'
+                      : 'Resta ' + (sl.remaining_after | currency: 'ARS' : 'symbol-narrow' : '1.2-2')
+                  }}
+                </li>
+              }
+              @if (fifoSimulation().advanceExcess > 0) {
+                <li class="favor-text">
+                  Anticipo / Saldo a favor sin pedido asociado:
+                  {{ fifoSimulation().advanceExcess | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </li>
+              }
+            </ul>
+          }
+        </div>
+
+        <div class="erp-modal-footer">
+          <button
+            type="button"
+            class="btn-secondary"
+            [disabled]="isSubmitting()"
+            (click)="fifoModalOpen.set(false)"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            class="btn-primary"
+            [disabled]="isSubmitting() || fifoAmount() <= 0 || !fifoCashAccountId"
+            (click)="submitFifoPayment()"
+          >
+            {{ isSubmitting() ? 'Imputando...' : 'Confirmar Imputación FIFO' }}
+          </button>
+        </div>
+      </section>
+    </div>
+  }
+
+  @if (creditNoteModalOpen()) {
+    <div class="erp-modal-backdrop no-print" (click)="$event.target === $event.currentTarget && !isSubmitting() && creditNoteModalOpen.set(false)">
+      <section class="erp-modal-card" style="max-width: 920px" role="dialog" aria-modal="true">
+        <div class="panel-top">
+          <h2>Emitir Devolución de Mercadería / Nota de Crédito</h2>
+          <button
+            type="button"
+            class="btn-link"
+            [disabled]="isSubmitting()"
+            (click)="creditNoteModalOpen.set(false)"
+          >
+            ✕ Cerrar
+          </button>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="cn_kind">Tipo de Operación *</label>
+            <select
+              id="cn_kind"
+              [ngModel]="cnOrderType()"
+              (ngModelChange)="onCreditNoteTypeChange($event)"
+            >
+              <option value="SALE">Devolución de Cliente (Nota de Crédito Venta)</option>
+              <option value="PURCHASE">Devolución a Proveedor (Nota de Crédito Compra)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label>{{ cnOrderType() === 'SALE' ? 'Cliente *' : 'Proveedor *' }}</label>
+            <app-party-autocomplete
+              [items]="cnPartyOptions()"
+              [selectedId]="cnPartyId()"
+              [placeholder]="
+                cnOrderType() === 'SALE'
+                  ? 'Buscar cliente por nombre o CUIT...'
+                  : 'Buscar proveedor por nombre o CUIT...'
+              "
+              (itemSelected)="onCreditNotePartySelected($event)"
+            />
+          </div>
+
+          <div class="field">
+            <label for="cn_order">Pedido Asociado (opcional, precarga renglones)</label>
+            <select
+              id="cn_order"
+              [ngModel]="cnRelatedOrderId()"
+              (ngModelChange)="onRelatedOrderChange($event)"
+            >
+              <option value="">Sin pedido específico (imputación general)</option>
+              @for (ord of cnPartyOrders(); track ord.order_id) {
+                <option [value]="ord.order_id">
+                  {{ ord.order_number }} — Total: ${{ ord.total_amount }} (Pendiente: ${{
+                    ord.remaining_amount
+                  }})
+                </option>
+              }
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="cn_settle">Aplicación Financiera *</label>
+            <select id="cn_settle" [(ngModel)]="cnSettlementMode">
+              <option value="ACCOUNT_CREDIT">
+                Descontar de Cuenta Corriente / Dejar saldo a favor
+              </option>
+              <option value="CASH_REFUND">
+                {{
+                  cnOrderType() === 'SALE'
+                    ? 'Devolver dinero en efectivo / transferencia (-Caja)'
+                    : 'Recibir reintegro en efectivo / transferencia (+Caja)'
+                }}
+              </option>
+            </select>
+          </div>
+
+          @if (cnSettlementMode === 'CASH_REFUND') {
+            <div class="field">
+              <label for="cn_cash_acc">Caja / Cuenta *</label>
+              <select id="cn_cash_acc" [(ngModel)]="cnCashAccountId">
+                @for (acc of activeCashAccounts(); track acc.id) {
+                  <option [value]="acc.id">{{ acc.name }}</option>
+                }
+              </select>
+            </div>
+          }
+
+          <div class="field">
+            <label for="cn_reason">Motivo de la devolución</label>
+            <input
+              id="cn_reason"
+              type="text"
+              [(ngModel)]="cnReason"
+              placeholder="Ej. Mercadería devuelta en reparto / Envase dañado"
+            />
+          </div>
+        </div>
+
+        <label style="display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.65rem">
+          <input type="checkbox" [(ngModel)]="cnRestockItems" />
+          {{
+            cnOrderType() === 'SALE'
+              ? 'Reingresar unidades devueltas al Stock en Depósito (+Kardex)'
+              : 'Descontar unidades devueltas al proveedor del Stock (-Kardex)'
+          }}
+        </label>
+
+        <table class="erp-table">
+          <thead>
+            <tr>
+              <th style="width: 48%">Producto</th>
+              <th class="num">Cantidad Devuelta</th>
+              <th class="num">Importe Unitario ($)</th>
+              <th class="num">Subtotal</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (ln of cnLines(); track $index) {
+              <tr>
+                <td>
+                  <app-product-autocomplete
+                    [products]="products()"
+                    [selectedProductId]="ln.product_id"
+                    [priceMode]="cnOrderType() === 'SALE' ? 'sale' : 'cost'"
+                    (productSelected)="onCnProductSelected($index, $event)"
+                  />
+                </td>
+                <td class="num">
+                  <input
+                    type="number"
+                    min="1"
+                    style="width: 90px; text-align: right"
+                    [ngModel]="ln.quantity"
+                    (ngModelChange)="updateCnLine($index, 'quantity', $event)"
+                  />
+                </td>
+                <td class="num">
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    style="width: 115px; text-align: right"
+                    [ngModel]="ln.unit_amount"
+                    (ngModelChange)="updateCnLine($index, 'unit_amount', $event)"
+                  />
+                </td>
+                <td class="num strong">
+                  {{ ln.quantity * ln.unit_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </td>
+                <td class="num">
+                  @if (cnLines().length > 1) {
+                    <button type="button" class="btn-mini" (click)="removeCnLine($index)">
+                      Quitar
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+
+        <div class="panel-top" style="margin-top: 0.9rem">
+          <button type="button" class="btn-secondary" (click)="addCnLine()">
+            + Agregar producto
+          </button>
+
+          <div class="inline-controls">
+            <span>
+              Total Nota de Crédito:
+              <strong>{{ cnDraftTotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+            </span>
+            <button
+              type="button"
+              class="btn-secondary"
+              [disabled]="isSubmitting()"
+              (click)="creditNoteModalOpen.set(false)"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              class="btn-primary"
+              [disabled]="isSubmitting() || cnDraftTotal() <= 0"
+              (click)="submitCreditNote()"
+            >
+              {{ isSubmitting() ? 'Emitiendo...' : 'Emitir Nota de Crédito' }}
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+  }
+</div>
