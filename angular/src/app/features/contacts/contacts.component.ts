@@ -74,10 +74,9 @@ export class ContactsComponent implements OnInit {
   readonly products = signal<Product[]>([]);
   readonly cashAccounts = signal<CashAccount[]>([]);
 
-  readonly activeCashAccounts = computed(() => {
-    const active = this.cashAccounts().filter((a) => a.is_active);
-    return active.length > 0 ? active : this.cashAccounts();
-  });
+  readonly activeCashAccounts = computed(() =>
+    this.cashAccounts().filter((a) => a.is_active),
+  );
 
   readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
   readonly isSubmitting = signal(false);

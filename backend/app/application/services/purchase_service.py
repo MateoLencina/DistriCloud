@@ -43,6 +43,7 @@ from app.application.services.party_tabular_io import parse_party_table
 from app.application.services.product_tabular_io import write_csv_bytes, write_xlsx_bytes
 from app.domain.entities.cash import CashMovement, ExpenseCategory
 from app.domain.entities.catalog import Product, StockMovement, quantize_money
+from app.domain.entities.promotions import ARGENTINA_TZ
 from app.domain.entities.purchases import PurchaseOrder, PurchaseOrderLine, Supplier
 from app.domain.enums import (
     CashMovementType,
@@ -495,6 +496,10 @@ class PurchaseService:
         account = self._cash_account_repo.get_by_id(dto.cash_account_id)
         if account is None:
             raise NotFoundError("La caja o cuenta seleccionada no existe.")
+        if not account.is_active:
+            raise BusinessRuleViolationError(
+                f"La cuenta '{account.name}' está archivada/inactiva y no admite nuevos pagos."
+            )
 
         order.register_payment(dto.amount)
         resulting_balance = account.debit(dto.amount)
@@ -623,6 +628,10 @@ class PurchaseService:
         account = self._cash_account_repo.get_by_id(dto.cash_account_id)
         if account is None:
             raise NotFoundError("La caja o cuenta seleccionada no existe.")
+        if not account.is_active:
+            raise BusinessRuleViolationError(
+                f"La cuenta '{account.name}' está archivada/inactiva y no admite nuevos pagos."
+            )
 
         unique_ids = list(dict.fromkeys(dto.order_ids))
         orders = [self._require_order(oid) for oid in unique_ids]
@@ -713,7 +722,7 @@ class PurchaseService:
                 continue
             if payment_status is not None and order.payment_status != payment_status:
                 continue
-            order_day = order.created_at.date()
+            order_day = order.created_at.astimezone(ARGENTINA_TZ).date()
             if start_date is not None and order_day < start_date:
                 continue
             if end_date is not None and order_day > end_date:

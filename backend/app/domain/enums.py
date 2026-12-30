@@ -82,11 +82,22 @@ class StockMovementType(StrEnum):
 
 
 class CashAccountType(StrEnum):
-    """Tipos de cajas o cuentas de dinero (RF-12)."""
+    """Modalidades universales de guarda y operación de dinero estilo Odoo Journals (#52)."""
 
     CASH = "CASH"
-    BANK_TRANSFER = "BANK_TRANSFER"
     DIGITAL_WALLET = "DIGITAL_WALLET"
+    BANK_ACCOUNT = "BANK_ACCOUNT"
+    CHECKS = "CHECKS"
+    CARD_POS = "CARD_POS"
+    SAVINGS_RESERVE = "SAVINGS_RESERVE"
+    CRYPTO = "CRYPTO"
+    OTHER = "OTHER"
+
+    @classmethod
+    def _missing_(cls, value: object) -> "CashAccountType | None":
+        if value == "BANK_TRANSFER":
+            return cls.BANK_ACCOUNT
+        return None
 
 
 class CashMovementType(StrEnum):

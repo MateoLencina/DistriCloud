@@ -42,6 +42,7 @@ from app.application.services.product_tabular_io import write_csv_bytes, write_x
 from app.domain.entities.cash import CashMovement
 from app.domain.entities.catalog import Product, StockMovement, quantize_money
 from app.domain.entities.fiscal import FiscalProfile
+from app.domain.entities.promotions import ARGENTINA_TZ
 from app.domain.entities.sales import Customer, SaleOrder, SaleOrderLine
 from app.domain.enums import (
     ArcaEnvironment,
@@ -489,6 +490,10 @@ class SalesService:
         account = self._cash_account_repo.get_by_id(dto.cash_account_id)
         if account is None:
             raise NotFoundError("La caja o cuenta seleccionada no existe.")
+        if not account.is_active:
+            raise BusinessRuleViolationError(
+                f"La cuenta '{account.name}' está archivada/inactiva y no admite nuevos cobros."
+            )
 
         order.register_payment(dto.amount)
         resulting_balance = account.credit(dto.amount)
@@ -621,6 +626,10 @@ class SalesService:
         account = self._cash_account_repo.get_by_id(dto.cash_account_id)
         if account is None:
             raise NotFoundError("La caja o cuenta seleccionada no existe.")
+        if not account.is_active:
+            raise BusinessRuleViolationError(
+                f"La cuenta '{account.name}' está archivada/inactiva y no admite nuevos cobros."
+            )
 
         unique_ids = list(dict.fromkeys(dto.order_ids))
         orders = [self._require_order(oid) for oid in unique_ids]
@@ -757,7 +766,7 @@ class SalesService:
                 continue
             if payment_status is not None and order.payment_status != payment_status:
                 continue
-            order_day = order.created_at.date()
+            order_day = order.created_at.astimezone(ARGENTINA_TZ).date()
             if start_date is not None and order_day < start_date:
                 continue
             if end_date is not None and order_day > end_date:

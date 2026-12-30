@@ -612,6 +612,10 @@ class AccountService:
         account = self._cash_account_repo.get_by_id(dto.cash_account_id)
         if account is None:
             raise NotFoundError("La caja o cuenta seleccionada no existe.")
+        if not account.is_active:
+            raise BusinessRuleViolationError(
+                f"La cuenta '{account.name}' está archivada/inactiva."
+            )
 
         total_amount = quantize_money(Decimal(dto.amount))
         open_orders = [
@@ -706,6 +710,10 @@ class AccountService:
         account = self._cash_account_repo.get_by_id(dto.cash_account_id)
         if account is None:
             raise NotFoundError("La caja o cuenta seleccionada no existe.")
+        if not account.is_active:
+            raise BusinessRuleViolationError(
+                f"La cuenta '{account.name}' está archivada/inactiva."
+            )
 
         total_amount = quantize_money(Decimal(dto.amount))
         open_orders = [
@@ -958,6 +966,10 @@ class AccountService:
             account = self._cash_account_repo.get_by_id(dto.cash_account_id)
             if account is None:
                 raise NotFoundError("La caja o cuenta seleccionada no existe.")
+            if not account.is_active:
+                raise BusinessRuleViolationError(
+                    f"La cuenta '{account.name}' está archivada/inactiva."
+                )
             cash_refund = total_amount
             resulting_bal = account.debit(cash_refund)
             self._cash_account_repo.save(account, commit=False)
@@ -1097,6 +1109,10 @@ class AccountService:
             account = self._cash_account_repo.get_by_id(dto.cash_account_id)
             if account is None:
                 raise NotFoundError("La caja o cuenta seleccionada no existe.")
+            if not account.is_active:
+                raise BusinessRuleViolationError(
+                    f"La cuenta '{account.name}' está archivada/inactiva."
+                )
             cash_refund = total_amount
             resulting_bal = account.credit(cash_refund)
             self._cash_account_repo.save(account, commit=False)

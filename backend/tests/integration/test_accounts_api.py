@@ -67,8 +67,12 @@ def test_customer_fifo_payment_credit_note_restock_and_chronological_statement(
 ) -> None:
     client, headers = accounts_client
 
-    accounts = client.get("/api/v1/cash-accounts", headers=headers).json()
-    caja_id = accounts[0]["id"]
+    created_acc = client.post(
+        "/api/v1/cash-accounts",
+        headers=headers,
+        json={"name": "Caja Principal", "account_type": "CASH"},
+    ).json()
+    caja_id = created_acc["id"]
 
     prod = client.post(
         "/api/v1/products",
@@ -235,8 +239,12 @@ def test_supplier_fifo_payment_cash_refund_and_advance_balance(
 ) -> None:
     client, headers = accounts_client
 
-    accounts = client.get("/api/v1/cash-accounts", headers=headers).json()
-    caja_id = accounts[0]["id"]
+    created_acc = client.post(
+        "/api/v1/cash-accounts",
+        headers=headers,
+        json={"name": "Caja Principal", "account_type": "CASH"},
+    ).json()
+    caja_id = created_acc["id"]
 
     prod = client.post(
         "/api/v1/products",

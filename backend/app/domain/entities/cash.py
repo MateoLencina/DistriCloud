@@ -28,11 +28,12 @@ class ExpenseCategory:
 
 @dataclass
 class CashAccount:
-    """Cuenta o Caja de dinero (Efectivo, Mercado Pago, Banco) con nombre editable (RF-12)."""
+    """Cuenta o Diario financiero dinámico con nombre, tipo y detalle editables (#52)."""
 
     name: str
     account_type: CashAccountType
     current_balance: Decimal = Decimal("0.00")
+    details: str | None = None
     is_active: bool = True
     id: UUID = field(default_factory=uuid4)
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -43,15 +44,33 @@ class CashAccount:
             raise BusinessRuleViolationError(
                 "El nombre de la caja o cuenta debe tener al menos 2 caracteres."
             )
+        self.account_type = CashAccountType(self.account_type)
+        self.details = (
+            self.details.strip()[:200] if self.details and self.details.strip() else None
+        )
         self.current_balance = quantize_money(Decimal(self.current_balance))
 
-    def rename(self, new_name: str) -> None:
+    def update_details(
+        self,
+        new_name: str,
+        account_type: CashAccountType | None = None,
+        details: str | None = None,
+        *,
+        update_details_field: bool = False,
+    ) -> None:
         cleaned = new_name.strip()
         if len(cleaned) < 2:
             raise BusinessRuleViolationError(
                 "El nuevo nombre de la cuenta debe tener al menos 2 caracteres."
             )
         self.name = cleaned
+        if account_type is not None:
+            self.account_type = CashAccountType(account_type)
+        if update_details_field:
+            self.details = details.strip()[:200] if details and details.strip() else None
+
+    def rename(self, new_name: str) -> None:
+        self.update_details(new_name)
 
     def credit(self, amount: Decimal) -> Decimal:
         """Acredita (suma) dinero en la cuenta validando importe positivo (RN-04)."""

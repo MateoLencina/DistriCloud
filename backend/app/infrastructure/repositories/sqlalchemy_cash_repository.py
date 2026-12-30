@@ -6,11 +6,13 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.domain.entities.cash import CashAccount, CashMovement, ExpenseCategory
+from app.infrastructure.db.models.account_models import CreditNoteModel
 from app.infrastructure.db.models.cash_models import (
     CashAccountModel,
     CashMovementModel,
     ExpenseCategoryModel,
 )
+from app.infrastructure.db.models.settings_models import SystemSettingsModel
 
 
 class SqlAlchemyCashAccountRepository:
@@ -44,6 +46,7 @@ class SqlAlchemyCashAccountRepository:
         else:
             existing.name = account.name
             existing.account_type = account.account_type.value
+            existing.details = account.details
             existing.current_balance = account.current_balance
             existing.is_active = account.is_active
             model = existing
@@ -54,6 +57,34 @@ class SqlAlchemyCashAccountRepository:
         else:
             self._session.flush()
         return model.to_entity()
+
+    def has_movements(self, account_id: UUID) -> bool:
+        stmt = (
+            select(func.count())
+            .select_from(CashMovementModel)
+            .where(CashMovementModel.cash_account_id == account_id)
+        )
+        return int(self._session.scalar(stmt) or 0) > 0
+
+    def account_ids_with_movements(self) -> set[UUID]:
+        stmt = select(CashMovementModel.cash_account_id).distinct()
+        return set(self._session.scalars(stmt).all())
+
+    def delete(self, account_id: UUID) -> None:
+        self._session.execute(
+            update(SystemSettingsModel)
+            .where(SystemSettingsModel.default_cash_account_id == account_id)
+            .values(default_cash_account_id=None)
+        )
+        self._session.execute(
+            update(CreditNoteModel)
+            .where(CreditNoteModel.cash_account_id == account_id)
+            .values(cash_account_id=None)
+        )
+        self._session.execute(
+            delete(CashAccountModel).where(CashAccountModel.id == account_id)
+        )
+        self._session.commit()
 
 
 class SqlAlchemyExpenseCategoryRepository:

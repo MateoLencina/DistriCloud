@@ -1,21 +1,29 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { CashApiService } from '../../core/cash/cash-api.service';
 import {
+  CASH_ACCOUNT_TYPE_OPTIONS,
   CashAccount,
+  CashAccountType,
   CashMovement,
   CashMovementType,
   ExpenseCategory,
+  cashAccountTypeLabel,
+  normalizeCashAccountType,
 } from '../../core/cash/cash.models';
+import {
+  ConfirmDialogComponent,
+  ConfirmDialogState,
+} from '../../shared/confirm-dialog.component';
 import { compareNumber, compareText, createTableSorter } from '../../shared/table-sort';
 
 export type CashOperationTab = 'expense' | 'income' | 'transfer';
 
 @Component({
   selector: 'app-cash',
-  imports: [ReactiveFormsModule, FormsModule, CurrencyPipe, DatePipe],
+  imports: [ReactiveFormsModule, FormsModule, CurrencyPipe, DatePipe, ConfirmDialogComponent],
   templateUrl: './cash.component.html',
   styleUrl: './cash.component.css',
 })
@@ -23,18 +31,26 @@ export class CashComponent implements OnInit {
   private readonly cashApi = inject(CashApiService);
   private readonly fb = inject(FormBuilder);
 
+  readonly accountTypeOptions = CASH_ACCOUNT_TYPE_OPTIONS;
   readonly accounts = signal<CashAccount[]>([]);
   readonly expenseCategories = signal<ExpenseCategory[]>([]);
   readonly movements = signal<CashMovement[]>([]);
   readonly activeTab = signal<CashOperationTab>('expense');
   readonly feedback = signal<{ text: string; isError: boolean } | null>(null);
   readonly isSubmitting = signal(false);
+  readonly pendingConfirmation = signal<ConfirmDialogState | null>(null);
 
-  // Renombrado inline de cuenta
+  // Filtro de visualización de cuentas archivadas
+  readonly showArchivedAccounts = signal(false);
+
+  // Modal de creación / edición completa de Cuenta o Diario Financiero (#52)
+  readonly accountModalOpen = signal(false);
   readonly editingAccountId = signal<string | null>(null);
-  renameDraft = '';
+  accountNameDraft = '';
+  accountTypeDraft: CashAccountType = 'CASH';
+  accountDetailsDraft = '';
 
-  // Nueva categoria de gasto
+  // Nueva categoría de gasto
   readonly showNewCategoryForm = signal(false);
   newExpenseCategoryName = '';
 
@@ -43,8 +59,18 @@ export class CashComponent implements OnInit {
   filterCategoryId = '';
   readonly expensesOnly = signal(false);
 
+  readonly activeAccounts = computed(() => this.accounts().filter((a) => a.is_active));
+
+  readonly archivedAccountsCount = computed(
+    () => this.accounts().filter((a) => !a.is_active).length,
+  );
+
+  readonly visibleAccounts = computed(() =>
+    this.showArchivedAccounts() ? this.accounts() : this.activeAccounts(),
+  );
+
   readonly totalBalance = computed(() =>
-    this.accounts().reduce((acc, item) => acc + Number(item.current_balance), 0),
+    this.activeAccounts().reduce((acc, item) => acc + Number(item.current_balance), 0),
   );
 
   readonly totalPurchaseExpenses = computed(() =>
@@ -115,22 +141,28 @@ export class CashComponent implements OnInit {
     this.loadAll();
   }
 
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.pendingConfirmation()) return;
+    if (this.accountModalOpen() && !this.isSubmitting()) {
+      this.closeAccountModal();
+    }
+  }
+
   loadAll(): void {
     this.cashApi.listAccounts().subscribe({
       next: (accs) => {
         this.accounts.set(accs);
         this.syncDefaultAccountSelections(accs);
       },
-      error: () => this.setFeedback('No se pudieron cargar las cuentas de caja.', true),
+      error: (err: unknown) => this.handleHttpError(err, 'No se pudieron cargar las cuentas.'),
     });
 
     this.cashApi.listExpenseCategories().subscribe({
       next: (cats) => {
         this.expenseCategories.set(cats);
-        if (cats.length > 0 && !this.expenseForm.controls.expense_category_id.value) {
-          const defaultManual =
-            cats.find((c) => c.name.toLowerCase() !== 'compra de mercadería') ?? cats[0];
-          this.expenseForm.controls.expense_category_id.setValue(defaultManual.id);
+        if (!this.expenseForm.controls.expense_category_id.value && cats.length > 0) {
+          this.expenseForm.controls.expense_category_id.setValue(cats[0].id);
         }
       },
     });
@@ -155,38 +187,137 @@ export class CashComponent implements OnInit {
     this.loadMovements();
   }
 
-  startRename(account: CashAccount): void {
-    this.editingAccountId.set(account.id);
-    this.renameDraft = account.name;
-  }
-
-  cancelRename(): void {
+  openCreateAccountModal(): void {
     this.editingAccountId.set(null);
-    this.renameDraft = '';
+    this.accountNameDraft = '';
+    this.accountTypeDraft = 'CASH';
+    this.accountDetailsDraft = '';
+    this.accountModalOpen.set(true);
   }
 
-  saveRename(accountId: string): void {
-    const clean = this.renameDraft.trim();
-    if (clean.length < 2) {
+  openEditAccountModal(account: CashAccount): void {
+    this.editingAccountId.set(account.id);
+    this.accountNameDraft = account.name;
+    this.accountTypeDraft = normalizeCashAccountType(account.account_type);
+    this.accountDetailsDraft = account.details ?? '';
+    this.accountModalOpen.set(true);
+  }
+
+  closeAccountModal(): void {
+    this.accountModalOpen.set(false);
+    this.editingAccountId.set(null);
+  }
+
+  saveAccountModal(): void {
+    const cleanName = this.accountNameDraft.trim();
+    if (cleanName.length < 2 || this.isSubmitting()) {
       return;
     }
-    this.cashApi.renameAccount(accountId, clean).subscribe({
-      next: (updated) => {
-        this.accounts.update((list) => list.map((a) => (a.id === updated.id ? updated : a)));
-        this.cancelRename();
-        this.loadMovements();
-        this.setFeedback(`Cuenta renombrada a '${updated.name}'.`, false);
+
+    const payload = {
+      name: cleanName,
+      account_type: this.accountTypeDraft,
+      details: this.accountDetailsDraft.trim() || null,
+    };
+
+    this.isSubmitting.set(true);
+    const targetId = this.editingAccountId();
+    const req$ = targetId
+      ? this.cashApi.updateAccount(targetId, payload)
+      : this.cashApi.createAccount(payload);
+
+    req$.subscribe({
+      next: (saved) => {
+        this.isSubmitting.set(false);
+        if (targetId) {
+          this.accounts.update((prev) => prev.map((a) => (a.id === saved.id ? saved : a)));
+          this.loadMovements();
+          this.setFeedback(`Cuenta '${saved.name}' actualizada.`, false);
+        } else {
+          this.accounts.update((prev) => {
+            const next = [...prev, saved];
+            this.syncDefaultAccountSelections(next);
+            return next;
+          });
+          this.setFeedback(`Cuenta '${saved.name}' creada correctamente.`, false);
+        }
+        this.closeAccountModal();
       },
-      error: (err: unknown) => this.handleHttpError(err, 'No se pudo renombrar la cuenta.'),
+      error: (err: unknown) => {
+        this.isSubmitting.set(false);
+        this.handleHttpError(err, 'No se pudo guardar la cuenta.');
+      },
     });
   }
 
+  onToggleAccountArchive(account: CashAccount): void {
+    const nextActive = !account.is_active;
+    this.cashApi.setAccountStatus(account.id, nextActive).subscribe({
+      next: (updated) => {
+        this.accounts.update((prev) => {
+          const next = prev.map((a) => (a.id === updated.id ? updated : a));
+          this.syncDefaultAccountSelections(next);
+          return next;
+        });
+        this.setFeedback(
+          `Cuenta '${updated.name}' ${updated.is_active ? 'reactivada' : 'archivada'}.`,
+          false,
+        );
+      },
+      error: (err: unknown) =>
+        this.handleHttpError(err, 'No se pudo cambiar el estado de la cuenta.'),
+    });
+  }
+
+  requestDeleteAccount(account: CashAccount): void {
+    this.pendingConfirmation.set({
+      title: 'Eliminar cuenta financiera',
+      message: `¿Estás seguro de que querés eliminar la cuenta "${account.name}"? Esta acción es permanente (solo disponible porque aún no registra movimientos).`,
+      confirmLabel: 'Sí, eliminar cuenta',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        this.isSubmitting.set(true);
+        this.cashApi.deleteAccount(account.id).subscribe({
+          next: () => {
+            this.isSubmitting.set(false);
+            this.pendingConfirmation.set(null);
+            this.accounts.update((prev) => {
+              const next = prev.filter((a) => a.id !== account.id);
+              this.syncDefaultAccountSelections(next);
+              return next;
+            });
+            this.setFeedback(`Cuenta '${account.name}' eliminada.`, false);
+          },
+          error: (err: unknown) => {
+            this.isSubmitting.set(false);
+            this.pendingConfirmation.set(null);
+            this.handleHttpError(err, 'No se pudo eliminar la cuenta.');
+          },
+        });
+      },
+    });
+  }
+
+  executeConfirmedAction(): void {
+    const dlg = this.pendingConfirmation();
+    if (dlg) {
+      dlg.onConfirm();
+    }
+  }
+
+  dismissConfirmation(): void {
+    if (!this.isSubmitting()) {
+      this.pendingConfirmation.set(null);
+    }
+  }
+
   onCreateExpenseCategory(): void {
-    const clean = this.newExpenseCategoryName.trim();
-    if (clean.length < 2) {
+    const cleaned = this.newExpenseCategoryName.trim();
+    if (cleaned.length < 2) {
       return;
     }
-    this.cashApi.createExpenseCategory(clean).subscribe({
+
+    this.cashApi.createExpenseCategory(cleaned).subscribe({
       next: (created) => {
         this.expenseCategories.update((prev) =>
           [...prev, created].sort((a, b) => a.name.localeCompare(b.name)),
@@ -197,35 +328,8 @@ export class CashComponent implements OnInit {
         this.setFeedback(`Categoría de gasto '${created.name}' registrada.`, false);
       },
       error: (err: unknown) =>
-        this.handleHttpError(err, 'No se pudo registrar la categoría de gasto.'),
+        this.handleHttpError(err, 'No se pudo crear la categoría de gasto.'),
     });
-  }
-
-  onSubmitExpense(): void {
-    if (this.expenseForm.invalid || this.isSubmitting()) {
-      return;
-    }
-    const raw = this.expenseForm.getRawValue();
-    this.isSubmitting.set(true);
-    this.cashApi
-      .registerExpense({
-        cash_account_id: raw.cash_account_id,
-        expense_category_id: raw.expense_category_id,
-        amount: Number(raw.amount),
-        description: raw.description.trim() || null,
-      })
-      .subscribe({
-        next: () => {
-          this.isSubmitting.set(false);
-          this.expenseForm.patchValue({ amount: 0, description: '' });
-          this.loadAll();
-          this.setFeedback('Gasto registrado correctamente.', false);
-        },
-        error: (err: unknown) => {
-          this.isSubmitting.set(false);
-          this.handleHttpError(err, 'No se pudo registrar el gasto.');
-        },
-      });
   }
 
   onSubmitIncome(): void {
@@ -254,15 +358,38 @@ export class CashComponent implements OnInit {
       });
   }
 
+  onSubmitExpense(): void {
+    if (this.expenseForm.invalid || this.isSubmitting()) {
+      return;
+    }
+    const raw = this.expenseForm.getRawValue();
+    this.isSubmitting.set(true);
+    this.cashApi
+      .registerExpense({
+        cash_account_id: raw.cash_account_id,
+        expense_category_id: raw.expense_category_id,
+        amount: Number(raw.amount),
+        description: raw.description.trim() || null,
+      })
+      .subscribe({
+        next: () => {
+          this.isSubmitting.set(false);
+          this.expenseForm.patchValue({ amount: 0, description: '' });
+          this.loadAll();
+          this.setFeedback('Gasto registrado y descontado de la cuenta.', false);
+        },
+        error: (err: unknown) => {
+          this.isSubmitting.set(false);
+          this.handleHttpError(err, 'No se pudo registrar el gasto.');
+        },
+      });
+  }
+
   onSubmitTransfer(): void {
     if (this.transferForm.invalid || this.isSubmitting()) {
       return;
     }
     const raw = this.transferForm.getRawValue();
-    if (raw.from_account_id === raw.to_account_id) {
-      this.setFeedback('Elegí una cuenta de origen y una de destino distintas.', true);
-      return;
-    }
     this.isSubmitting.set(true);
     this.cashApi
       .transferBetweenAccounts({
@@ -276,13 +403,22 @@ export class CashComponent implements OnInit {
           this.isSubmitting.set(false);
           this.transferForm.patchValue({ amount: 0, description: '' });
           this.loadAll();
-          this.setFeedback('Transferencia entre cuentas registrada.', false);
+          this.setFeedback('Transferencia entre cuentas realizada.', false);
         },
         error: (err: unknown) => {
           this.isSubmitting.set(false);
           this.handleHttpError(err, 'No se pudo realizar la transferencia.');
         },
       });
+  }
+
+  accountTypeName(type: CashAccountType): string {
+    return cashAccountTypeLabel(type);
+  }
+
+  accountTypeHint(type: CashAccountType): string {
+    const norm = normalizeCashAccountType(type);
+    return this.accountTypeOptions.find((o) => o.value === norm)?.hint ?? '';
   }
 
   isNegative(value: string | number): boolean {
@@ -303,20 +439,30 @@ export class CashComponent implements OnInit {
     return labels[type];
   }
 
-  private syncDefaultAccountSelections(accs: CashAccount[]): void {
-    if (accs.length === 0) {
+  private syncDefaultAccountSelections(allAccs: CashAccount[]): void {
+    const active = allAccs.filter((a) => a.is_active);
+    const activeIds = new Set(active.map((a) => a.id));
+    if (active.length === 0) {
+      this.expenseForm.controls.cash_account_id.setValue('');
+      this.incomeForm.controls.cash_account_id.setValue('');
+      this.transferForm.controls.from_account_id.setValue('');
+      this.transferForm.controls.to_account_id.setValue('');
       return;
     }
-    const firstId = accs[0].id;
-    const secondId = accs[1]?.id ?? firstId;
-    if (!this.expenseForm.controls.cash_account_id.value) {
+
+    const firstId = active[0].id;
+    const secondId = active[1]?.id ?? firstId;
+
+    if (!activeIds.has(this.expenseForm.controls.cash_account_id.value)) {
       this.expenseForm.controls.cash_account_id.setValue(firstId);
     }
-    if (!this.incomeForm.controls.cash_account_id.value) {
+    if (!activeIds.has(this.incomeForm.controls.cash_account_id.value)) {
       this.incomeForm.controls.cash_account_id.setValue(firstId);
     }
-    if (!this.transferForm.controls.from_account_id.value) {
+    if (!activeIds.has(this.transferForm.controls.from_account_id.value)) {
       this.transferForm.controls.from_account_id.setValue(firstId);
+    }
+    if (!activeIds.has(this.transferForm.controls.to_account_id.value)) {
       this.transferForm.controls.to_account_id.setValue(secondId);
     }
   }

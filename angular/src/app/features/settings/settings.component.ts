@@ -6,7 +6,14 @@ import { ActivatedRoute } from '@angular/router';
 import { UserProfile, UserRole } from '../../core/auth/auth.models';
 import { AuthService } from '../../core/auth/auth.service';
 import { CashApiService } from '../../core/cash/cash-api.service';
-import { CashAccount, CashAccountType, ExpenseCategory } from '../../core/cash/cash.models';
+import {
+  CASH_ACCOUNT_TYPE_OPTIONS,
+  CashAccount,
+  CashAccountType,
+  ExpenseCategory,
+  cashAccountTypeLabel,
+  normalizeCashAccountType,
+} from '../../core/cash/cash.models';
 import { OrderDeliveryStatus } from '../../core/purchases/purchases.models';
 import { SettingsApiService } from '../../core/settings/settings-api.service';
 import {
@@ -430,13 +437,17 @@ export class SettingsComponent implements OnInit {
     );
   });
 
-  // Cajas y Finanzas
+  // Cajas y Finanzas (#52: ABM dinámico y 8 modalidades)
+  readonly accountTypeOptions = CASH_ACCOUNT_TYPE_OPTIONS;
   readonly cashAccounts = signal<CashAccount[]>([]);
   readonly expenseCategories = signal<ExpenseCategory[]>([]);
   newAccountName = '';
-  newAccountType: CashAccountType = 'DIGITAL_WALLET';
+  newAccountType: CashAccountType = 'CASH';
+  newAccountDetails = '';
   readonly editingAccountId = signal<string | null>(null);
   renameAccountDraft = '';
+  editAccountTypeDraft: CashAccountType = 'CASH';
+  editAccountDetailsDraft = '';
   newExpenseCatName = '';
 
   // Mi Perfil y Equipo (Usuarios)
@@ -699,11 +710,16 @@ export class SettingsComponent implements OnInit {
       return;
     }
     this.cashApi
-      .createAccount({ name: clean, account_type: this.newAccountType })
+      .createAccount({
+        name: clean,
+        account_type: this.newAccountType,
+        details: this.newAccountDetails.trim() || null,
+      })
       .subscribe({
         next: (created) => {
           this.cashAccounts.update((prev) => [...prev, created]);
           this.newAccountName = '';
+          this.newAccountDetails = '';
           this.setFeedback(`Cuenta '${created.name}' creada.`, false);
         },
         error: (err: unknown) => this.handleHttpError(err, 'No se pudo crear la cuenta.'),
@@ -713,6 +729,8 @@ export class SettingsComponent implements OnInit {
   startRenameAccount(acc: CashAccount): void {
     this.editingAccountId.set(acc.id);
     this.renameAccountDraft = acc.name;
+    this.editAccountTypeDraft = normalizeCashAccountType(acc.account_type);
+    this.editAccountDetailsDraft = acc.details ?? '';
   }
 
   saveRenameAccount(accId: string): void {
@@ -720,14 +738,20 @@ export class SettingsComponent implements OnInit {
     if (clean.length < 2) {
       return;
     }
-    this.cashApi.renameAccount(accId, clean).subscribe({
-      next: (updated) => {
-        this.cashAccounts.update((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-        this.editingAccountId.set(null);
-        this.setFeedback(`Cuenta renombrada a '${updated.name}'.`, false);
-      },
-      error: (err: unknown) => this.handleHttpError(err, 'No se pudo renombrar la cuenta.'),
-    });
+    this.cashApi
+      .updateAccount(accId, {
+        name: clean,
+        account_type: this.editAccountTypeDraft,
+        details: this.editAccountDetailsDraft.trim() || null,
+      })
+      .subscribe({
+        next: (updated) => {
+          this.cashAccounts.update((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+          this.editingAccountId.set(null);
+          this.setFeedback(`Cuenta '${updated.name}' actualizada.`, false);
+        },
+        error: (err: unknown) => this.handleHttpError(err, 'No se pudo actualizar la cuenta.'),
+      });
   }
 
   onToggleAccountStatus(acc: CashAccount): void {
@@ -735,13 +759,39 @@ export class SettingsComponent implements OnInit {
       next: (updated) => {
         this.cashAccounts.update((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
         this.setFeedback(
-          `Cuenta '${updated.name}' ${updated.is_active ? 'activada' : 'desactivada'}.`,
+          `Cuenta '${updated.name}' ${updated.is_active ? 'reactivada' : 'archivada'}.`,
           false,
         );
       },
       error: (err: unknown) =>
         this.handleHttpError(err, 'No se pudo cambiar el estado de la cuenta.'),
     });
+  }
+
+  requestDeleteCashAccount(acc: CashAccount): void {
+    this.pendingConfirmation.set({
+      title: 'Eliminar cuenta financiera',
+      message: `¿Estás seguro de que querés eliminar la cuenta "${acc.name}"?`,
+      confirmLabel: 'Sí, eliminar',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        this.cashApi.deleteAccount(acc.id).subscribe({
+          next: () => {
+            this.cashAccounts.update((prev) => prev.filter((a) => a.id !== acc.id));
+            if (this.defaultCashAccountId === acc.id) {
+              this.defaultCashAccountId = '';
+            }
+            this.setFeedback(`Cuenta '${acc.name}' eliminada.`, false);
+          },
+          error: (err: unknown) =>
+            this.handleHttpError(err, 'No se pudo eliminar la cuenta.'),
+        });
+      },
+    });
+  }
+
+  accountTypeLabel(type: CashAccountType): string {
+    return cashAccountTypeLabel(type);
   }
 
   onCreateExpenseCategory(): void {

@@ -35,13 +35,14 @@ from app.application.interfaces.sales_repository import (
 )
 from app.application.interfaces.settings_repository import SystemSettingsRepository
 from app.domain.entities.catalog import quantize_money
+from app.domain.entities.promotions import ARGENTINA_TZ
 from app.domain.entities.sales import SaleOrder
 from app.domain.enums import CashMovementType, OrderDeliveryStatus
 from app.domain.exceptions import BusinessRuleViolationError
 
 
 def _in_date_range(moment: datetime, start_date: date | None, end_date: date | None) -> bool:
-    day = moment.date()
+    day = moment.astimezone(ARGENTINA_TZ).date()
     if start_date is not None and day < start_date:
         return False
     if end_date is not None and day > end_date:

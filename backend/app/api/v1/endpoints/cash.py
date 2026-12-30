@@ -14,9 +14,9 @@ from app.application.dtos.cash_dto import (
     ExpenseCategoryResponseDto,
     RegisterExpenseDto,
     RegisterIncomeDto,
-    RenameCashAccountDto,
     ToggleCashAccountStatusDto,
     TransferBetweenAccountsDto,
+    UpdateCashAccountDto,
 )
 
 router = APIRouter(tags=["Cash & Expenses"])
@@ -25,7 +25,7 @@ router = APIRouter(tags=["Cash & Expenses"])
 @router.get(
     "/cash-accounts",
     response_model=list[CashAccountResponseDto],
-    summary="Listar las cajas y cuentas del negocio (crea las 3 iniciales si aún no existen)",
+    summary="Listar las cajas y cuentas configuradas por el negocio",
 )
 def list_cash_accounts(
     _current_user: CurrentUserDep,
@@ -38,7 +38,7 @@ def list_cash_accounts(
     "/cash-accounts",
     response_model=CashAccountResponseDto,
     status_code=status.HTTP_201_CREATED,
-    summary="Crear una nueva caja o cuenta digital",
+    summary="Crear una nueva caja o cuenta financiera",
 )
 def create_cash_account(
     payload: CreateCashAccountDto,
@@ -51,21 +51,21 @@ def create_cash_account(
 @router.put(
     "/cash-accounts/{account_id}",
     response_model=CashAccountResponseDto,
-    summary="Renombrar una caja o cuenta existente (ej. Cuenta 1 -> MP Mateo)",
+    summary="Editar nombre, tipo y detalle/Alias/CBU de una caja o cuenta existente",
 )
-def rename_cash_account(
+def update_cash_account(
     account_id: UUID,
-    payload: RenameCashAccountDto,
+    payload: UpdateCashAccountDto,
     _current_user: CurrentUserDep,
     service: CashServiceDep,
 ) -> CashAccountResponseDto:
-    return service.rename_account(account_id, payload)
+    return service.update_account(account_id, payload)
 
 
 @router.patch(
     "/cash-accounts/{account_id}/status",
     response_model=CashAccountResponseDto,
-    summary="Activar o desactivar una caja o cuenta digital",
+    summary="Activar o archivar/desactivar una caja o cuenta financiera",
 )
 def set_cash_account_status(
     account_id: UUID,
@@ -74,6 +74,20 @@ def set_cash_account_status(
     service: CashServiceDep,
 ) -> CashAccountResponseDto:
     return service.set_account_status(account_id, payload)
+
+
+@router.delete(
+    "/cash-accounts/{account_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar físicamente una cuenta que aún no registra movimientos históricos",
+)
+def delete_cash_account(
+    account_id: UUID,
+    _current_user: CurrentUserDep,
+    service: CashServiceDep,
+) -> Response:
+    service.delete_account(account_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

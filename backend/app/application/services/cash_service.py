@@ -1,4 +1,4 @@
-"""Casos de uso de Cuentas de Caja, Categorías de Gastos y Movimientos (HU-06, RN-04)."""
+"""Casos de uso de Diarios Financieros dinámicos, Categorías de Gastos y Movimientos (#52)."""
 
 from uuid import UUID
 
@@ -10,9 +10,9 @@ from app.application.dtos.cash_dto import (
     ExpenseCategoryResponseDto,
     RegisterExpenseDto,
     RegisterIncomeDto,
-    RenameCashAccountDto,
     ToggleCashAccountStatusDto,
     TransferBetweenAccountsDto,
+    UpdateCashAccountDto,
 )
 from app.application.interfaces.cash_repository import (
     CashAccountRepository,
@@ -20,17 +20,11 @@ from app.application.interfaces.cash_repository import (
     ExpenseCategoryRepository,
 )
 from app.domain.entities.cash import CashAccount, CashMovement, ExpenseCategory
-from app.domain.enums import CashAccountType, CashMovementType
+from app.domain.enums import CashMovementType
 from app.domain.exceptions import (
     BusinessRuleViolationError,
     DuplicateEntityError,
     NotFoundError,
-)
-
-DEFAULT_ACCOUNTS: tuple[tuple[str, CashAccountType], ...] = (
-    ("Caja (Efectivo)", CashAccountType.CASH),
-    ("Cuenta 1", CashAccountType.DIGITAL_WALLET),
-    ("Cuenta 2", CashAccountType.DIGITAL_WALLET),
 )
 
 MERCHANDISE_EXPENSE_CATEGORY_NAME = "Compra de Mercadería"
@@ -45,7 +39,7 @@ DEFAULT_EXPENSE_CATEGORIES: tuple[str, ...] = (
 
 
 class CashService:
-    """Orquesta las 3 cajas del negocio, categorías de gastos y libro diario auditable."""
+    """Orquesta cuentas financieras dinámicas (0 predefinidas), gastos y libro diario auditable."""
 
     def __init__(
         self,
@@ -57,15 +51,8 @@ class CashService:
         self._expense_category_repo = expense_category_repo
         self._movement_repo = movement_repo
 
-    def ensure_defaults(self) -> None:
-        """Crea las 3 cuentas iniciales y categorías base solo si aún no existen."""
-        if self._account_repo.count_all() == 0:
-            for name, acc_type in DEFAULT_ACCOUNTS:
-                self._account_repo.save(
-                    CashAccount(name=name, account_type=acc_type),
-                    commit=True,
-                )
-
+    def ensure_expense_categories_defaults(self) -> None:
+        """Asegura categorías base de gastos sin crear cuentas bancarias ni cajas predefinidas."""
         if self._expense_category_repo.count_all() == 0:
             for cat_name in DEFAULT_EXPENSE_CATEGORIES:
                 self._expense_category_repo.save(ExpenseCategory(name=cat_name))
@@ -78,21 +65,28 @@ class CashService:
             )
 
     def list_accounts(self) -> list[CashAccountResponseDto]:
-        self.ensure_defaults()
-        return [CashAccountResponseDto.from_entity(a) for a in self._account_repo.list_all()]
+        used_ids = self._account_repo.account_ids_with_movements()
+        return [
+            CashAccountResponseDto.from_entity(a, has_movements=a.id in used_ids)
+            for a in self._account_repo.list_all()
+        ]
 
     def create_account(self, dto: CreateCashAccountDto) -> CashAccountResponseDto:
         clean_name = dto.name.strip()
         if self._account_repo.get_by_name(clean_name) is not None:
             raise DuplicateEntityError(f"Ya existe una caja o cuenta llamada '{clean_name}'.")
         saved = self._account_repo.save(
-            CashAccount(name=clean_name, account_type=dto.account_type),
+            CashAccount(
+                name=clean_name,
+                account_type=dto.account_type,
+                details=dto.details,
+            ),
             commit=True,
         )
-        return CashAccountResponseDto.from_entity(saved)
+        return CashAccountResponseDto.from_entity(saved, has_movements=False)
 
-    def rename_account(
-        self, account_id: UUID, dto: RenameCashAccountDto
+    def update_account(
+        self, account_id: UUID, dto: UpdateCashAccountDto
     ) -> CashAccountResponseDto:
         account = self._require_account(account_id)
         clean_name = dto.name.strip()
@@ -100,28 +94,42 @@ class CashService:
         if by_name is not None and by_name.id != account.id:
             raise DuplicateEntityError(f"Ya existe otra cuenta llamada '{clean_name}'.")
 
-        account.rename(clean_name)
+        account.update_details(
+            clean_name,
+            account_type=dto.account_type,
+            details=dto.details,
+            update_details_field="details" in dto.model_fields_set,
+        )
         saved = self._account_repo.save(account, commit=True)
-        return CashAccountResponseDto.from_entity(saved)
+        has_movs = self._account_repo.has_movements(saved.id)
+        return CashAccountResponseDto.from_entity(saved, has_movements=has_movs)
+
+    def rename_account(
+        self, account_id: UUID, dto: UpdateCashAccountDto
+    ) -> CashAccountResponseDto:
+        return self.update_account(account_id, dto)
 
     def set_account_status(
         self, account_id: UUID, dto: ToggleCashAccountStatusDto
     ) -> CashAccountResponseDto:
         account = self._require_account(account_id)
-        if not dto.is_active:
-            active_others = [
-                a for a in self._account_repo.list_all() if a.is_active and a.id != account.id
-            ]
-            if not active_others:
-                raise BusinessRuleViolationError(
-                    "Debe quedar al menos una caja o cuenta activa en el sistema."
-                )
         account.is_active = dto.is_active
         saved = self._account_repo.save(account, commit=True)
-        return CashAccountResponseDto.from_entity(saved)
+        has_movs = self._account_repo.has_movements(saved.id)
+        return CashAccountResponseDto.from_entity(saved, has_movements=has_movs)
+
+    def delete_account(self, account_id: UUID) -> None:
+        account = self._require_account(account_id)
+        if self._account_repo.has_movements(account.id):
+            raise BusinessRuleViolationError(
+                f"La cuenta '{account.name}' ya registra movimientos en el libro diario y no "
+                "puede eliminarse físicamente. Podés archivarla/desactivarla para conservar la "
+                "auditoría histórica."
+            )
+        self._account_repo.delete(account.id)
 
     def list_expense_categories(self) -> list[ExpenseCategoryResponseDto]:
-        self.ensure_defaults()
+        self.ensure_expense_categories_defaults()
         return [
             ExpenseCategoryResponseDto.from_entity(c)
             for c in self._expense_category_repo.list_all()
@@ -149,7 +157,7 @@ class CashService:
     def register_income(
         self, dto: RegisterIncomeDto, actor_id: UUID
     ) -> CashMovementResponseDto:
-        account = self._require_account(dto.cash_account_id)
+        account = self._require_active_account(dto.cash_account_id)
         resulting = account.credit(dto.amount)
         self._account_repo.save(account, commit=False)
 
@@ -167,7 +175,7 @@ class CashService:
     def register_expense(
         self, dto: RegisterExpenseDto, actor_id: UUID
     ) -> CashMovementResponseDto:
-        account = self._require_account(dto.cash_account_id)
+        account = self._require_active_account(dto.cash_account_id)
         expense_cat = self._require_expense_category(dto.expense_category_id)
 
         resulting = account.debit(dto.amount)
@@ -197,8 +205,8 @@ class CashService:
                 "La cuenta de origen y la cuenta de destino deben ser distintas."
             )
 
-        origin = self._require_account(dto.from_account_id)
-        destination = self._require_account(dto.to_account_id)
+        origin = self._require_active_account(dto.from_account_id)
+        destination = self._require_active_account(dto.to_account_id)
 
         origin_resulting = origin.debit(dto.amount)
         dest_resulting = destination.credit(dto.amount)
@@ -242,7 +250,7 @@ class CashService:
         expense_category_id: UUID | None = None,
         expenses_only: bool = False,
     ) -> list[CashMovementResponseDto]:
-        self.ensure_defaults()
+        self.ensure_expense_categories_defaults()
         accounts_map = {a.id: a.name for a in self._account_repo.list_all()}
         cats = self._expense_category_repo.list_all()
         cats_map = {c.id: c.name for c in cats}
@@ -255,7 +263,6 @@ class CashService:
             None,
         )
 
-        # Si se filtra por Compra de Mercadería, incluir también pagos históricos sin categoría
         repo_cat_filter = (
             None
             if (merch_cat is not None and expense_category_id == merch_cat.id)
@@ -305,6 +312,14 @@ class CashService:
         account = self._account_repo.get_by_id(account_id)
         if account is None:
             raise NotFoundError("La caja o cuenta seleccionada no existe.")
+        return account
+
+    def _require_active_account(self, account_id: UUID) -> CashAccount:
+        account = self._require_account(account_id)
+        if not account.is_active:
+            raise BusinessRuleViolationError(
+                f"La cuenta '{account.name}' está archivada/inactiva y no admite movimientos."
+            )
         return account
 
     def _require_expense_category(self, category_id: UUID) -> ExpenseCategory:

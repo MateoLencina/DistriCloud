@@ -1,6 +1,5 @@
 """Pruebas unitarias de Clientes, Pedidos de Venta, acciones masivas y filtros (#15)."""
 
-from datetime import date
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -18,6 +17,7 @@ from app.application.dtos.sales_dto import (
 from app.application.services.sales_service import SalesService
 from app.domain.entities.cash import CashAccount
 from app.domain.entities.catalog import Product
+from app.domain.entities.promotions import today_argentina
 from app.domain.entities.sales import Customer, SaleOrder
 from app.domain.enums import (
     ArgentineInvoiceType,
@@ -298,7 +298,7 @@ def test_sale_batch_operations_negative_stock_and_filters() -> None:
     assert cash_acc_repo.get_by_id(caja.id).current_balance == Decimal("13000.00")
     assert service.list_customers()[0].pending_balance == Decimal("0.00")
 
-    today = date.today()
+    today = today_argentina()
     s3 = service.create_sale_order(
         CreateSaleOrderDto(
             customer_id=cust.id,

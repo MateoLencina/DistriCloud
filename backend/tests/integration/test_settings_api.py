@@ -73,8 +73,17 @@ def test_settings_profile_backup_and_delete_orders_without_reverting_stock(
     assert get_cfg.status_code == 200
     assert get_cfg.json()["company_name"] == "DistriCloud"
 
-    accounts = client.get("/api/v1/cash-accounts", headers=headers).json()
-    default_acc_id = accounts[0]["id"]
+    acc_main = client.post(
+        "/api/v1/cash-accounts",
+        headers=headers,
+        json={"name": "Caja Efectivo", "account_type": "CASH"},
+    ).json()
+    acc_sec = client.post(
+        "/api/v1/cash-accounts",
+        headers=headers,
+        json={"name": "Billetera MP", "account_type": "DIGITAL_WALLET"},
+    ).json()
+    default_acc_id = acc_main["id"]
 
     put_cfg = client.put(
         "/api/v1/settings",
@@ -203,9 +212,9 @@ def test_settings_profile_backup_and_delete_orders_without_reverting_stock(
     )
     assert pwd_upd.status_code == 200
 
-    # Desactivar una cuenta secundaria de caja funciona, pero protege que quede al menos 1 activa
+    # Archivar una cuenta de caja funciona libremente conservando su estado inactivo
     toggle_acc = client.patch(
-        f"/api/v1/cash-accounts/{accounts[1]['id']}/status",
+        f"/api/v1/cash-accounts/{acc_sec['id']}/status",
         headers=headers,
         json={"is_active": False},
     )

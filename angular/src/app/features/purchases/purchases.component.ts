@@ -99,10 +99,9 @@ export class PurchasesComponent implements OnInit {
   readonly suppliers = signal<Supplier[]>([]);
   readonly products = signal<Product[]>([]);
   readonly cashAccounts = signal<CashAccount[]>([]);
-  readonly activeCashAccounts = computed(() => {
-    const active = this.cashAccounts().filter((a) => a.is_active);
-    return active.length > 0 ? active : this.cashAccounts();
-  });
+  readonly activeCashAccounts = computed(() =>
+    this.cashAccounts().filter((a) => a.is_active),
+  );
   readonly defaultInitialOrderStatus = computed<OrderDeliveryStatus>(
     () => this.settingsApi.cachedSettings()?.default_order_initial_status ?? 'DRAFT',
   );

@@ -1,4 +1,4 @@
-"""Pruebas de integración HTTP end-to-end para /api/v1/cash-accounts y /cash-movements."""
+"""Pruebas de integración HTTP para /api/v1/cash-accounts dinámicas y movimientos (#52)."""
 
 from collections.abc import Generator
 
@@ -61,30 +61,68 @@ def cash_client() -> Generator[tuple[TestClient, dict[str, str]]]:
         yield client, headers
 
 
-def test_cash_accounts_expense_categories_and_movements_end_to_end(
+def test_dynamic_cash_accounts_abm_types_deletion_and_movements_end_to_end(
     cash_client: tuple[TestClient, dict[str, str]],
 ) -> None:
     client, headers = cash_client
 
-    # 1. Al consultar cuentas por primera vez, siembra Caja (Efectivo), Cuenta 1 y Cuenta 2
+    # 1. Al consultar cuentas en una base limpia, devuelve 0 cuentas precreadas
     acc_resp = client.get("/api/v1/cash-accounts", headers=headers)
     assert acc_resp.status_code == 200
-    accounts = acc_resp.json()
-    assert [a["name"] for a in accounts] == ["Caja (Efectivo)", "Cuenta 1", "Cuenta 2"]
+    assert acc_resp.json() == []
 
-    caja_id = accounts[0]["id"]
-    cuenta_1_id = accounts[1]["id"]
-
-    # 2. Renombrar Cuenta 1 -> MP Cuenta Principal
-    ren_resp = client.put(
-        f"/api/v1/cash-accounts/{cuenta_1_id}",
+    # 2. Crear cuentas dinámicas con distintos tipos y detalles
+    caja = client.post(
+        "/api/v1/cash-accounts",
         headers=headers,
-        json={"name": "MP Cuenta Principal"},
-    )
-    assert ren_resp.status_code == 200
-    assert ren_resp.json()["name"] == "MP Cuenta Principal"
+        json={
+            "name": "Caja Mostrador",
+            "account_type": "CASH",
+            "details": "Efectivo en local principal",
+        },
+    ).json()
+    mp = client.post(
+        "/api/v1/cash-accounts",
+        headers=headers,
+        json={
+            "name": "MP Cuenta Temporal",
+            "account_type": "DIGITAL_WALLET",
+            "details": "Alias: distri.mp",
+        },
+    ).json()
+    cheques = client.post(
+        "/api/v1/cash-accounts",
+        headers=headers,
+        json={
+            "name": "Cartera de Cheques",
+            "account_type": "CHECKS",
+            "details": "eCheqs y cheques físicos de clientes",
+        },
+    ).json()
 
-    # 3. Crear nueva categoria de gasto y cargar saldo inicial + gasto + transferencia
+    caja_id = caja["id"]
+    mp_id = mp["id"]
+
+    # 3. Eliminar físicamente una cuenta sin movimientos (Cartera de Cheques -> 204)
+    del_empty = client.delete(f"/api/v1/cash-accounts/{cheques['id']}", headers=headers)
+    assert del_empty.status_code == 204
+
+    # 4. Editar nombre, tipo y detalle de una cuenta existente
+    upd_resp = client.put(
+        f"/api/v1/cash-accounts/{mp_id}",
+        headers=headers,
+        json={
+            "name": "Banco Nación Cta. Cte.",
+            "account_type": "BANK_ACCOUNT",
+            "details": "Alias: distri.bna • CBU 0110000",
+        },
+    )
+    assert upd_resp.status_code == 200
+    assert upd_resp.json()["name"] == "Banco Nación Cta. Cte."
+    assert upd_resp.json()["account_type"] == "BANK_ACCOUNT"
+    assert upd_resp.json()["details"] == "Alias: distri.bna • CBU 0110000"
+
+    # 5. Crear categoría de gasto, ingreso, gasto y transferencia
     cat_resp = client.post(
         "/api/v1/expense-categories",
         headers=headers,
@@ -123,12 +161,25 @@ def test_cash_accounts_expense_categories_and_movements_end_to_end(
         headers=headers,
         json={
             "from_account_id": caja_id,
-            "to_account_id": cuenta_1_id,
+            "to_account_id": mp_id,
             "amount": "10000.00",
-            "description": "Fondeo MP",
+            "description": "Depósito BNA",
         },
     )
     assert trf_resp.status_code == 201
+
+    # 6. Una cuenta con movimientos NO puede eliminarse físicamente (422), pero sí archivarse
+    del_blocked = client.delete(f"/api/v1/cash-accounts/{caja_id}", headers=headers)
+    assert del_blocked.status_code == 422
+
+    arch_resp = client.patch(
+        f"/api/v1/cash-accounts/{mp_id}/status",
+        headers=headers,
+        json={"is_active": False},
+    )
+    assert arch_resp.status_code == 200
+    assert arch_resp.json()["is_active"] is False
+    assert arch_resp.json()["has_movements"] is True
 
     movs_resp = client.get("/api/v1/cash-movements", headers=headers)
     assert movs_resp.status_code == 200
