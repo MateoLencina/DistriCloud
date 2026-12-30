@@ -24,6 +24,7 @@ class CashAccountModel(Base):
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String(80), unique=True, index=True, nullable=False)
     account_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    details: Mapped[str | None] = mapped_column(String(200), nullable=True)
     current_balance: Mapped[Decimal] = mapped_column(
         Numeric(12, 2), nullable=False, default=Decimal("0.00")
     )
@@ -39,6 +40,7 @@ class CashAccountModel(Base):
             id=self.id,
             name=self.name,
             account_type=CashAccountType(self.account_type),
+            details=self.details,
             current_balance=Decimal(self.current_balance),
             is_active=self.is_active,
             created_at=_ensure_utc(self.created_at),
@@ -50,6 +52,7 @@ class CashAccountModel(Base):
             id=entity.id,
             name=entity.name,
             account_type=entity.account_type.value,
+            details=entity.details,
             current_balance=entity.current_balance,
             is_active=entity.is_active,
             created_at=entity.created_at,

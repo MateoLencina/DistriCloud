@@ -1,6 +1,5 @@
 """Pruebas unitarias de Proveedores y Pedidos de Compra, acciones masivas y filtros (#15)."""
 
-from datetime import date
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -18,6 +17,7 @@ from app.application.dtos.purchase_dto import (
 from app.application.services.purchase_service import PurchaseService
 from app.domain.entities.cash import CashAccount
 from app.domain.entities.catalog import Product
+from app.domain.entities.promotions import today_argentina
 from app.domain.entities.purchases import PurchaseOrder, Supplier
 from app.domain.enums import CashAccountType, OrderDeliveryStatus, PaymentStatus
 from app.domain.exceptions import (
@@ -322,7 +322,7 @@ def test_purchase_batch_operations_and_filters() -> None:
     assert cash_acc_repo.get_by_id(caja.id).current_balance == Decimal("34000.00")
 
     # Por defecto los pedidos cancelados NO aparecen en el listado operativo
-    today = date.today()
+    today = today_argentina()
     assert len(service.list_purchase_orders()) == 2
     assert len(service.list_purchase_orders(payment_status=PaymentStatus.PAID)) == 2
     assert len(service.list_purchase_orders(search="P00002")) == 1

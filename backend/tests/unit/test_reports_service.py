@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 
 from app.application.dtos.cash_dto import (
+    CreateCashAccountDto,
     CreateExpenseCategoryDto,
     RegisterExpenseDto,
     RegisterIncomeDto,
@@ -28,6 +29,7 @@ from app.application.services.purchase_service import PurchaseService
 from app.application.services.reports_service import ReportsService
 from app.application.services.sales_service import SalesService
 from app.domain.entities.catalog import Product
+from app.domain.enums import CashAccountType
 from app.domain.exceptions import BusinessRuleViolationError
 from tests.unit.test_cash_service import (
     InMemoryCashAccountRepository,
@@ -79,8 +81,13 @@ def test_management_report_computes_net_profit_receivables_cash_stock_and_rankin
         cash_movement_repo=cash_mov_repo,
     )
 
-    # 1. Inicializar cajas y productos (uno con stock 10 y otro en negativo -2 para alerta)
-    caja, cuenta_1, _ = cash_service.list_accounts()
+    # 1. Inicializar cajas explícitamente (#52: 0 cuentas predefinidas) y productos
+    caja = cash_service.create_account(
+        CreateCashAccountDto(name="Caja Efectivo", account_type=CashAccountType.CASH)
+    )
+    cuenta_1 = cash_service.create_account(
+        CreateCashAccountDto(name="Mercado Pago", account_type=CashAccountType.DIGITAL_WALLET)
+    )
     nafta_cat = cash_service.create_expense_category(CreateExpenseCategoryDto(name="Nafta"))
 
     p1 = prod_repo.save(

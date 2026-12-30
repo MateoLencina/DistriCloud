@@ -12,11 +12,17 @@ from app.domain.enums import CashAccountType, CashMovementType
 
 class CreateCashAccountDto(BaseModel):
     name: str = Field(min_length=2, max_length=80)
-    account_type: CashAccountType = CashAccountType.DIGITAL_WALLET
+    account_type: CashAccountType = CashAccountType.CASH
+    details: str | None = Field(default=None, max_length=200)
 
 
-class RenameCashAccountDto(BaseModel):
+class UpdateCashAccountDto(BaseModel):
     name: str = Field(min_length=2, max_length=80)
+    account_type: CashAccountType | None = None
+    details: str | None = Field(default=None, max_length=200)
+
+
+RenameCashAccountDto = UpdateCashAccountDto
 
 
 class ToggleCashAccountStatusDto(BaseModel):
@@ -27,18 +33,24 @@ class CashAccountResponseDto(BaseModel):
     id: UUID
     name: str
     account_type: CashAccountType
+    details: str | None = None
     current_balance: Decimal
     is_active: bool
+    has_movements: bool = False
     created_at: datetime
 
     @classmethod
-    def from_entity(cls, account: CashAccount) -> "CashAccountResponseDto":
+    def from_entity(
+        cls, account: CashAccount, *, has_movements: bool = False
+    ) -> "CashAccountResponseDto":
         return cls(
             id=account.id,
             name=account.name,
             account_type=account.account_type,
+            details=account.details,
             current_balance=account.current_balance,
             is_active=account.is_active,
+            has_movements=has_movements,
             created_at=account.created_at,
         )
 

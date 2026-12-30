@@ -66,8 +66,12 @@ def test_customers_sale_orders_batch_actions_and_filters_end_to_end(
 ) -> None:
     client, headers = sales_client
 
-    accounts = client.get("/api/v1/cash-accounts", headers=headers).json()
-    caja_id = accounts[0]["id"]
+    created_acc = client.post(
+        "/api/v1/cash-accounts",
+        headers=headers,
+        json={"name": "Caja Ventas", "account_type": "CASH"},
+    ).json()
+    caja_id = created_acc["id"]
 
     prod = client.post(
         "/api/v1/products",

@@ -66,8 +66,12 @@ def test_suppliers_and_purchase_orders_end_to_end_with_batch_actions(
 ) -> None:
     client, headers = purchase_client
 
-    accounts = client.get("/api/v1/cash-accounts", headers=headers).json()
-    caja_id = accounts[0]["id"]
+    created_acc = client.post(
+        "/api/v1/cash-accounts",
+        headers=headers,
+        json={"name": "Caja Compras", "account_type": "CASH"},
+    ).json()
+    caja_id = created_acc["id"]
 
     prod = client.post(
         "/api/v1/products",
