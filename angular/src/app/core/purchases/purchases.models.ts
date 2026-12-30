@@ -3,6 +3,26 @@ import { ArgentineInvoiceType, TaxCondition } from '../fiscal/fiscal.models';
 export type OrderDeliveryStatus = 'DRAFT' | 'CONFIRMED' | 'DELIVERED' | 'CANCELLED';
 export type PaymentStatus = 'PENDING' | 'PARTIAL' | 'PAID';
 export type OrderGroupBy = 'NONE' | 'COUNTERPARTY' | 'DATE' | 'DELIVERY_STATUS' | 'PAYMENT_STATUS';
+export type CatalogCostTarget = 'NONE' | 'COST_1' | 'COST_2';
+
+export function roundCommercialSalePrice(value: number): number {
+  const clean = Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+  if (clean <= 0) {
+    return 0;
+  }
+  const wholePesos = Math.round(clean);
+  const hundredsBase = Math.floor(wholePesos / 100) * 100;
+  const rem = wholePesos % 100;
+  let rounded: number;
+  if (rem <= 15) {
+    rounded = hundredsBase;
+  } else if (rem >= 65) {
+    rounded = hundredsBase + 100;
+  } else {
+    rounded = hundredsBase + 50;
+  }
+  return rounded === 0 ? clean : rounded;
+}
 
 export interface Supplier {
   id: string;
@@ -67,6 +87,7 @@ export interface CreatePurchaseOrderRequest {
   global_discount_amount: number;
   notes: string | null;
   update_product_costs: boolean;
+  cost_update_target?: CatalogCostTarget;
   recalculate_sale_prices: boolean;
 }
 
@@ -78,6 +99,7 @@ export interface UpdatePurchaseOrderRequest {
   global_discount_amount: number;
   notes: string | null;
   update_product_costs: boolean;
+  cost_update_target?: CatalogCostTarget;
   recalculate_sale_prices: boolean;
 }
 

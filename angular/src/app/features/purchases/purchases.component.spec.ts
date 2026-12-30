@@ -63,6 +63,13 @@ describe('PurchasesComponent', () => {
     component.updateLineField(0, 'quantity', 10);
     expect(component.draftTotal()).toBe(7000);
     expect(component.draftMarginPercent()).toBe(28.6);
+
+    // Verificar cálculo de costo unitario neto con descuento y selección de Costo 2 (#56)
+    component.updateLineField(0, 'discount_percent', 10);
+    expect(component.effectiveLineUnitCost(component.draftLines()[0])).toBe(630);
+    component.updateLineField(0, 'discount_percent', 0);
+    component.costUpdateTarget = 'COST_2';
+
     fixture.detectChanges();
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('.order-footer')?.textContent,
@@ -72,6 +79,7 @@ describe('PurchasesComponent', () => {
     const createReq = httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders');
     expect(createReq.request.method).toBe('POST');
     expect(createReq.request.body.initial_status).toBe('DRAFT');
+    expect(createReq.request.body.cost_update_target).toBe('COST_2');
 
     const order1 = {
       id: 'o1',

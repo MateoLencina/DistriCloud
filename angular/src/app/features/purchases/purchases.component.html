@@ -379,6 +379,17 @@
                       (ngModelChange)="updateLineField($index, 'unit_cost', $event)"
                       (keydown.enter)="onLineEnter($event, $index)"
                     />
+                    @if (hasEffectiveCostDiscount(line)) {
+                      <small
+                        style="display: block; font-size: 0.72rem; color: var(--dc-accent); margin-top: 0.15rem"
+                      >
+                        Neto c/dto:
+                        {{
+                          effectiveLineUnitCost(line)
+                            | currency: 'ARS' : 'symbol-narrow' : '1.2-2'
+                        }}
+                      </small>
+                    }
                   </td>
                   <td class="num">
                     <input
@@ -418,14 +429,22 @@
               + Agregar renglón
             </button>
             <label class="check-label">
-              <input type="checkbox" [(ngModel)]="updateProductCosts" />
-              Actualizar Costo 1 en catálogo
+              <span>Catálogo:</span>
+              <select
+                aria-label="Impacto de costos en catálogo"
+                [(ngModel)]="costUpdateTarget"
+                style="padding: 0.34rem 0.55rem; font-size: 0.83rem"
+              >
+                <option value="COST_1">Actualizar Costo 1 (con dto.)</option>
+                <option value="COST_2">Actualizar Costo 2 (con dto.)</option>
+                <option value="NONE">No actualizar costos</option>
+              </select>
             </label>
             <label class="check-label">
               <input
                 type="checkbox"
                 [(ngModel)]="recalculateSalePrices"
-                [disabled]="!updateProductCosts"
+                [disabled]="costUpdateTarget === 'NONE'"
               />
               Recalcular Precio de Venta
             </label>

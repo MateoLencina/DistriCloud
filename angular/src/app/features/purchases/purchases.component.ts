@@ -25,12 +25,14 @@ import {
 } from '../../core/fiscal/fiscal.models';
 import { PurchasesApiService } from '../../core/purchases/purchases-api.service';
 import {
+  CatalogCostTarget,
   OrderDeliveryStatus,
   OrderGroupBy,
   PaymentStatus,
   PurchaseOrder,
   PurchaseOrderFilters,
   Supplier,
+  roundCommercialSalePrice,
 } from '../../core/purchases/purchases.models';
 import { computeNetLineTotal } from '../../core/sales/sales.models';
 import { SettingsApiService } from '../../core/settings/settings-api.service';
@@ -169,14 +171,24 @@ export class PurchasesComponent implements OnInit {
   orderNotes = '';
   readonly globalDiscountPercent = signal<number>(0);
   readonly globalDiscountAmount = signal<number>(0);
-  private readonly _updateProductCosts = signal<boolean>(true);
+  private readonly _costUpdateTarget = signal<CatalogCostTarget>('COST_1');
   private readonly _recalculateSalePrices = signal<boolean>(false);
 
+  get costUpdateTarget(): CatalogCostTarget {
+    return this._costUpdateTarget();
+  }
+  set costUpdateTarget(value: CatalogCostTarget) {
+    this._costUpdateTarget.set(value);
+    if (value === 'NONE') {
+      this._recalculateSalePrices.set(false);
+    }
+  }
+
   get updateProductCosts(): boolean {
-    return this._updateProductCosts();
+    return this._costUpdateTarget() !== 'NONE';
   }
   set updateProductCosts(value: boolean) {
-    this._updateProductCosts.set(Boolean(value));
+    this._costUpdateTarget.set(value ? 'COST_1' : 'NONE');
   }
 
   get recalculateSalePrices(): boolean {
@@ -376,7 +388,7 @@ export class PurchasesComponent implements OnInit {
       return null;
     }
     const prods = this.products();
-    const recalc = this._updateProductCosts() && this._recalculateSalePrices();
+    const recalc = this._costUpdateTarget() !== 'NONE' && this._recalculateSalePrices();
     const projectedSaleTotal = this.draftLines().reduce((acc, line) => {
       if (!line.product_id) {
         return acc;
@@ -386,8 +398,9 @@ export class PurchasesComponent implements OnInit {
         return acc;
       }
       const qty = Math.max(0, Number(line.quantity) || 0);
+      const netCost = this.effectiveLineUnitCost(line);
       const unitSale = recalc
-        ? Number(line.unit_cost) * (1 + Number(prod.margin_percent) / 100)
+        ? roundCommercialSalePrice(netCost * (1 + Number(prod.margin_percent) / 100))
         : Number(prod.sale_price);
       return acc + unitSale * qty;
     }, 0);
@@ -873,7 +886,7 @@ export class PurchasesComponent implements OnInit {
     this.purchaseInvoiceType = 'X';
     this.globalDiscountPercent.set(0);
     this.globalDiscountAmount.set(0);
-    this.updateProductCosts = true;
+    this.costUpdateTarget = 'COST_1';
     this.recalculateSalePrices = false;
     this.linesRunwayPx.set(INITIAL_ORDER_LINES_RUNWAY_PX);
     this.lastLinesScrollTop = 0;
@@ -890,7 +903,7 @@ export class PurchasesComponent implements OnInit {
     this.orderNotes = order.notes ?? '';
     this.globalDiscountPercent.set(Number(order.global_discount_percent));
     this.globalDiscountAmount.set(Number(order.global_discount_amount));
-    this.updateProductCosts = false;
+    this.costUpdateTarget = 'NONE';
     this.recalculateSalePrices = false;
     this.draftLines.set(
       order.lines.map((l) => ({
@@ -1101,6 +1114,20 @@ export class PurchasesComponent implements OnInit {
     return computeNetLineTotal(line.unit_cost, line.quantity, line.discount_percent);
   }
 
+  effectiveLineUnitCost(line: DraftPurchaseLine): number {
+    const unit = Math.max(0, Number(line.unit_cost) || 0);
+    const discPct = Math.min(100, Math.max(0, Number(line.discount_percent) || 0));
+    const afterLine = unit * (1 - discPct / 100);
+    const sub = this.draftSubtotal();
+    const globalRatio = sub > 0 ? this.draftTotal() / sub : 1;
+    return Math.round((afterLine * globalRatio + Number.EPSILON) * 100) / 100;
+  }
+
+  hasEffectiveCostDiscount(line: DraftPurchaseLine): boolean {
+    const unit = Math.round((Math.max(0, Number(line.unit_cost) || 0) + Number.EPSILON) * 100) / 100;
+    return unit > 0 && this.effectiveLineUnitCost(line) < unit;
+  }
+
   formatMarginPercent(pct: number): string {
     return Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(1)}%`;
   }
@@ -1151,6 +1178,7 @@ export class PurchasesComponent implements OnInit {
           global_discount_amount: Number(this.globalDiscountAmount()) || 0,
           notes: this.orderNotes.trim() || null,
           update_product_costs: this.updateProductCosts,
+          cost_update_target: this.costUpdateTarget,
           recalculate_sale_prices: this.recalculateSalePrices,
         })
         .subscribe({
@@ -1185,6 +1213,7 @@ export class PurchasesComponent implements OnInit {
         global_discount_amount: Number(this.globalDiscountAmount()) || 0,
         notes: this.orderNotes.trim() || null,
         update_product_costs: this.updateProductCosts,
+        cost_update_target: this.costUpdateTarget,
         recalculate_sale_prices: this.recalculateSalePrices,
       })
       .subscribe({
