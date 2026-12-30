@@ -542,11 +542,55 @@ tfoot.erp-table-foot td {
 .erp-modal-card.order-modal-card {
   width: 96vw;
   max-width: 1840px;
-  min-height: 92vh;
+  height: 93vh;
   max-height: 95vh;
-  padding: 1.5rem 2rem;
+  overflow: hidden;
+  padding: 1.35rem 1.85rem 1.15rem;
   display: flex;
   flex-direction: column;
+}
+
+.erp-modal-card.order-modal-card .panel-top,
+.erp-modal-card.order-modal-card .top-fields,
+.erp-modal-card.order-modal-card .threshold-promo-banner {
+  flex-shrink: 0;
+}
+
+.order-lines-scroll-area {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: scroll;
+  overflow-x: visible;
+  padding-right: 0.45rem;
+  border-top: 1px solid var(--dc-border);
+  border-bottom: 1px solid var(--dc-border);
+  scrollbar-gutter: stable;
+  scrollbar-width: auto;
+  scrollbar-color: var(--dc-border-strong) var(--dc-surface-subtle);
+}
+
+.order-lines-scroll-area::-webkit-scrollbar {
+  width: 11px;
+}
+
+.order-lines-scroll-area::-webkit-scrollbar-track {
+  background: var(--dc-surface-subtle);
+  border-radius: 6px;
+}
+
+.order-lines-scroll-area::-webkit-scrollbar-thumb {
+  background-color: var(--dc-border-strong);
+  border-radius: 6px;
+  border: 2px solid var(--dc-surface-subtle);
+}
+
+.order-lines-scroll-area::-webkit-scrollbar-thumb:hover {
+  background-color: var(--dc-topbar-bg);
+}
+
+.order-lines-runway {
+  width: 100%;
+  pointer-events: none;
 }
 
 .erp-modal-card.order-modal-card .lines-table th:first-child,
@@ -559,25 +603,16 @@ tfoot.erp-table-foot td {
 }
 
 .erp-modal-card.order-modal-card .order-footer {
-  margin-top: auto;
-  position: sticky;
-  bottom: 0;
-  z-index: 20;
+  flex-shrink: 0;
+  margin-top: 0;
   background: var(--dc-surface);
-  padding: 1rem 0 0.25rem;
-  border-top: 1px solid var(--dc-border);
+  padding: 0.9rem 0 0.15rem;
 }
 
-/* Filas compactas de pedidos estilo Odoo + menú desplegable de 3 puntitos (⋮) */
+/* Filas compactas de pedidos estilo Odoo + menú contextual flotante de 3 puntitos (⋮) */
 .orders-table-wrapper {
-  overflow: visible;
+  overflow-x: auto;
   margin-top: 0.8rem;
-}
-
-@media (max-width: 960px) {
-  .orders-table-wrapper {
-    overflow-x: auto;
-  }
 }
 
 .order-row-clickable {
@@ -628,18 +663,16 @@ tfoot.erp-table-foot td {
 }
 
 .kebab-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 120;
-  min-width: 215px;
+  position: fixed;
+  z-index: 1200;
+  min-width: 220px;
   margin: 0;
   padding: 0.35rem 0;
   list-style: none;
   background: #ffffff;
   border: 1px solid var(--dc-border);
-  border-radius: 9px;
-  box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.2);
+  border-radius: 6px;
+  box-shadow: 0 14px 32px -6px rgba(15, 23, 42, 0.24);
   text-align: left;
 }
 

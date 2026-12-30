@@ -1,6 +1,16 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, HostListener, OnInit, computed, inject, signal, viewChildren } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  HostListener,
+  OnInit,
+  computed,
+  inject,
+  signal,
+  viewChild,
+  viewChildren,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CashApiService } from '../../core/cash/cash-api.service';
 import { CashAccount } from '../../core/cash/cash.models';
@@ -40,6 +50,12 @@ import {
   InvoiceViewerData,
   OrderInvoiceViewerComponent,
 } from '../../shared/order-invoice-viewer.component';
+import {
+  INITIAL_ORDER_LINES_RUNWAY_PX,
+  computeExpandedRunwayPx,
+  computeFloatingMenuStyle,
+  scrollOrderLineIntoComfortView,
+} from '../../shared/order-ui-helpers';
 import {
   PartyAutocompleteComponent,
   PartyOption,
@@ -155,10 +171,14 @@ export class SalesComponent implements OnInit {
   // Selección masiva con checkbox a la izquierda
   readonly selectedIds = signal<string[]>([]);
   readonly openActionMenuId = signal<string | null>(null);
+  readonly actionMenuStyle = signal<Record<string, string>>({});
   batchCashAccountId = '';
 
   // Formulario modal de Nuevo / Editar Pedido de Venta
   readonly lineProductInputs = viewChildren(ProductAutocompleteComponent);
+  readonly linesScrollContainer = viewChild<ElementRef<HTMLElement>>('linesScrollContainer');
+  readonly linesRunwayPx = signal<number>(INITIAL_ORDER_LINES_RUNWAY_PX);
+  private lastLinesScrollTop = 0;
   readonly showOrderForm = signal(false);
   readonly editingOrderId = signal<string | null>(null);
   readonly editingOrderNumber = signal<string>('');
@@ -820,6 +840,8 @@ export class SalesComponent implements OnInit {
     this.globalDiscountAmount.set(0);
     this.manualGlobalDiscount.set(false);
     this.thresholdPromoDismissed.set(false);
+    this.linesRunwayPx.set(INITIAL_ORDER_LINES_RUNWAY_PX);
+    this.lastLinesScrollTop = 0;
     this.showOrderForm.set(true);
     setTimeout(() => this.lineProductInputs()[0]?.focusInput(), 0);
   }
@@ -845,6 +867,8 @@ export class SalesComponent implements OnInit {
         manual_override: true,
       })),
     );
+    this.linesRunwayPx.set(INITIAL_ORDER_LINES_RUNWAY_PX);
+    this.lastLinesScrollTop = 0;
     this.showOrderForm.set(true);
   }
 
@@ -855,6 +879,8 @@ export class SalesComponent implements OnInit {
   }
 
   @HostListener('document:click')
+  @HostListener('window:resize')
+  @HostListener('window:scroll')
   onDocumentClick(): void {
     if (this.openActionMenuId() !== null) {
       this.openActionMenuId.set(null);
@@ -881,7 +907,29 @@ export class SalesComponent implements OnInit {
 
   toggleActionMenu(event: MouseEvent, orderId: string): void {
     event.stopPropagation();
-    this.openActionMenuId.update((curr) => (curr === orderId ? null : orderId));
+    if (this.openActionMenuId() === orderId) {
+      this.openActionMenuId.set(null);
+      return;
+    }
+    this.actionMenuStyle.set(computeFloatingMenuStyle(event.currentTarget));
+    this.openActionMenuId.set(orderId);
+  }
+
+  onLinesScroll(event: Event): void {
+    const el = event.target;
+    if (!(el instanceof HTMLElement)) {
+      return;
+    }
+    const { nextRunway, nextScrollTop } = computeExpandedRunwayPx(
+      el,
+      this.linesRunwayPx(),
+      this.draftLines().length,
+      this.lastLinesScrollTop,
+    );
+    this.lastLinesScrollTop = nextScrollTop;
+    if (nextRunway !== this.linesRunwayPx()) {
+      this.linesRunwayPx.set(nextRunway);
+    }
   }
 
   onOrderRowClick(order: SaleOrder): void {
@@ -937,10 +985,18 @@ export class SalesComponent implements OnInit {
   }
 
   advanceToNextLine(currentIndex: number): void {
+    const nextIndex = currentIndex + 1;
     if (currentIndex >= this.draftLines().length - 1) {
       this.addDraftLine();
     }
-    setTimeout(() => this.lineProductInputs()[currentIndex + 1]?.focusInput(), 0);
+    setTimeout(() => {
+      const targetComp = this.lineProductInputs()[nextIndex];
+      targetComp?.focusInput();
+      scrollOrderLineIntoComfortView(
+        this.linesScrollContainer()?.nativeElement,
+        targetComp?.searchInputRef()?.nativeElement,
+      );
+    }, 0);
   }
 
   onLineEnter(event: Event, currentIndex: number): void {
