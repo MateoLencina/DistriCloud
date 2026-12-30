@@ -175,6 +175,15 @@ class PurchaseOrder:
     def total_amount(self) -> Decimal:
         return quantize_money(self.subtotal_amount - self.discount_amount)
 
+    def effective_line_unit_cost(self, line: PurchaseOrderLine) -> Decimal:
+        """Costo unitario neto real con % dto. de línea y prorrateo de dto. global (#56)."""
+        line_factor = Decimal("1") - (line.discount_percent / Decimal("100"))
+        unit_after_line_disc = line.unit_cost * line_factor
+        if self.subtotal_amount <= Decimal("0.00"):
+            return quantize_money(unit_after_line_disc)
+        global_ratio = self.total_amount / self.subtotal_amount
+        return quantize_money(unit_after_line_disc * global_ratio)
+
     @property
     def net_amount(self) -> Decimal:
         if self.invoice_type in (

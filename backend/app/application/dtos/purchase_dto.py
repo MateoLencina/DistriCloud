@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -56,6 +57,9 @@ class CreatePurchaseOrderLineDto(BaseModel):
     discount_percent: Decimal = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("100"))
 
 
+CatalogCostTarget = Literal["NONE", "COST_1", "COST_2"]
+
+
 class CreatePurchaseOrderDto(BaseModel):
     supplier_id: UUID
     lines: list[CreatePurchaseOrderLineDto] = Field(min_length=1)
@@ -67,7 +71,13 @@ class CreatePurchaseOrderDto(BaseModel):
     global_discount_amount: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     notes: str | None = Field(default=None, max_length=255)
     update_product_costs: bool = True
+    cost_update_target: CatalogCostTarget | None = None
     recalculate_sale_prices: bool = False
+
+    def resolved_cost_target(self) -> CatalogCostTarget:
+        if self.cost_update_target is not None:
+            return self.cost_update_target
+        return "COST_1" if self.update_product_costs else "NONE"
 
 
 class UpdatePurchaseOrderDto(BaseModel):
@@ -80,7 +90,13 @@ class UpdatePurchaseOrderDto(BaseModel):
     global_discount_amount: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     notes: str | None = Field(default=None, max_length=255)
     update_product_costs: bool = False
+    cost_update_target: CatalogCostTarget | None = None
     recalculate_sale_prices: bool = False
+
+    def resolved_cost_target(self) -> CatalogCostTarget:
+        if self.cost_update_target is not None:
+            return self.cost_update_target
+        return "COST_1" if self.update_product_costs else "NONE"
 
 
 class BatchPurchaseOrderIdsDto(BaseModel):

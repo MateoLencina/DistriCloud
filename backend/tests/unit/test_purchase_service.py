@@ -333,3 +333,70 @@ def test_purchase_batch_operations_and_filters() -> None:
 
     with pytest.raises(NotFoundError):
         service.get_purchase_order(uuid4())
+
+
+def test_purchase_updates_cost_1_or_cost_2_using_discounted_net_unit_cost() -> None:
+    service, prod_repo, _, _, _ = build_purchase_context()
+    actor_id = uuid4()
+
+    sup_main = service.create_supplier(CreateSupplierDto(name="Proveedor Principal"))
+    sup_sec = service.create_supplier(CreateSupplierDto(name="Proveedor Secundario"))
+    prod = prod_repo.save(
+        Product(
+            code="500",
+            name="Aceite Girasol 900ml",
+            cost_price_1=Decimal("1000.00"),
+            cost_price_2=None,
+            margin_percent=Decimal("30.00"),
+            sale_price=Decimal("1300.00"),
+            current_stock=12,
+        )
+    )
+
+    # 1. Factura proveedor principal: $1000 con 15% dto. línea ($850) y 10% dto. global -> $765.00
+    # Con recálculo de venta: $765 * 1.30 = $994.50 (~$995, entre $65 y $99) -> redondea a $1000.00
+    service.create_purchase_order(
+        CreatePurchaseOrderDto(
+            supplier_id=sup_main.id,
+            lines=[
+                CreatePurchaseOrderLineDto(
+                    product_id=prod.id,
+                    quantity=10,
+                    unit_cost=Decimal("1000.00"),
+                    discount_percent=Decimal("15.00"),
+                )
+            ],
+            global_discount_percent=Decimal("10.00"),
+            cost_update_target="COST_1",
+            recalculate_sale_prices=True,
+        ),
+        actor_id=actor_id,
+    )
+    after_main = prod_repo.get_by_id(prod.id)
+    assert after_main is not None
+    assert after_main.cost_price_1 == Decimal("765.00")
+    assert after_main.cost_price_2 is None
+    assert after_main.sale_price == Decimal("1000.00")
+
+    # 2. Factura proveedor secundario: $900 con 20% dto. línea -> $720.00 impacta en Costo 2
+    service.create_purchase_order(
+        CreatePurchaseOrderDto(
+            supplier_id=sup_sec.id,
+            lines=[
+                CreatePurchaseOrderLineDto(
+                    product_id=prod.id,
+                    quantity=5,
+                    unit_cost=Decimal("900.00"),
+                    discount_percent=Decimal("20.00"),
+                )
+            ],
+            cost_update_target="COST_2",
+            recalculate_sale_prices=False,
+        ),
+        actor_id=actor_id,
+    )
+    after_sec = prod_repo.get_by_id(prod.id)
+    assert after_sec is not None
+    assert after_sec.cost_price_1 == Decimal("765.00")
+    assert after_sec.cost_price_2 == Decimal("720.00")
+    assert after_sec.sale_price == Decimal("1000.00")

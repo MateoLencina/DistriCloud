@@ -12,6 +12,7 @@ from app.application.dtos.purchase_dto import (
     BatchPurchaseOperationResultDto,
     BatchPurchaseOrderIdsDto,
     BatchPurchasePaymentDto,
+    CatalogCostTarget,
     CreatePurchaseOrderDto,
     CreateSupplierDto,
     PurchaseOrderResponseDto,
@@ -304,39 +305,13 @@ class PurchaseService:
             notes=dto.notes,
         )
 
-        # RF-07: Actualización opcional de costo 1 y recálculo opcional de precio de venta
-        if dto.update_product_costs:
-            for line in order.lines:
-                prod = products_by_id[line.product_id]
-                if line.unit_cost > Decimal("0.00") and (
-                    line.unit_cost != prod.cost_price_1 or dto.recalculate_sale_prices
-                ):
-                    new_sale_price = (
-                        round_commercial_sale_price(
-                            Product.calculate_suggested_sale_price(
-                                line.unit_cost, prod.margin_percent
-                            )
-                        )
-                        if dto.recalculate_sale_prices
-                        else prod.sale_price
-                    )
-                    updated_prod = Product(
-                        id=prod.id,
-                        code=prod.code,
-                        name=prod.name,
-                        category_id=prod.category_id,
-                        cost_price_1=line.unit_cost,
-                        cost_price_2=prod.cost_price_2,
-                        margin_percent=prod.margin_percent,
-                        sale_price=new_sale_price,
-                        vat_rate=prod.vat_rate,
-                        current_stock=prod.current_stock,
-                        is_active=prod.is_active,
-                        created_at=prod.created_at,
-                    )
-                    products_by_id[prod.id] = self._product_repo.save(
-                        updated_prod, commit=False
-                    )
+        # RF-07 / #56: Actualización opcional de Costo 1 o Costo 2 con descuentos incluidos
+        self._apply_catalog_cost_updates(
+            order=order,
+            products_by_id=products_by_id,
+            cost_target=dto.resolved_cost_target(),
+            recalculate_sale_prices=dto.recalculate_sale_prices,
+        )
 
         saved_order = self._order_repo.save(order, commit=True)
         products_info = {pid: (p.code, p.name) for pid, p in products_by_id.items()}
@@ -379,38 +354,12 @@ class PurchaseService:
             notes=dto.notes,
         )
 
-        if dto.update_product_costs:
-            for line in order.lines:
-                prod = products_by_id[line.product_id]
-                if line.unit_cost > Decimal("0.00") and (
-                    line.unit_cost != prod.cost_price_1 or dto.recalculate_sale_prices
-                ):
-                    new_sale_price = (
-                        round_commercial_sale_price(
-                            Product.calculate_suggested_sale_price(
-                                line.unit_cost, prod.margin_percent
-                            )
-                        )
-                        if dto.recalculate_sale_prices
-                        else prod.sale_price
-                    )
-                    updated_prod = Product(
-                        id=prod.id,
-                        code=prod.code,
-                        name=prod.name,
-                        category_id=prod.category_id,
-                        cost_price_1=line.unit_cost,
-                        cost_price_2=prod.cost_price_2,
-                        margin_percent=prod.margin_percent,
-                        sale_price=new_sale_price,
-                        vat_rate=prod.vat_rate,
-                        current_stock=prod.current_stock,
-                        is_active=prod.is_active,
-                        created_at=prod.created_at,
-                    )
-                    products_by_id[prod.id] = self._product_repo.save(
-                        updated_prod, commit=False
-                    )
+        self._apply_catalog_cost_updates(
+            order=order,
+            products_by_id=products_by_id,
+            cost_target=dto.resolved_cost_target(),
+            recalculate_sale_prices=dto.recalculate_sale_prices,
+        )
 
         saved_order = self._order_repo.save(order, commit=True)
         products_info = {pid: (p.code, p.name) for pid, p in products_by_id.items()}
@@ -421,6 +370,58 @@ class PurchaseService:
             supplier_tax_id=supplier.tax_id,
             supplier_tax_condition=supplier.tax_condition,
         )
+
+    def _apply_catalog_cost_updates(
+        self,
+        *,
+        order: PurchaseOrder,
+        products_by_id: dict[UUID, Product],
+        cost_target: CatalogCostTarget,
+        recalculate_sale_prices: bool,
+    ) -> None:
+        if cost_target == "NONE":
+            return
+
+        for line in order.lines:
+            prod = products_by_id[line.product_id]
+            effective_cost = order.effective_line_unit_cost(line)
+            if effective_cost <= Decimal("0.00"):
+                continue
+
+            next_cost_1 = effective_cost if cost_target == "COST_1" else prod.cost_price_1
+            next_cost_2 = effective_cost if cost_target == "COST_2" else prod.cost_price_2
+            cost_changed = (
+                next_cost_1 != prod.cost_price_1 or next_cost_2 != prod.cost_price_2
+            )
+            if not cost_changed and not recalculate_sale_prices:
+                continue
+
+            new_sale_price = (
+                round_commercial_sale_price(
+                    Product.calculate_suggested_sale_price(
+                        effective_cost, prod.margin_percent
+                    )
+                )
+                if recalculate_sale_prices
+                else prod.sale_price
+            )
+            updated_prod = Product(
+                id=prod.id,
+                code=prod.code,
+                name=prod.name,
+                category_id=prod.category_id,
+                cost_price_1=next_cost_1,
+                cost_price_2=next_cost_2,
+                margin_percent=prod.margin_percent,
+                sale_price=new_sale_price,
+                vat_rate=prod.vat_rate,
+                current_stock=prod.current_stock,
+                is_active=prod.is_active,
+                created_at=prod.created_at,
+            )
+            products_by_id[prod.id] = self._product_repo.save(
+                updated_prod, commit=False
+            )
 
     def confirm_order(self, order_id: UUID) -> PurchaseOrderResponseDto:
         """Confirma un pedido de compra (DRAFT -> CONFIRMED) sin alterar aún el Stock."""
