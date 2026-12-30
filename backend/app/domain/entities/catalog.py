@@ -16,6 +16,33 @@ def quantize_money(value: Decimal) -> Decimal:
     return value.quantize(TWO_DECIMALS, rounding=ROUND_HALF_UP)
 
 
+def round_commercial_sale_price(value: Decimal) -> Decimal:
+    """Redondea un precio de venta sugerido hacia terminación $00 o $50 (#54).
+
+    - Entre $00 y $15: redondea hacia abajo a $00 (ej. $714 -> $700).
+    - Entre $65 y $99: redondea hacia arriba al siguiente $00 (ej. $1366 -> $1400).
+    - Entre $16 y $64: redondea a $50 de esa centena (ej. $460 -> $450, $6732 -> $6750).
+    """
+    clean = quantize_money(Decimal(value))
+    if clean <= Decimal("0.00"):
+        return Decimal("0.00")
+
+    whole_pesos = int(clean.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    hundreds_base = (whole_pesos // 100) * 100
+    rem = whole_pesos % 100
+
+    if rem <= 15:
+        rounded = hundreds_base
+    elif rem >= 65:
+        rounded = hundreds_base + 100
+    else:
+        rounded = hundreds_base + 50
+
+    if rounded == 0:
+        return clean
+    return quantize_money(Decimal(rounded))
+
+
 @dataclass
 class Category:
     """Categoría de agrupación de productos de la distribuidora."""

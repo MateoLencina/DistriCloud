@@ -42,7 +42,12 @@ from app.application.services.cash_service import MERCHANDISE_EXPENSE_CATEGORY_N
 from app.application.services.party_tabular_io import parse_party_table
 from app.application.services.product_tabular_io import write_csv_bytes, write_xlsx_bytes
 from app.domain.entities.cash import CashMovement, ExpenseCategory
-from app.domain.entities.catalog import Product, StockMovement, quantize_money
+from app.domain.entities.catalog import (
+    Product,
+    StockMovement,
+    quantize_money,
+    round_commercial_sale_price,
+)
 from app.domain.entities.promotions import ARGENTINA_TZ
 from app.domain.entities.purchases import PurchaseOrder, PurchaseOrderLine, Supplier
 from app.domain.enums import (
@@ -303,10 +308,14 @@ class PurchaseService:
         if dto.update_product_costs:
             for line in order.lines:
                 prod = products_by_id[line.product_id]
-                if line.unit_cost > Decimal("0.00") and line.unit_cost != prod.cost_price_1:
+                if line.unit_cost > Decimal("0.00") and (
+                    line.unit_cost != prod.cost_price_1 or dto.recalculate_sale_prices
+                ):
                     new_sale_price = (
-                        Product.calculate_suggested_sale_price(
-                            line.unit_cost, prod.margin_percent
+                        round_commercial_sale_price(
+                            Product.calculate_suggested_sale_price(
+                                line.unit_cost, prod.margin_percent
+                            )
                         )
                         if dto.recalculate_sale_prices
                         else prod.sale_price
@@ -373,10 +382,14 @@ class PurchaseService:
         if dto.update_product_costs:
             for line in order.lines:
                 prod = products_by_id[line.product_id]
-                if line.unit_cost > Decimal("0.00") and line.unit_cost != prod.cost_price_1:
+                if line.unit_cost > Decimal("0.00") and (
+                    line.unit_cost != prod.cost_price_1 or dto.recalculate_sale_prices
+                ):
                     new_sale_price = (
-                        Product.calculate_suggested_sale_price(
-                            line.unit_cost, prod.margin_percent
+                        round_commercial_sale_price(
+                            Product.calculate_suggested_sale_price(
+                                line.unit_cost, prod.margin_percent
+                            )
                         )
                         if dto.recalculate_sale_prices
                         else prod.sale_price
