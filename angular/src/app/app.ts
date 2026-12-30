@@ -18,6 +18,7 @@ export interface AppLauncherItem {
     | 'catalog'
     | 'purchases'
     | 'sales'
+    | 'logistics'
     | 'contacts'
     | 'promos'
     | 'cash'
@@ -71,6 +72,13 @@ export class App implements OnInit {
       route: '/ventas',
       accent: '#047857',
       icon: 'sales',
+    },
+    {
+      label: 'Logística y Depósito',
+      subtitle: 'Picking, hoja de ruta e inventario',
+      route: '/logistica',
+      accent: '#c2410c',
+      icon: 'logistics',
     },
     {
       label: 'Contactos y Ctas. Ctes.',

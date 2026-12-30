@@ -1370,4 +1370,106 @@ tfoot.erp-table-foot td {
     box-shadow: none !important;
     padding: 0.5rem !important;
   }
+
+  .logistics-sheet .picked-row td {
+    opacity: 1 !important;
+    text-decoration: none !important;
+  }
+}
+
+/* Utilidades compartidas de Logística, Picking, Hoja de Ruta e Inventario Físico (#58) */
+.logistics-sheet .qty-emphasis {
+  font-weight: 700;
+  font-size: 0.94rem;
+}
+
+.logistics-sheet .neg-num,
+.neg-num {
+  color: #dc2626;
+}
+
+.shortage-tag {
+  display: inline-block;
+  margin-left: 0.45rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.alloc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.alloc-chip {
+  display: inline-block;
+  padding: 0.12rem 0.45rem;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  background: var(--dc-surface-subtle);
+  border: 1px solid var(--dc-border);
+}
+
+.city-route-block {
+  margin-top: 1rem;
+}
+
+.city-route-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--dc-surface-subtle);
+  border: 1px solid var(--dc-border);
+  border-bottom: none;
+  border-radius: var(--dc-radius-sm) var(--dc-radius-sm) 0 0;
+  font-size: 0.85rem;
+}
+
+.sub-line {
+  font-size: 0.76rem;
+  color: var(--dc-muted);
+}
+
+.route-note {
+  margin-top: 0.18rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--dc-topbar-bg);
+}
+
+.sign-cell {
+  min-width: 90px;
+  border-bottom: 1px dashed var(--dc-border-strong);
+}
+
+.delta-pill {
+  display: inline-block;
+  padding: 0.12rem 0.45rem;
+  border-radius: 4px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: var(--dc-surface-subtle);
+}
+
+.delta-pill.pos {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.delta-pill.neg {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.muted-dash,
+.note-label {
+  font-size: 0.82rem;
+  color: var(--dc-muted);
 }

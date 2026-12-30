@@ -12,7 +12,9 @@ import {
   viewChildren,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { CashApiService } from '../../core/cash/cash-api.service';
+import { LogisticsApiService } from '../../core/logistics/logistics-api.service';
 import { CashAccount } from '../../core/cash/cash.models';
 import { CatalogApiService } from '../../core/catalog/catalog-api.service';
 import { Product } from '../../core/catalog/catalog.models';
@@ -123,6 +125,8 @@ export class SalesComponent implements OnInit {
   private readonly fiscalApi = inject(FiscalApiService);
   private readonly settingsApi = inject(SettingsApiService);
   private readonly promotionsApi = inject(PromotionsApiService);
+  private readonly logisticsApi = inject(LogisticsApiService);
+  private readonly router = inject(Router, { optional: true });
 
   readonly customers = signal<Customer[]>([]);
   readonly products = signal<Product[]>([]);
@@ -756,6 +760,15 @@ export class SalesComponent implements OnInit {
     }
     this.ensureFiscalProfileIfNeeded(targets);
     this.selectedInvoices.set(targets.map((o) => this.mapOrderToInvoice(o)));
+  }
+
+  openSelectedInLogistics(tab: 'picking' | 'route'): void {
+    const ids = this.selectedIds();
+    if (ids.length === 0) {
+      return;
+    }
+    this.logisticsApi.prepareLaunch(tab, ids);
+    void this.router?.navigate(['/logistica']);
   }
 
   openNewCustomerForm(): void {
