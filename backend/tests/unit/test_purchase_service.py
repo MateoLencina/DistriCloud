@@ -185,7 +185,8 @@ def test_purchase_order_lifecycle_updates_cost_adds_stock_on_delivery_and_debits
     assert updated_prod is not None
     assert updated_prod.current_stock == 10
     assert updated_prod.cost_price_1 == Decimal("600.00")
-    assert updated_prod.sale_price == Decimal("780.00")
+    # Sugerido $600 * 1.30 = $780 (entre $65 y $99) -> redondea comercialmente a $800.00 (#54)
+    assert updated_prod.sale_price == Decimal("800.00")
 
     # 2. Pago parcial por adelantado de $5.000 desde Caja (Efectivo)
     after_partial = service.register_order_payment(

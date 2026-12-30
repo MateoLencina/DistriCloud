@@ -4,8 +4,33 @@ from decimal import Decimal
 
 import pytest
 
+from app.domain.entities.catalog import round_commercial_sale_price
 from app.domain.enums import OrderDeliveryStatus, OrderType, PaymentStatus
 from app.domain.exceptions import BusinessRuleViolationError, InsufficientStockError
+
+
+@pytest.mark.parametrize(
+    ("suggested", "expected"),
+    [
+        (Decimal("714.00"), Decimal("700.00")),
+        (Decimal("715.00"), Decimal("700.00")),
+        (Decimal("716.00"), Decimal("750.00")),
+        (Decimal("460.00"), Decimal("450.00")),
+        (Decimal("6732.00"), Decimal("6750.00")),
+        (Decimal("764.00"), Decimal("750.00")),
+        (Decimal("765.00"), Decimal("800.00")),
+        (Decimal("1366.00"), Decimal("1400.00")),
+        (Decimal("1399.00"), Decimal("1400.00")),
+        (Decimal("1000.00"), Decimal("1000.00")),
+        (Decimal("1050.00"), Decimal("1050.00")),
+        (Decimal("12.00"), Decimal("12.00")),
+        (Decimal("0.00"), Decimal("0.00")),
+    ],
+)
+def test_round_commercial_sale_price_to_00_or_50(
+    suggested: Decimal, expected: Decimal
+) -> None:
+    assert round_commercial_sale_price(suggested) == expected
 
 
 def test_order_type_distinguishes_purchase_and_sale_stock_impact() -> None:
