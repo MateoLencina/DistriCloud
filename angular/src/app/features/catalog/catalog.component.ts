@@ -2,7 +2,9 @@ import { CurrencyPipe, DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Router } from '@angular/router';
 import { CatalogApiService } from '../../core/catalog/catalog-api.service';
+import { LogisticsApiService } from '../../core/logistics/logistics-api.service';
 import {
   Category,
   Product,
@@ -48,6 +50,8 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 export class CatalogComponent implements OnInit {
   private readonly catalogApi = inject(CatalogApiService);
   private readonly settingsApi = inject(SettingsApiService);
+  private readonly logisticsApi = inject(LogisticsApiService);
+  private readonly router = inject(Router, { optional: true });
   private readonly fb = inject(FormBuilder);
 
   readonly categories = signal<Category[]>([]);
@@ -178,6 +182,11 @@ export class CatalogComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadInitialData();
+  }
+
+  openPhysicalInventory(): void {
+    this.logisticsApi.prepareLaunch('inventory');
+    void this.router?.navigate(['/logistica']);
   }
 
   loadInitialData(): void {

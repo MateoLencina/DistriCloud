@@ -12,6 +12,7 @@ from app.application.services.cash_service import CashService
 from app.application.services.catalog_service import CatalogService
 from app.application.services.dashboard_service import DashboardService
 from app.application.services.fiscal_service import FiscalService
+from app.application.services.logistics_service import LogisticsService
 from app.application.services.promotion_service import PromotionService
 from app.application.services.purchase_service import PurchaseService
 from app.application.services.reports_service import ReportsService
@@ -248,3 +249,19 @@ def get_account_service(session: DbSessionDep) -> AccountService:
 
 
 AccountServiceDep = Annotated[AccountService, Depends(get_account_service)]
+
+
+def get_logistics_service(session: DbSessionDep) -> LogisticsService:
+    """Construye LogisticsService para Picking, Hojas de Ruta e Inventario Físico (#58)."""
+    return LogisticsService(
+        category_repo=SqlAlchemyCategoryRepository(session),
+        product_repo=SqlAlchemyProductRepository(session),
+        stock_movement_repo=SqlAlchemyStockMovementRepository(session),
+        customer_repo=SqlAlchemyCustomerRepository(session),
+        sale_order_repo=SqlAlchemySaleOrderRepository(session),
+        credit_note_repo=SqlAlchemyCreditNoteRepository(session),
+        cash_movement_repo=SqlAlchemyCashMovementRepository(session),
+    )
+
+
+LogisticsServiceDep = Annotated[LogisticsService, Depends(get_logistics_service)]

@@ -828,6 +828,22 @@
 
           <button
             type="button"
+            class="btn-secondary"
+            (click)="openSelectedInLogistics('picking')"
+          >
+            Picking Consolidado ({{ selectedIds().length }})
+          </button>
+
+          <button
+            type="button"
+            class="btn-secondary"
+            (click)="openSelectedInLogistics('route')"
+          >
+            Hoja de Ruta ({{ selectedIds().length }})
+          </button>
+
+          <button
+            type="button"
             class="btn-mini danger"
             [disabled]="isSubmitting()"
             (click)="requestBatchDeleteOrders()"

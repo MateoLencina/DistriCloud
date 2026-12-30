@@ -1,0 +1,732 @@
+<div class="logistics-page">
+  <header class="action-bar no-print">
+    <div>
+      <span class="module-tag">Módulo Depósito y Distribución</span>
+      <h1>Logística, Reparto e Inventario Físico</h1>
+      <p class="subtitle">
+        Picking consolidado sin papeles, Hoja de Ruta agrupada por ciudad y recuento físico masivo
+        con Kardex auditable.
+      </p>
+    </div>
+
+    <div class="tab-pills" role="tablist" aria-label="Secciones de logística">
+      <button
+        type="button"
+        role="tab"
+        class="tab-pill"
+        [class.active]="activeTab() === 'picking'"
+        [attr.aria-selected]="activeTab() === 'picking'"
+        (click)="selectTab('picking')"
+      >
+        1. Picking de Depósito
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="tab-pill"
+        [class.active]="activeTab() === 'route'"
+        [attr.aria-selected]="activeTab() === 'route'"
+        (click)="selectTab('route')"
+      >
+        2. Hoja de Ruta
+      </button>
+      <button
+        type="button"
+        role="tab"
+        class="tab-pill"
+        [class.active]="activeTab() === 'inventory'"
+        [attr.aria-selected]="activeTab() === 'inventory'"
+        (click)="selectTab('inventory')"
+      >
+        3. Inventario Físico
+        @if (negativeStockProductsCount() > 0) {
+          <span class="neg-pill">{{ negativeStockProductsCount() }} en neg.</span>
+        }
+      </button>
+    </div>
+  </header>
+
+  @if (pendingConfirmation(); as dlg) {
+    <app-confirm-dialog
+      [title]="dlg.title"
+      [message]="dlg.message"
+      [confirmLabel]="dlg.confirmLabel ?? 'Confirmar'"
+      [cancelLabel]="dlg.cancelLabel ?? 'Cancelar'"
+      [busy]="isSubmitting()"
+      (confirmed)="executeConfirmedAction()"
+      (cancelled)="dismissConfirmation()"
+    />
+  }
+
+  @if (feedback(); as msg) {
+    <div class="feedback-banner no-print" [class.error]="msg.isError" role="status">
+      <span>{{ msg.text }}</span>
+      <button type="button" class="btn-link" (click)="feedback.set(null)">✕</button>
+    </div>
+  }
+
+  <!-- SELECTOR COMPARTIDO DE PEDIDOS PARA PICKING Y HOJA DE RUTA -->
+  @if (activeTab() === 'picking' || activeTab() === 'route') {
+    <section class="panel-card no-print">
+      <div class="panel-head-row">
+        <div>
+          <h2>
+            Selección de Pedidos de Venta ({{ selectedOrderIds().length }} seleccionado(s))
+          </h2>
+          <p class="hint-text">
+            Elegí los pedidos que van a salir del depósito para consolidar mercadería o armar el
+            recorrido por ciudad.
+          </p>
+        </div>
+
+        <div class="head-actions">
+          <button
+            type="button"
+            class="btn-secondary"
+            (click)="showOrderSelector.set(!showOrderSelector())"
+          >
+            {{ showOrderSelector() ? 'Ocultar listado' : 'Elegir pedidos (' + orders().length + ')' }}
+          </button>
+
+          @if (activeTab() === 'picking') {
+            <button
+              type="button"
+              class="btn-primary"
+              [disabled]="selectedOrderIds().length === 0 || isSubmitting()"
+              (click)="generatePickingSheet()"
+            >
+              Generar Picking ({{ selectedOrderIds().length }})
+            </button>
+          } @else {
+            <button
+              type="button"
+              class="btn-primary"
+              [disabled]="selectedOrderIds().length === 0 || isSubmitting()"
+              (click)="generateRouteSheet()"
+            >
+              Generar Hoja de Ruta ({{ selectedOrderIds().length }})
+            </button>
+          }
+        </div>
+      </div>
+
+      @if (showOrderSelector()) {
+        <div class="odoo-filter-shell">
+          <div class="odoo-filters-row">
+            <input
+              type="text"
+              class="odoo-search-input"
+              placeholder="Buscar pedido (ej. S00012), cliente, ciudad o nota..."
+              [ngModel]="orderSearch()"
+              (ngModelChange)="orderSearch.set($event)"
+            />
+
+            <select [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)">
+              <option value="PENDING">Pendientes de entrega (Borrador + Confirmados)</option>
+              <option value="CONFIRMED">Solo Confirmados</option>
+              <option value="DELIVERED">Ya Entregados</option>
+              <option value="ALL">Todos los estados</option>
+            </select>
+
+            <select [ngModel]="cityFilter()" (ngModelChange)="cityFilter.set($event)">
+              <option value="">Ciudad: Todas</option>
+              @for (c of availableCities(); track c) {
+                <option [value]="c">{{ c }}</option>
+              }
+            </select>
+
+            @if (selectedOrderIds().length > 0) {
+              <button type="button" class="btn-link" (click)="clearOrderSelection()">
+                Limpiar selección
+              </button>
+            }
+          </div>
+        </div>
+
+        <div class="selector-table-wrap">
+          <table class="erp-table">
+            <thead>
+              <tr>
+                <th class="col-check">
+                  <input
+                    type="checkbox"
+                    [checked]="allFilteredOrdersSelected()"
+                    (change)="toggleSelectAllVisibleOrders()"
+                    title="Seleccionar todos los pedidos visibles"
+                  />
+                </th>
+                <th>Pedido</th>
+                <th>Fecha</th>
+                <th>Cliente</th>
+                <th>Ciudad</th>
+                <th>Estado</th>
+                <th class="num">Ítems</th>
+                <th class="num">Total</th>
+                <th class="num">A Cobrar</th>
+              </tr>
+            </thead>
+            <tbody>
+              @if (filteredOrders().length === 0) {
+                <tr>
+                  <td colspan="9" class="empty-cell">
+                    No hay pedidos de venta que coincidan con el filtro actual.
+                  </td>
+                </tr>
+              }
+              @for (ord of filteredOrders(); track ord.id) {
+                <tr
+                  class="clickable-row"
+                  [class.row-selected]="isOrderSelected(ord.id)"
+                  (click)="toggleOrderSelection(ord.id)"
+                >
+                  <td class="col-check" (click)="$event.stopPropagation()">
+                    <input
+                      type="checkbox"
+                      [checked]="isOrderSelected(ord.id)"
+                      (change)="toggleOrderSelection(ord.id)"
+                    />
+                  </td>
+                  <td><strong>{{ ord.order_number }}</strong></td>
+                  <td>{{ ord.created_at | date: 'dd/MM/yyyy HH:mm' }}</td>
+                  <td>{{ ord.customer_name }}</td>
+                  <td>{{ customerCityOf(ord) }}</td>
+                  <td>
+                    <span
+                      class="badge"
+                      [class.delivered]="ord.delivery_status === 'DELIVERED'"
+                      [class.partial]="ord.delivery_status === 'CONFIRMED'"
+                    >
+                      {{ deliveryStatusLabel(ord.delivery_status) }}
+                    </span>
+                  </td>
+                  <td class="num">{{ ord.lines.length }}</td>
+                  <td class="num">
+                    {{ ord.total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                  </td>
+                  <td class="num">
+                    {{ ord.remaining_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  }
+
+  <!-- PESTAÑA 1: PICKING CONSOLIDADO DE DEPÓSITO -->
+  @if (activeTab() === 'picking') {
+    @if (pickingSheet(); as sheet) {
+      <section class="statement-sheet logistics-sheet">
+        <div class="statement-doc-head">
+          <div>
+            <span class="doc-kicker">{{ settingsApi.companyName() }} · Depósito</span>
+            <h2>Planilla Consolidada de Picking</h2>
+            <p class="doc-meta">
+              Generada: {{ sheet.generated_at | date: 'dd/MM/yyyy HH:mm' }} · Pedidos ({{
+                sheet.orders_count
+              }}): <strong>{{ sheet.order_numbers.join(', ') }}</strong>
+            </p>
+          </div>
+
+          <div class="doc-actions no-print">
+            <button type="button" class="btn-secondary" (click)="markAllPicked()">
+              Marcar todo armado
+            </button>
+            @if (pickedProductIds().length > 0) {
+              <button type="button" class="btn-secondary" (click)="resetPickedChecklist()">
+                Reiniciar tildes
+              </button>
+            }
+            <button type="button" class="btn-secondary" (click)="switchToRouteWithSameOrders()">
+              Pasar a Hoja de Ruta →
+            </button>
+            <button type="button" class="btn-primary" (click)="printCurrentDocument()">
+              Imprimir Picking A4
+            </button>
+          </div>
+        </div>
+
+        <div class="kpi-strip">
+          <div class="kpi-box">
+            <span>Pedidos incluidos</span>
+            <strong>{{ sheet.orders_count }}</strong>
+          </div>
+          <div class="kpi-box">
+            <span>Productos distintos</span>
+            <strong>{{ sheet.distinct_products_count }}</strong>
+          </div>
+          <div class="kpi-box">
+            <span>Unidades totales a retirar</span>
+            <strong>{{ sheet.total_units }} u.</strong>
+          </div>
+          <div class="kpi-box" [class.kpi-warn]="sheet.shortage_products_count > 0">
+            <span>Productos con faltante</span>
+            <strong>{{ sheet.shortage_products_count }}</strong>
+          </div>
+          <div class="kpi-box no-print">
+            <span>Progreso en pantalla</span>
+            <strong>{{ pickedCount() }} / {{ sheet.distinct_products_count }}</strong>
+          </div>
+        </div>
+
+        <table class="erp-table">
+          <thead>
+            <tr>
+              <th class="col-check">OK</th>
+              <th>Categoría</th>
+              <th>Código</th>
+              <th>Producto</th>
+              <th class="num">Cant. a Retirar</th>
+              <th class="num">Stock Sistema</th>
+              <th>Desglose por Pedido</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of sheet.items; track item.product_id) {
+              <tr
+                class="clickable-row"
+                [class.picked-row]="isProductPicked(item.product_id)"
+                (click)="togglePickedProduct(item.product_id)"
+              >
+                <td class="col-check" (click)="$event.stopPropagation()">
+                  <input
+                    type="checkbox"
+                    [checked]="isProductPicked(item.product_id)"
+                    (change)="togglePickedProduct(item.product_id)"
+                    aria-label="Marcar producto preparado"
+                  />
+                </td>
+                <td>{{ item.category_name }}</td>
+                <td><code>{{ item.product_code }}</code></td>
+                <td>
+                  <strong>{{ item.product_name }}</strong>
+                  @if (item.has_stock_shortage) {
+                    <span class="shortage-tag">
+                      Faltan {{ item.shortage_quantity }} u. en sistema
+                    </span>
+                  }
+                </td>
+                <td class="num qty-emphasis">{{ item.total_quantity }} u.</td>
+                <td class="num" [class.neg-num]="item.current_stock < item.pending_deduction_quantity">
+                  {{ item.current_stock }} u.
+                </td>
+                <td>
+                  <div class="alloc-chips">
+                    @for (alloc of item.allocations; track alloc.order_id) {
+                      <span class="alloc-chip">
+                        <strong>{{ alloc.order_number }}</strong> · {{ alloc.customer_name }} ({{
+                          alloc.quantity
+                        }}
+                        u.)
+                      </span>
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </section>
+    } @else {
+      <section class="panel-card empty-state-card no-print">
+        <h3>Todavía no generaste una Planilla de Picking</h3>
+        <p>
+          Marcá los pedidos pendientes arriba y presioná
+          <strong>Generar Picking</strong> para sumar automáticamente las unidades de cada producto
+          ordenadas por categoría y código.
+        </p>
+      </section>
+    }
+  }
+
+  <!-- PESTAÑA 2: HOJA DE RUTA DE REPARTO -->
+  @if (activeTab() === 'route') {
+    @if (routeSheet(); as route) {
+      <section class="statement-sheet logistics-sheet">
+        <div class="statement-doc-head">
+          <div>
+            <span class="doc-kicker">{{ settingsApi.companyName() }} · Reparto</span>
+            <h2>Hoja de Ruta y Cobranza en Entrega</h2>
+            <p class="doc-meta">
+              Generada: {{ route.generated_at | date: 'dd/MM/yyyy HH:mm' }} ·
+              {{ route.orders_count }} parada(s) en {{ route.cities_count }} zona(s)/ciudad(es)
+            </p>
+          </div>
+
+          <div class="doc-actions no-print">
+            <button type="button" class="btn-secondary" (click)="switchToPickingWithSameOrders()">
+              ← Ver Picking
+            </button>
+            @if (route.undelivered_order_ids.length > 0) {
+              <button
+                type="button"
+                class="btn-secondary"
+                [disabled]="isSubmitting()"
+                (click)="requestDeliverAllRouteOrders()"
+              >
+                Entregar Ruta (-Stock · {{ route.undelivered_order_ids.length }})
+              </button>
+            }
+            <button type="button" class="btn-primary" (click)="printCurrentDocument()">
+              Imprimir Hoja de Ruta A4
+            </button>
+          </div>
+        </div>
+
+        <div class="kpi-strip">
+          <div class="kpi-box">
+            <span>Paradas / Pedidos</span>
+            <strong>{{ route.orders_count }}</strong>
+          </div>
+          <div class="kpi-box">
+            <span>Ciudades / Localidades</span>
+            <strong>{{ route.cities_count }}</strong>
+          </div>
+          <div class="kpi-box">
+            <span>Unidades en Reparto</span>
+            <strong>{{ route.total_units }} u.</strong>
+          </div>
+          <div class="kpi-box">
+            <span>Total Facturado Ruta</span>
+            <strong>
+              {{ route.total_order_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+            </strong>
+          </div>
+          <div class="kpi-box kpi-collect">
+            <span>Total a Cobrar Pedidos</span>
+            <strong>
+              {{ route.total_to_collect | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+            </strong>
+          </div>
+        </div>
+
+        @for (group of route.city_groups; track group.city) {
+          <div class="city-route-block">
+            <div class="city-route-header">
+              <strong>Zona / Ciudad: {{ group.city }}</strong>
+              <span>
+                {{ group.stops_count }} parada(s) · {{ group.total_units }} u. · A cobrar:
+                <strong>
+                  {{ group.total_to_collect | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </strong>
+              </span>
+            </div>
+
+            <table class="erp-table">
+              <thead>
+                <tr>
+                  <th>Pedido</th>
+                  <th>Cliente / Comercio</th>
+                  <th>Dirección, Teléfono y Notas</th>
+                  <th class="num">Unid.</th>
+                  <th class="num">A Cobrar Pedido</th>
+                  <th class="num">Deuda Anterior</th>
+                  <th class="num">Total Cta. Cte.</th>
+                  <th>Recibí / Cobro</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (stop of group.stops; track stop.order_id) {
+                  <tr>
+                    <td>
+                      <strong>{{ stop.order_number }}</strong>
+                      <div class="sub-line">{{ deliveryStatusLabel(stop.delivery_status) }}</div>
+                    </td>
+                    <td>
+                      <strong>{{ stop.customer_name }}</strong>
+                    </td>
+                    <td>
+                      <div>{{ stop.address || 'Sin dirección registrada' }}</div>
+                      @if (stop.phone) {
+                        <div class="sub-line">Tel: {{ stop.phone }}</div>
+                      }
+                      @if (stop.notes) {
+                        <div class="route-note">Nota: {{ stop.notes }}</div>
+                      }
+                    </td>
+                    <td class="num">{{ stop.total_units }} u.</td>
+                    <td class="num qty-emphasis">
+                      {{ stop.amount_to_collect | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                    </td>
+                    <td class="num">
+                      {{
+                        stop.customer_previous_balance
+                          | currency: 'ARS' : 'symbol-narrow' : '1.2-2'
+                      }}
+                    </td>
+                    <td class="num">
+                      <strong>
+                        {{
+                          stop.customer_total_account_balance
+                            | currency: 'ARS' : 'symbol-narrow' : '1.2-2'
+                        }}
+                      </strong>
+                    </td>
+                    <td class="sign-cell"></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    } @else {
+      <section class="panel-card empty-state-card no-print">
+        <h3>Todavía no generaste una Hoja de Ruta</h3>
+        <p>
+          Seleccioná los pedidos a repartir arriba y presioná
+          <strong>Generar Hoja de Ruta</strong> para agrupar las paradas por ciudad con dirección,
+          teléfono y saldo exacto a cobrar.
+        </p>
+      </section>
+    }
+  }
+
+  <!-- PESTAÑA 3: INVENTARIO FÍSICO MASIVO (stock.quant) -->
+  @if (activeTab() === 'inventory') {
+    <section class="panel-card">
+      <div class="panel-head-row">
+        <div>
+          <h2>Recuento de Inventario Físico Masivo</h2>
+          <p class="hint-text">
+            Ingresá la cantidad real contada en estantería (presioná <strong>Enter</strong> para
+            bajar al producto siguiente) y aplicá todas las diferencias juntas en el Kardex.
+          </p>
+        </div>
+
+        <div class="head-actions">
+          @if (pendingInventoryDifferences().length > 0) {
+            <button type="button" class="btn-secondary" (click)="clearAllInventoryCounts()">
+              Limpiar conteos
+            </button>
+          }
+          <button
+            type="button"
+            class="btn-primary"
+            [disabled]="pendingInventoryDifferences().length === 0 || isSubmitting()"
+            (click)="requestApplyPhysicalInventory()"
+          >
+            Aplicar Recuento Masivo ({{ pendingInventoryDifferences().length }} dif.)
+          </button>
+        </div>
+      </div>
+
+      <div class="odoo-filter-shell">
+        <div class="odoo-filters-row">
+          <input
+            type="text"
+            class="odoo-search-input"
+            placeholder="Buscar producto por código o nombre..."
+            [ngModel]="inventorySearch()"
+            (ngModelChange)="inventorySearch.set($event)"
+          />
+
+          <select
+            [ngModel]="inventoryCategoryId()"
+            (ngModelChange)="inventoryCategoryId.set($event)"
+          >
+            <option value="">Categoría: Todas</option>
+            @for (cat of categories(); track cat.id) {
+              <option [value]="cat.id">{{ cat.name }}</option>
+            }
+          </select>
+
+          <label class="inline-check">
+            <input
+              type="checkbox"
+              [ngModel]="onlyNegativeStock()"
+              (ngModelChange)="onlyNegativeStock.set($event)"
+            />
+            Solo stock negativo ({{ negativeStockProductsCount() }})
+          </label>
+
+          <label class="inline-check">
+            <input
+              type="checkbox"
+              [ngModel]="onlyWithDifferences()"
+              (ngModelChange)="onlyWithDifferences.set($event)"
+            />
+            Solo con diferencia ({{ pendingInventoryDifferences().length }})
+          </label>
+        </div>
+
+        <div class="odoo-filters-row">
+          <label for="inv_notes" class="note-label">Motivo / Referencia Kardex:</label>
+          <input
+            id="inv_notes"
+            type="text"
+            class="odoo-search-input"
+            [(ngModel)]="inventoryNotes"
+            placeholder="Ej. Recuento físico general / Regularización de estantería"
+          />
+        </div>
+      </div>
+
+      @if (pendingInventoryDifferences().length > 0) {
+        <div class="kpi-strip compact-strip">
+          <div class="kpi-box">
+            <span>Productos a ajustar</span>
+            <strong>{{ pendingInventoryDifferences().length }}</strong>
+          </div>
+          <div class="kpi-box">
+            <span>Variación neta unidades</span>
+            <strong [class.neg-num]="netInventoryUnitsDelta() < 0">
+              {{ netInventoryUnitsDelta() > 0 ? '+' : '' }}{{ netInventoryUnitsDelta() }} u.
+            </strong>
+          </div>
+          <div class="kpi-box">
+            <span>Impacto valorizado (Costo 1)</span>
+            <strong [class.neg-num]="netInventoryValuationImpact() < 0">
+              {{ netInventoryValuationImpact() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+            </strong>
+          </div>
+        </div>
+      }
+
+      <div class="inventory-table-wrap">
+        <table class="erp-table">
+          <thead>
+            <tr>
+              <th class="th-sortable" [attr.aria-sort]="inventorySorter.ariaSort('code')">
+                <button type="button" class="sort-btn" (click)="inventorySorter.toggle('code')">
+                  <span>Código</span>
+                  <span class="sort-arrow">{{ inventorySorter.icon('code') }}</span>
+                </button>
+              </th>
+              <th class="th-sortable" [attr.aria-sort]="inventorySorter.ariaSort('name')">
+                <button type="button" class="sort-btn" (click)="inventorySorter.toggle('name')">
+                  <span>Producto</span>
+                  <span class="sort-arrow">{{ inventorySorter.icon('name') }}</span>
+                </button>
+              </th>
+              <th class="th-sortable" [attr.aria-sort]="inventorySorter.ariaSort('category_name')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  (click)="inventorySorter.toggle('category_name')"
+                >
+                  <span>Categoría</span>
+                  <span class="sort-arrow">{{ inventorySorter.icon('category_name') }}</span>
+                </button>
+              </th>
+              <th class="num th-sortable" [attr.aria-sort]="inventorySorter.ariaSort('cost_price_1')">
+                <button
+                  type="button"
+                  class="sort-btn"
+                  (click)="inventorySorter.toggle('cost_price_1')"
+                >
+                  <span>Costo 1</span>
+                  <span class="sort-arrow">{{ inventorySorter.icon('cost_price_1') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="inventorySorter.ariaSort('current_stock')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  (click)="inventorySorter.toggle('current_stock')"
+                >
+                  <span>Stock Sistema</span>
+                  <span class="sort-arrow">{{ inventorySorter.icon('current_stock') }}</span>
+                </button>
+              </th>
+              <th class="num">Stock Contado (Físico)</th>
+              <th class="num th-sortable" [attr.aria-sort]="inventorySorter.ariaSort('delta')">
+                <button type="button" class="sort-btn" (click)="inventorySorter.toggle('delta')">
+                  <span>Diferencia</span>
+                  <span class="sort-arrow">{{ inventorySorter.icon('delta') }}</span>
+                </button>
+              </th>
+              <th
+                class="num th-sortable"
+                [attr.aria-sort]="inventorySorter.ariaSort('valuation_impact')"
+              >
+                <button
+                  type="button"
+                  class="sort-btn"
+                  (click)="inventorySorter.toggle('valuation_impact')"
+                >
+                  <span>Impacto ($)</span>
+                  <span class="sort-arrow">{{ inventorySorter.icon('valuation_impact') }}</span>
+                </button>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (filteredInventoryRows().length === 0) {
+              <tr>
+                <td colspan="8" class="empty-cell">
+                  No hay productos que coincidan con el filtro seleccionado.
+                </td>
+              </tr>
+            }
+            @for (row of filteredInventoryRows(); track row.product.id; let idx = $index) {
+              <tr [class.diff-row]="row.hasDifference">
+                <td><code>{{ row.product.code }}</code></td>
+                <td><strong>{{ row.product.name }}</strong></td>
+                <td>{{ row.product.category_name }}</td>
+                <td class="num">
+                  {{ row.product.cost_price_1 | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </td>
+                <td class="num" [class.neg-num]="row.product.current_stock < 0">
+                  <strong>{{ row.product.current_stock }}</strong>
+                </td>
+                <td class="num count-cell">
+                  <div class="count-input-group">
+                    <input
+                      #countInput
+                      type="number"
+                      step="1"
+                      class="count-input"
+                      [attr.aria-label]="'Stock contado para ' + row.product.name"
+                      [placeholder]="row.product.current_stock.toString()"
+                      [ngModel]="countedInputOf(row.product.id)"
+                      (ngModelChange)="onCountedInputChange(row.product.id, $event)"
+                      (keydown.enter)="onCountInputEnter($event, idx)"
+                    />
+                    @if (row.product.current_stock !== 0) {
+                      <button
+                        type="button"
+                        class="btn-mini"
+                        title="Fijar conteo en 0 unidades"
+                        (click)="setCountedZero(row.product.id)"
+                      >
+                        =0
+                      </button>
+                    }
+                  </div>
+                </td>
+                <td class="num">
+                  @if (row.countedValue !== null) {
+                    <span
+                      class="delta-pill"
+                      [class.pos]="row.delta > 0"
+                      [class.neg]="row.delta < 0"
+                    >
+                      {{ row.delta > 0 ? '+' : '' }}{{ row.delta }}
+                    </span>
+                  } @else {
+                    <span class="muted-dash">—</span>
+                  }
+                </td>
+                <td class="num">
+                  @if (row.hasDifference) {
+                    <span [class.neg-num]="row.valuationImpact < 0">
+                      {{ row.valuationImpact | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                    </span>
+                  } @else {
+                    <span class="muted-dash">—</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+</div>
