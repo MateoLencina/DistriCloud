@@ -543,14 +543,21 @@
         </div>
 
         <form class="payment-modal-fields" (ngSubmit)="onSubmitPayment()">
-          <div class="field">
-            <label for="pay_acc">Cuenta desde donde se paga</label>
-            <select id="pay_acc" [(ngModel)]="paymentAccountId" name="paymentAccountId">
-              @for (acc of activeCashAccounts(); track acc.id) {
-                <option [value]="acc.id">{{ acc.name }}</option>
-              }
-            </select>
-          </div>
+          @if (activeCashAccounts().length === 0) {
+            <p class="feedback-banner error" style="margin: 0">
+              Todavía no creaste ninguna Caja o Cuenta activa. Configurá primero una cuenta en la
+              sección Cajas o en Ajustes → Cajas y Finanzas.
+            </p>
+          } @else {
+            <div class="field">
+              <label for="pay_acc">Cuenta desde donde se paga</label>
+              <select id="pay_acc" [(ngModel)]="paymentAccountId" name="paymentAccountId">
+                @for (acc of activeCashAccounts(); track acc.id) {
+                  <option [value]="acc.id">{{ acc.name }}</option>
+                }
+              </select>
+            </div>
+          }
 
           <div class="field">
             <label for="pay_amt">Monto abonado al proveedor ($)</label>
@@ -592,7 +599,12 @@
             <button
               type="submit"
               class="btn-primary"
-              [disabled]="paymentAmount <= 0 || isSubmitting()"
+              [disabled]="
+                paymentAmount <= 0 ||
+                !paymentAccountId ||
+                activeCashAccounts().length === 0 ||
+                isSubmitting()
+              "
             >
               Confirmar Pago (-Caja)
             </button>
@@ -727,21 +739,27 @@
 
           @if (canBatchPay()) {
             <div class="batch-pay-box">
-              <select [(ngModel)]="batchCashAccountId">
-                @for (acc of activeCashAccounts(); track acc.id) {
-                  <option [value]="acc.id">{{ acc.name }}</option>
-                }
-              </select>
-              <button
-                type="button"
-                class="btn-primary"
-                [disabled]="isSubmitting()"
-                (click)="onBatchPay()"
-              >
-                Pagar seleccionados ({{
-                  selectedPendingTotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2'
-                }})
-              </button>
+              @if (activeCashAccounts().length === 0) {
+                <span style="font-size: 0.78rem; color: #991b1b">
+                  Creá una Caja/Cuenta activa para pagar en lote
+                </span>
+              } @else {
+                <select [(ngModel)]="batchCashAccountId">
+                  @for (acc of activeCashAccounts(); track acc.id) {
+                    <option [value]="acc.id">{{ acc.name }}</option>
+                  }
+                </select>
+                <button
+                  type="button"
+                  class="btn-primary"
+                  [disabled]="isSubmitting() || !batchCashAccountId"
+                  (click)="onBatchPay()"
+                >
+                  Pagar seleccionados ({{
+                    selectedPendingTotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2'
+                  }})
+                </button>
+              }
             </div>
           }
         </div>

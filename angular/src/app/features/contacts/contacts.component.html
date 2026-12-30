@@ -540,16 +540,23 @@
         </div>
 
         <div class="payment-modal-fields">
-          <div class="field">
-            <label for="fifo_acc">Caja / Cuenta *</label>
-            <select id="fifo_acc" [(ngModel)]="fifoCashAccountId">
-              @for (acc of activeCashAccounts(); track acc.id) {
-                <option [value]="acc.id">
-                  {{ acc.name }} ({{ acc.current_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }})
-                </option>
-              }
-            </select>
-          </div>
+          @if (activeCashAccounts().length === 0) {
+            <p class="feedback-banner error" style="margin: 0">
+              No tenés ninguna Caja o Cuenta activa configurada. Creá primero una cuenta en Cajas o
+              en Ajustes → Cajas y Finanzas.
+            </p>
+          } @else {
+            <div class="field">
+              <label for="fifo_acc">Caja / Cuenta *</label>
+              <select id="fifo_acc" [(ngModel)]="fifoCashAccountId">
+                @for (acc of activeCashAccounts(); track acc.id) {
+                  <option [value]="acc.id">
+                    {{ acc.name }} ({{ acc.current_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }})
+                  </option>
+                }
+              </select>
+            </div>
+          }
 
           <div class="field">
             <label for="fifo_amt">Importe global entregado ($) *</label>
@@ -704,11 +711,17 @@
           @if (cnSettlementMode === 'CASH_REFUND') {
             <div class="field">
               <label for="cn_cash_acc">Caja / Cuenta *</label>
-              <select id="cn_cash_acc" [(ngModel)]="cnCashAccountId">
-                @for (acc of activeCashAccounts(); track acc.id) {
-                  <option [value]="acc.id">{{ acc.name }}</option>
-                }
-              </select>
+              @if (activeCashAccounts().length === 0) {
+                <span class="debt-text" style="font-size: 0.8rem">
+                  Creá una Caja/Cuenta activa antes de reembolsar dinero.
+                </span>
+              } @else {
+                <select id="cn_cash_acc" [(ngModel)]="cnCashAccountId">
+                  @for (acc of activeCashAccounts(); track acc.id) {
+                    <option [value]="acc.id">{{ acc.name }}</option>
+                  }
+                </select>
+              }
             </div>
           }
 

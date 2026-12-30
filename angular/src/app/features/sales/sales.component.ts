@@ -112,10 +112,9 @@ export class SalesComponent implements OnInit {
   readonly products = signal<Product[]>([]);
   readonly activePromotions = signal<Promotion[]>([]);
   readonly cashAccounts = signal<CashAccount[]>([]);
-  readonly activeCashAccounts = computed(() => {
-    const active = this.cashAccounts().filter((a) => a.is_active);
-    return active.length > 0 ? active : this.cashAccounts();
-  });
+  readonly activeCashAccounts = computed(() =>
+    this.cashAccounts().filter((a) => a.is_active),
+  );
   readonly defaultInitialOrderStatus = computed<OrderDeliveryStatus>(
     () => this.settingsApi.cachedSettings()?.default_order_initial_status ?? 'DRAFT',
   );

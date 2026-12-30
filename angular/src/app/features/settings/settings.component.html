@@ -813,39 +813,87 @@
                 type="text"
                 [(ngModel)]="newAccountName"
                 name="newAccountName"
-                placeholder="Nombre nueva cuenta (ej. Banco Nación, MP Socio...)"
+                placeholder="Nombre nueva cuenta (ej. Caja Mostrador, Banco Nación, MP...)"
               />
               <select [(ngModel)]="newAccountType" name="newAccountType">
-                <option value="CASH">Efectivo físico</option>
-                <option value="DIGITAL_WALLET">Billetera Digital / MP</option>
-                <option value="BANK_ACCOUNT">Cuenta Bancaria</option>
+                @for (opt of accountTypeOptions; track opt.value) {
+                  <option [value]="opt.value">{{ opt.label }}</option>
+                }
               </select>
+              <input
+                type="text"
+                [(ngModel)]="newAccountDetails"
+                name="newAccountDetails"
+                placeholder="Alias / CBU / Banco / Titular (opcional)"
+              />
               <button
                 type="submit"
-                class="btn-secondary"
+                class="btn-primary"
                 [disabled]="newAccountName.trim().length < 2"
               >
-                + Crear Cuenta
+                + Nueva Cuenta / Caja
               </button>
             </form>
 
-            <table class="erp-table">
-              <thead>
-                <tr>
-                  <th>Cuenta / Caja</th>
-                  <th>Tipo</th>
-                  <th class="num">Saldo Actual</th>
-                  <th>Estado</th>
-                  <th class="num">Opciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (acc of cashAccounts(); track acc.id) {
+            @if (cashAccounts().length === 0) {
+              <p class="section-desc" style="padding: 0.9rem 0">
+                Todavía no hay cuentas configuradas. Usá el formulario superior para crear las
+                cuentas reales de tu negocio.
+              </p>
+            } @else {
+              <table class="erp-table">
+                <thead>
                   <tr>
-                    <td>
-                      @if (editingAccountId() === acc.id) {
-                        <div class="inline-bar">
+                    <th>Cuenta / Caja</th>
+                    <th>Tipo</th>
+                    <th>Detalle / Alias / CBU</th>
+                    <th class="num">Saldo Actual</th>
+                    <th>Estado</th>
+                    <th class="num">Opciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (acc of cashAccounts(); track acc.id) {
+                    <tr>
+                      <td>
+                        @if (editingAccountId() === acc.id) {
                           <input type="text" [(ngModel)]="renameAccountDraft" />
+                        } @else {
+                          <strong>{{ acc.name }}</strong>
+                        }
+                      </td>
+                      <td>
+                        @if (editingAccountId() === acc.id) {
+                          <select [(ngModel)]="editAccountTypeDraft">
+                            @for (opt of accountTypeOptions; track opt.value) {
+                              <option [value]="opt.value">{{ opt.label }}</option>
+                            }
+                          </select>
+                        } @else {
+                          {{ accountTypeLabel(acc.account_type) }}
+                        }
+                      </td>
+                      <td>
+                        @if (editingAccountId() === acc.id) {
+                          <input
+                            type="text"
+                            [(ngModel)]="editAccountDetailsDraft"
+                            placeholder="Alias / CBU / Titular"
+                          />
+                        } @else {
+                          {{ acc.details || '—' }}
+                        }
+                      </td>
+                      <td class="num">
+                        {{ acc.current_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                      </td>
+                      <td>
+                        <span class="badge" [class.inactive]="!acc.is_active">
+                          {{ acc.is_active ? 'Activa' : 'Archivada' }}
+                        </span>
+                      </td>
+                      <td class="num">
+                        @if (editingAccountId() === acc.id) {
                           <button
                             type="button"
                             class="btn-mini"
@@ -856,45 +904,44 @@
                           <button
                             type="button"
                             class="btn-mini"
+                            style="margin-left: 0.3rem"
                             (click)="editingAccountId.set(null)"
                           >
                             ✕
                           </button>
-                        </div>
-                      } @else {
-                        <strong>{{ acc.name }}</strong>
-                      }
-                    </td>
-                    <td>{{ acc.account_type }}</td>
-                    <td class="num">
-                      {{ acc.current_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
-                    </td>
-                    <td>
-                      <span class="badge" [class.inactive]="!acc.is_active">
-                        {{ acc.is_active ? 'Activa' : 'Inactiva' }}
-                      </span>
-                    </td>
-                    <td class="num">
-                      <button
-                        type="button"
-                        class="btn-mini"
-                        (click)="startRenameAccount(acc)"
-                      >
-                        Renombrar
-                      </button>
-                      <button
-                        type="button"
-                        class="btn-mini"
-                        style="margin-left: 0.35rem"
-                        (click)="onToggleAccountStatus(acc)"
-                      >
-                        {{ acc.is_active ? 'Desactivar' : 'Activar' }}
-                      </button>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+                        } @else {
+                          <button
+                            type="button"
+                            class="btn-mini"
+                            (click)="startRenameAccount(acc)"
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            class="btn-mini"
+                            style="margin-left: 0.3rem"
+                            (click)="onToggleAccountStatus(acc)"
+                          >
+                            {{ acc.is_active ? 'Archivar' : 'Reactivar' }}
+                          </button>
+                          @if (!acc.has_movements) {
+                            <button
+                              type="button"
+                              class="btn-mini danger"
+                              style="margin-left: 0.3rem"
+                              (click)="requestDeleteCashAccount(acc)"
+                            >
+                              Eliminar
+                            </button>
+                          }
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            }
 
             <hr class="divider" />
 

@@ -4,11 +4,11 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   CashAccount,
-  CashAccountType,
   CashMovement,
   ExpenseCategory,
   RegisterExpenseRequest,
   RegisterIncomeRequest,
+  SaveCashAccountRequest,
   TransferBetweenAccountsRequest,
 } from './cash.models';
 
@@ -21,8 +21,12 @@ export class CashApiService {
     return this.http.get<CashAccount[]>(`${this.baseUrl}/cash-accounts`);
   }
 
-  createAccount(payload: { name: string; account_type: CashAccountType }): Observable<CashAccount> {
+  createAccount(payload: SaveCashAccountRequest): Observable<CashAccount> {
     return this.http.post<CashAccount>(`${this.baseUrl}/cash-accounts`, payload);
+  }
+
+  updateAccount(accountId: string, payload: SaveCashAccountRequest): Observable<CashAccount> {
+    return this.http.put<CashAccount>(`${this.baseUrl}/cash-accounts/${accountId}`, payload);
   }
 
   renameAccount(accountId: string, name: string): Observable<CashAccount> {
@@ -33,6 +37,10 @@ export class CashApiService {
     return this.http.patch<CashAccount>(`${this.baseUrl}/cash-accounts/${accountId}/status`, {
       is_active: isActive,
     });
+  }
+
+  deleteAccount(accountId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/cash-accounts/${accountId}`);
   }
 
   listExpenseCategories(): Observable<ExpenseCategory[]> {
