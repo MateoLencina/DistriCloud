@@ -64,5 +64,7 @@ class ExecutiveDashboardDto(BaseModel):
     customers_count: int
     suppliers_count: int
     active_promotions_count: int
+    agenda_overdue_count: int = 0
+    agenda_today_count: int = 0
     recent_sales: list[DashboardRecentOrderDto]
     recent_purchases: list[DashboardRecentOrderDto]

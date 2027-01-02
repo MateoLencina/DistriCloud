@@ -18,6 +18,11 @@ import { LogisticsApiService } from '../../core/logistics/logistics-api.service'
 import { CashAccount } from '../../core/cash/cash.models';
 import { CatalogApiService } from '../../core/catalog/catalog-api.service';
 import { Product } from '../../core/catalog/catalog.models';
+import { CommercialApiService } from '../../core/commercial/commercial-api.service';
+import {
+  PriceList,
+  computePriceListUnitPrice,
+} from '../../core/commercial/commercial.models';
 import { FiscalApiService } from '../../core/fiscal/fiscal-api.service';
 import {
   ArgentineInvoiceType,
@@ -125,10 +130,13 @@ export class SalesComponent implements OnInit {
   private readonly fiscalApi = inject(FiscalApiService);
   private readonly settingsApi = inject(SettingsApiService);
   private readonly promotionsApi = inject(PromotionsApiService);
+  private readonly commercialApi = inject(CommercialApiService);
   private readonly logisticsApi = inject(LogisticsApiService);
   private readonly router = inject(Router, { optional: true });
 
   readonly customers = signal<Customer[]>([]);
+  readonly priceLists = signal<PriceList[]>([]);
+  private priceListsRequested = false;
   readonly products = signal<Product[]>([]);
   readonly activePromotions = signal<Promotion[]>([]);
   readonly cashAccounts = signal<CashAccount[]>([]);
@@ -154,6 +162,7 @@ export class SalesComponent implements OnInit {
   customerEmail = '';
   customerTaxId = '';
   customerTaxCondition: '' | TaxCondition = '';
+  customerPriceListId = '';
   readonly fiscalProfile = signal<FiscalProfile | null>(null);
 
   readonly showAccountsReceivable = signal(false);
@@ -435,6 +444,9 @@ export class SalesComponent implements OnInit {
         this.customers.set(items);
         if (items.length > 0 && !this.selectedCustomerId) {
           this.selectedCustomerId = items[0].id;
+        }
+        if (items.some((c) => Boolean(c.price_list_id))) {
+          this.ensurePriceListsLoaded();
         }
       },
     });
@@ -780,10 +792,74 @@ export class SalesComponent implements OnInit {
     this.customerEmail = '';
     this.customerTaxId = '';
     this.customerTaxCondition = '';
+    this.customerPriceListId = '';
     this.showCustomerForm.set(true);
   }
 
+  toggleCustomerFormFromToolbar(): void {
+    if (this.showCustomerForm()) {
+      this.showCustomerForm.set(false);
+    } else {
+      this.ensurePriceListsLoaded();
+      this.openNewCustomerForm();
+    }
+  }
+
+  ensurePriceListsLoaded(): void {
+    if (this.priceListsRequested) {
+      return;
+    }
+    this.priceListsRequested = true;
+    this.commercialApi.listPriceLists(true).subscribe({
+      next: (lists) => this.priceLists.set(lists),
+      error: () => {
+        this.priceListsRequested = false;
+      },
+    });
+  }
+
+  private activeCustomerPriceList(): PriceList | null {
+    const cust = this.customers().find((c) => c.id === this.selectedCustomerId);
+    if (!cust?.price_list_id) {
+      return null;
+    }
+    return (
+      this.priceLists().find((pl) => pl.id === cust.price_list_id && pl.is_active) ?? null
+    );
+  }
+
+  private evaluateLineWithPromosAndPriceList(
+    prod: Product,
+    quantity: number,
+  ): {
+    unitPrice: number;
+    discountPercent: number;
+    appliedLabel: string | null;
+    hintLabel: string | null;
+  } {
+    const promos = this.activePromotions();
+    const evaluated = evaluateProductLinePromotion(prod, quantity, promos);
+    const pl = this.activeCustomerPriceList();
+    if (!pl) {
+      return evaluated;
+    }
+    const plPrice = computePriceListUnitPrice(Number(prod.sale_price) || 0, pl);
+    if (evaluated.appliedLabel) {
+      const promoNet = evaluated.unitPrice * (1 - (evaluated.discountPercent || 0) / 100);
+      if (promoNet <= plPrice) {
+        return evaluated;
+      }
+    }
+    return {
+      unitPrice: plPrice,
+      discountPercent: 0,
+      appliedLabel: `Lista ${pl.name}`,
+      hintLabel: evaluated.hintLabel,
+    };
+  }
+
   openEditCustomerForm(cust: Customer): void {
+    this.ensurePriceListsLoaded();
     this.editingCustomerId.set(cust.id);
     this.customerName = cust.name;
     this.customerCity = cust.city ?? '';
@@ -792,6 +868,7 @@ export class SalesComponent implements OnInit {
     this.customerEmail = cust.email ?? '';
     this.customerTaxId = cust.tax_id ?? '';
     this.customerTaxCondition = cust.tax_condition ?? '';
+    this.customerPriceListId = cust.price_list_id ?? '';
     this.showCustomerForm.set(true);
   }
 
@@ -808,6 +885,7 @@ export class SalesComponent implements OnInit {
       email: this.customerEmail.trim() || null,
       tax_id: this.customerTaxId.trim() || null,
       tax_condition: this.customerTaxCondition || null,
+      price_list_id: this.customerPriceListId || null,
     };
     const editId = this.editingCustomerId();
     const req$ = editId
@@ -971,6 +1049,26 @@ export class SalesComponent implements OnInit {
 
   onCustomerSelected(opt: PartyOption): void {
     this.selectedCustomerId = opt.id;
+    const prods = this.products();
+    this.draftLines.update((lines) =>
+      lines.map((line) => {
+        if (!line.product_id || line.manual_override) {
+          return line;
+        }
+        const prod = prods.find((p) => p.id === line.product_id);
+        if (!prod) {
+          return line;
+        }
+        const evaluated = this.evaluateLineWithPromosAndPriceList(prod, line.quantity);
+        return {
+          ...line,
+          unit_price: evaluated.unitPrice,
+          discount_percent: evaluated.discountPercent,
+          promo_label: evaluated.appliedLabel,
+          promo_hint: evaluated.hintLabel,
+        };
+      }),
+    );
   }
 
   onQuickCreateCustomer(rawName: string): void {
@@ -1036,13 +1134,12 @@ export class SalesComponent implements OnInit {
   }
 
   onLineProductSelected(index: number, prod: Product): void {
-    const promos = this.activePromotions();
     this.draftLines.update((lines) =>
       lines.map((line, idx) => {
         if (idx !== index) {
           return line;
         }
-        const evaluated = evaluateProductLinePromotion(prod, line.quantity, promos);
+        const evaluated = this.evaluateLineWithPromosAndPriceList(prod, line.quantity);
         return {
           ...line,
           product_id: prod.id,
@@ -1094,7 +1191,6 @@ export class SalesComponent implements OnInit {
   ): void {
     const numVal = Number(rawValue);
     const prods = this.products();
-    const promos = this.activePromotions();
 
     this.draftLines.update((lines) =>
       lines.map((line, idx) => {
@@ -1104,7 +1200,7 @@ export class SalesComponent implements OnInit {
         if (field === 'quantity' && line.product_id && !line.manual_override) {
           const prod = prods.find((p) => p.id === line.product_id);
           if (prod) {
-            const evaluated = evaluateProductLinePromotion(prod, numVal, promos);
+            const evaluated = this.evaluateLineWithPromosAndPriceList(prod, numVal);
             return {
               ...line,
               quantity: numVal,

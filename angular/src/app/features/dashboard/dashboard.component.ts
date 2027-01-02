@@ -41,6 +41,8 @@ const EMPTY_DASHBOARD: ExecutiveDashboard = {
   customers_count: 0,
   suppliers_count: 0,
   active_promotions_count: 0,
+  agenda_overdue_count: 0,
+  agenda_today_count: 0,
   recent_sales: [],
   recent_purchases: [],
 };
@@ -60,10 +62,11 @@ const EMPTY_DASHBOARD: ExecutiveDashboard = {
       </div>
 
       <div class="exec-shortcuts">
-        <a routerLink="/ventas" class="btn-primary link-btn-solid">+ Pedido de Venta</a>
+        <a routerLink="/mostrador" class="btn-primary link-btn-solid">Mostrador POS</a>
+        <a routerLink="/ventas" class="btn-secondary link-btn-outline">+ Pedido de Venta</a>
         <a routerLink="/compras" class="btn-secondary link-btn-outline">+ Pedido de Compra</a>
-        <a routerLink="/catalogo" class="btn-secondary link-btn-outline">Catálogo y Stock</a>
-        <a routerLink="/cajas" class="btn-secondary link-btn-outline">Cajas</a>
+        <a routerLink="/logistica" class="btn-secondary link-btn-outline">Logística</a>
+        <a routerLink="/agenda" class="btn-secondary link-btn-outline">Agenda</a>
         <button
           type="button"
           class="btn-secondary"
@@ -158,6 +161,24 @@ const EMPTY_DASHBOARD: ExecutiveDashboard = {
         </div>
         <small>
           {{ dashboard().customers_count }} clientes • {{ dashboard().suppliers_count }} proveedores
+        </small>
+      </a>
+
+      <a
+        routerLink="/agenda"
+        class="queue-tile"
+        [class.alert-pending]="(dashboard().agenda_overdue_count ?? 0) > 0"
+        [class.has-pending]="(dashboard().agenda_today_count ?? 0) > 0"
+      >
+        <div class="queue-head">
+          <span class="queue-title">Agenda y Vencimientos</span>
+          <span class="queue-count">
+            {{ (dashboard().agenda_overdue_count ?? 0) + (dashboard().agenda_today_count ?? 0) }}
+          </span>
+        </div>
+        <small>
+          {{ dashboard().agenda_overdue_count ?? 0 }} vencido(s) •
+          {{ dashboard().agenda_today_count ?? 0 }} para hoy
         </small>
       </a>
     </section>

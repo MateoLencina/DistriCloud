@@ -1473,3 +1473,21 @@ tfoot.erp-table-foot td {
   font-size: 0.82rem;
   color: var(--dc-muted);
 }
+
+/* Utilidades compartidas de Ajuste Masivo de Precios y Listas (#60) */
+.mass-pct-input {
+  width: 84px;
+  text-align: right;
+}
+
+.mass-preview-box {
+  margin-top: 0.75rem;
+}
+
+.mass-preview-scroll {
+  margin-top: 0.5rem;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-sm);
+}

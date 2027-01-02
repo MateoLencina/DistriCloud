@@ -7,7 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.domain.entities.catalog import Category, Product, StockMovement
-from app.domain.enums import StockMovementType
+from app.domain.enums import MassPriceUpdateTarget, StockMovementType
 
 
 class CreateCategoryDto(BaseModel):
@@ -136,3 +136,35 @@ class ImportProductsResultDto(BaseModel):
     updated_count: int
     categories_created_count: int
     warnings: list[str]
+
+
+class MassPriceUpdateRequestDto(BaseModel):
+    target: MassPriceUpdateTarget = MassPriceUpdateTarget.SALE_PRICE
+    percentage: Decimal = Field(ge=Decimal("-95.00"), le=Decimal("1000.00"))
+    category_id: UUID | None = None
+    product_ids: list[UUID] | None = None
+    round_commercial: bool = True
+    dry_run: bool = False
+
+
+class MassPriceUpdatePreviewItemDto(BaseModel):
+    product_id: UUID
+    product_code: str
+    product_name: str
+    category_name: str
+    previous_cost_1: Decimal
+    new_cost_1: Decimal
+    previous_cost_2: Decimal | None
+    new_cost_2: Decimal | None
+    previous_sale_price: Decimal
+    new_sale_price: Decimal
+
+
+class MassPriceUpdateResponseDto(BaseModel):
+    dry_run: bool
+    target: MassPriceUpdateTarget
+    percentage: Decimal
+    round_commercial: bool
+    matched_count: int
+    updated_count: int
+    items: list[MassPriceUpdatePreviewItemDto]

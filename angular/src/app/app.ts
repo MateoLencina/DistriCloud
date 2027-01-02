@@ -18,7 +18,9 @@ export interface AppLauncherItem {
     | 'catalog'
     | 'purchases'
     | 'sales'
+    | 'pos'
     | 'logistics'
+    | 'agenda'
     | 'contacts'
     | 'promos'
     | 'cash'
@@ -74,11 +76,25 @@ export class App implements OnInit {
       icon: 'sales',
     },
     {
+      label: 'Mostrador POS',
+      subtitle: 'Venta rápida, vuelto y ticket 1 clic',
+      route: '/mostrador',
+      accent: '#059669',
+      icon: 'pos',
+    },
+    {
       label: 'Logística y Depósito',
       subtitle: 'Picking, hoja de ruta e inventario',
       route: '/logistica',
       accent: '#c2410c',
       icon: 'logistics',
+    },
+    {
+      label: 'Agenda y Vencimientos',
+      subtitle: 'Cheques, pagos y recordatorios',
+      route: '/agenda',
+      accent: '#9333ea',
+      icon: 'agenda',
     },
     {
       label: 'Contactos y Ctas. Ctes.',

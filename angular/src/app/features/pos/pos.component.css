@@ -1,0 +1,155 @@
+.pos-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.pos-header,
+.checkout-done-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.pos-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--dc-accent-teal, #017e84);
+}
+
+.pos-sub {
+  margin: 0.15rem 0 0;
+  font-size: 0.84rem;
+  color: var(--dc-muted);
+}
+
+.pricelist-banner,
+.checkout-done-card {
+  padding: 0.65rem 0.95rem;
+  border-radius: var(--dc-radius);
+  background: var(--dc-surface);
+  border: 1px solid var(--dc-border);
+  border-left: 4px solid #047857;
+}
+
+.pos-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 1024px) {
+  .pos-workspace {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pos-catalog-panel,
+.pos-ticket-panel {
+  background: var(--dc-surface);
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius);
+  padding: 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.pos-products-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
+  gap: 0.55rem;
+  max-height: 64vh;
+  overflow: auto;
+}
+
+.pos-product-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+  padding: 0.65rem;
+  border-radius: var(--dc-radius-sm);
+  border: 1px solid var(--dc-border);
+  background: var(--dc-surface-subtle);
+  color: var(--dc-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pos-product-tile:hover {
+  border-color: var(--dc-topbar-bg);
+}
+
+.tile-top,
+.summary-row,
+.tot-line,
+.tot-main {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.tile-price,
+.tot-main strong {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--dc-topbar-bg);
+}
+
+.pos-cart-list {
+  max-height: 36vh;
+  overflow: auto;
+  border: 1px solid var(--dc-border);
+  border-radius: var(--dc-radius-sm);
+}
+
+.qty-stepper,
+.done-actions,
+.ticket-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.pos-num-input {
+  width: 58px;
+  text-align: center;
+}
+
+.pos-price-input {
+  width: 88px;
+  text-align: right;
+}
+
+.pos-totals-box {
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--dc-radius-sm);
+  background: var(--dc-surface-subtle);
+  border: 1px solid var(--dc-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.change-highlight {
+  color: #047857;
+}
+
+.pos-submit-btn {
+  flex: 1;
+  padding: 0.68rem 1rem;
+}
+
+.pos-empty {
+  padding: 1.5rem;
+  text-align: center;
+  color: var(--dc-muted);
+}

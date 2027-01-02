@@ -9,6 +9,12 @@
     </div>
 
     <div class="action-buttons">
+      <button type="button" class="btn-secondary" (click)="toggleMassPricePanel()">
+        Ajuste Masivo %
+      </button>
+      <button type="button" class="btn-secondary" (click)="togglePriceListsPanel()">
+        Listas de Precios
+      </button>
       <button type="button" class="btn-secondary" (click)="openPhysicalInventory()">
         Inventario Físico
       </button>
@@ -55,6 +61,215 @@
       <span>{{ msg.text }}</span>
       <button type="button" class="btn-close" (click)="feedback.set(null)">✕</button>
     </div>
+  }
+
+  @if (showMassPricePanel()) {
+    <section class="panel-card">
+      <div class="panel-header">
+        <h2>Actualización Masiva de Precios y Costos (%)</h2>
+        <button type="button" class="btn-close" (click)="showMassPricePanel.set(false)">
+          Cerrar
+        </button>
+      </div>
+      <div class="inline-form">
+        <select [(ngModel)]="massPriceScope" aria-label="Alcance de productos">
+          <option value="ALL">Todo el catálogo</option>
+          <option value="CATEGORY">Una categoría específica</option>
+          <option value="SELECTED">
+            Solo seleccionados en tabla ({{ selectedIds().length }})
+          </option>
+        </select>
+
+        @if (massPriceScope === 'CATEGORY') {
+          <select [(ngModel)]="massPriceCategoryId" aria-label="Categoría objetivo">
+            <option value="">Elegir categoría...</option>
+            @for (cat of categories(); track cat.id) {
+              <option [value]="cat.id">{{ cat.name }}</option>
+            }
+          </select>
+        }
+
+        <select [(ngModel)]="massPriceTarget" aria-label="Campo a actualizar">
+          <option value="SALE_PRICE">Solo Precio de Venta</option>
+          <option value="COST_1_AND_SALE">Costo 1 + Recalcular Precio de Venta</option>
+          <option value="COST_2">Solo Costo 2 (Comparativo)</option>
+        </select>
+
+        <label class="import-check">
+          Variación %:
+          <input
+            type="number"
+            step="0.5"
+            class="mass-pct-input"
+            [(ngModel)]="massPricePercent"
+            placeholder="Ej. 10 o -5"
+          />
+        </label>
+
+        <label class="import-check">
+          <input type="checkbox" [(ngModel)]="massPriceRoundCommercial" />
+          Redondear Venta a $00 / $50
+        </label>
+
+        <button
+          type="button"
+          class="btn-secondary"
+          [disabled]="isUpdatingMassPrices()"
+          (click)="runMassPriceUpdate(true)"
+        >
+          Previsualizar
+        </button>
+
+        <button
+          type="button"
+          class="btn-primary"
+          [disabled]="isUpdatingMassPrices()"
+          (click)="runMassPriceUpdate(false)"
+        >
+          Aplicar aumento / ajuste
+        </button>
+      </div>
+
+      @if (massPricePreview(); as prev) {
+        <div class="mass-preview-box">
+          <p class="import-hint">
+            Vista previa: <strong>{{ prev.updated_count }}</strong> de
+            <strong>{{ prev.matched_count }}</strong> producto(s) cambiarán con
+            <strong>{{ prev.percentage }}%</strong>.
+          </p>
+          <div class="mass-preview-scroll">
+            <table class="erp-table">
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Producto</th>
+                  <th class="num">Costo 1 (Antes → Nuevo)</th>
+                  <th class="num">Precio Venta (Antes → Nuevo)</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (it of prev.items.slice(0, 30); track it.product_id) {
+                  <tr>
+                    <td><code>{{ it.product_code }}</code></td>
+                    <td>{{ it.product_name }}</td>
+                    <td class="num">
+                      {{ it.previous_cost_1 | currency: 'ARS' : 'symbol-narrow' : '1.0-2' }} →
+                      <strong>
+                        {{ it.new_cost_1 | currency: 'ARS' : 'symbol-narrow' : '1.0-2' }}
+                      </strong>
+                    </td>
+                    <td class="num">
+                      {{ it.previous_sale_price | currency: 'ARS' : 'symbol-narrow' : '1.0-2' }} →
+                      <strong>
+                        {{ it.new_sale_price | currency: 'ARS' : 'symbol-narrow' : '1.0-2' }}
+                      </strong>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      }
+    </section>
+  }
+
+  @if (showPriceListsPanel()) {
+    <section class="panel-card">
+      <div class="panel-header">
+        <h2>Listas de Precios por Cliente (ej. Mayorista, Revendedor, Mostrador)</h2>
+        <button type="button" class="btn-close" (click)="showPriceListsPanel.set(false)">
+          Cerrar
+        </button>
+      </div>
+
+      <form class="inline-form" (ngSubmit)="savePriceList()">
+        <input
+          type="text"
+          [(ngModel)]="priceListName"
+          name="priceListName"
+          placeholder="Nombre (ej. Mayorista -10%)"
+        />
+        <label class="import-check">
+          Ajuste % s/catálogo:
+          <input
+            type="number"
+            step="0.5"
+            class="mass-pct-input"
+            [(ngModel)]="priceListPercent"
+            name="priceListPercent"
+          />
+        </label>
+        <label class="import-check">
+          <input
+            type="checkbox"
+            [(ngModel)]="priceListRoundCommercial"
+            name="priceListRoundCommercial"
+          />
+          Redondear $00 / $50
+        </label>
+        <input
+          type="text"
+          [(ngModel)]="priceListNotes"
+          name="priceListNotes"
+          placeholder="Nota opcional..."
+        />
+        <button
+          type="submit"
+          class="btn-primary"
+          [disabled]="priceListName.trim().length < 2 || isSavingPriceList()"
+        >
+          {{ editingPriceListId() ? 'Actualizar Lista' : '+ Crear Lista' }}
+        </button>
+        @if (editingPriceListId()) {
+          <button type="button" class="btn-secondary" (click)="resetPriceListForm()">
+            Cancelar
+          </button>
+        }
+      </form>
+
+      @if (priceLists().length > 0) {
+        <div class="mass-preview-scroll">
+          <table class="erp-table">
+            <thead>
+              <tr>
+                <th>Lista</th>
+                <th class="num">Variación s/Catálogo</th>
+                <th>Redondeo $00/$50</th>
+                <th class="num">Clientes asignados</th>
+                <th>Notas</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (pl of priceLists(); track pl.id) {
+                <tr>
+                  <td><strong>{{ pl.name }}</strong></td>
+                  <td class="num">
+                    <strong>{{ pl.adjustment_percent }}%</strong>
+                  </td>
+                  <td>{{ pl.round_commercial ? 'Sí' : 'No' }}</td>
+                  <td class="num">{{ pl.assigned_customers_count }}</td>
+                  <td>{{ pl.notes || '—' }}</td>
+                  <td>
+                    <button type="button" class="btn-mini" (click)="startEditPriceList(pl)">
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-mini danger"
+                      (click)="requestDeletePriceList(pl)"
+                    >
+                      Eliminar
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
   }
 
   @if (showImportPanel()) {

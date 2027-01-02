@@ -4,9 +4,13 @@ import { Component, HostListener, OnInit, computed, inject, signal } from '@angu
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { CatalogApiService } from '../../core/catalog/catalog-api.service';
+import { CommercialApiService } from '../../core/commercial/commercial-api.service';
+import { PriceList } from '../../core/commercial/commercial.models';
 import { LogisticsApiService } from '../../core/logistics/logistics-api.service';
 import {
   Category,
+  MassPriceUpdateResponse,
+  MassPriceUpdateTarget,
   Product,
   StockMovement,
   calculateSuggestedSalePrice,
@@ -49,6 +53,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 })
 export class CatalogComponent implements OnInit {
   private readonly catalogApi = inject(CatalogApiService);
+  private readonly commercialApi = inject(CommercialApiService);
   private readonly settingsApi = inject(SettingsApiService);
   private readonly logisticsApi = inject(LogisticsApiService);
   private readonly router = inject(Router, { optional: true });
@@ -132,6 +137,26 @@ export class CatalogComponent implements OnInit {
   selectedImportFile: File | null = null;
   updateExistingOnImport = true;
 
+  // Panel de Ajuste Masivo de Precios % (#60)
+  readonly showMassPricePanel = signal(false);
+  readonly isUpdatingMassPrices = signal(false);
+  massPriceTarget: MassPriceUpdateTarget = 'SALE_PRICE';
+  massPriceScope: 'ALL' | 'CATEGORY' | 'SELECTED' = 'ALL';
+  massPriceCategoryId = '';
+  massPricePercent = 10;
+  massPriceRoundCommercial = true;
+  readonly massPricePreview = signal<MassPriceUpdateResponse | null>(null);
+
+  // Panel de Listas de Precios (#60)
+  readonly showPriceListsPanel = signal(false);
+  readonly priceLists = signal<PriceList[]>([]);
+  readonly editingPriceListId = signal<string | null>(null);
+  readonly isSavingPriceList = signal(false);
+  priceListName = '';
+  priceListPercent = -10;
+  priceListRoundCommercial = true;
+  priceListNotes = '';
+
   readonly showCategoryForm = signal(false);
   newCategoryName = '';
 
@@ -187,6 +212,151 @@ export class CatalogComponent implements OnInit {
   openPhysicalInventory(): void {
     this.logisticsApi.prepareLaunch('inventory');
     void this.router?.navigate(['/logistica']);
+  }
+
+  toggleMassPricePanel(): void {
+    const next = !this.showMassPricePanel();
+    this.showMassPricePanel.set(next);
+    if (next) {
+      this.massPricePreview.set(null);
+      if (this.selectedIds().length > 0) {
+        this.massPriceScope = 'SELECTED';
+      }
+    }
+  }
+
+  runMassPriceUpdate(dryRun: boolean): void {
+    const pct = Number(this.massPricePercent);
+    if (!Number.isFinite(pct) || pct === 0) {
+      this.setFeedback('Ingresá un porcentaje distinto de 0% (ej. 10 o -5).', true);
+      return;
+    }
+    if (this.massPriceScope === 'CATEGORY' && !this.massPriceCategoryId) {
+      this.setFeedback('Seleccioná la categoría a actualizar.', true);
+      return;
+    }
+    if (this.massPriceScope === 'SELECTED' && this.selectedIds().length === 0) {
+      this.setFeedback('Seleccioná al menos un producto en la tabla.', true);
+      return;
+    }
+
+    this.isUpdatingMassPrices.set(true);
+    this.catalogApi
+      .massUpdatePrices({
+        target: this.massPriceTarget,
+        percentage: pct,
+        category_id: this.massPriceScope === 'CATEGORY' ? this.massPriceCategoryId : null,
+        product_ids: this.massPriceScope === 'SELECTED' ? this.selectedIds() : null,
+        round_commercial: this.massPriceRoundCommercial,
+        dry_run: dryRun,
+      })
+      .subscribe({
+        next: (res) => {
+          this.isUpdatingMassPrices.set(false);
+          if (dryRun) {
+            this.massPricePreview.set(res);
+          } else {
+            this.massPricePreview.set(null);
+            this.showMassPricePanel.set(false);
+            this.loadProducts();
+            this.setFeedback(
+              `Precios actualizados en lote: ${res.updated_count} producto(s) modificado(s).`,
+              false,
+            );
+          }
+        },
+        error: (err: unknown) => {
+          this.isUpdatingMassPrices.set(false);
+          this.handleHttpError(err, 'No se pudo procesar la actualización masiva de precios.');
+        },
+      });
+  }
+
+  togglePriceListsPanel(): void {
+    const next = !this.showPriceListsPanel();
+    this.showPriceListsPanel.set(next);
+    if (next) {
+      this.loadPriceLists();
+    }
+  }
+
+  loadPriceLists(): void {
+    this.commercialApi.listPriceLists(false).subscribe({
+      next: (lists) => this.priceLists.set(lists),
+    });
+  }
+
+  resetPriceListForm(): void {
+    this.editingPriceListId.set(null);
+    this.priceListName = '';
+    this.priceListPercent = -10;
+    this.priceListRoundCommercial = true;
+    this.priceListNotes = '';
+  }
+
+  startEditPriceList(pl: PriceList): void {
+    this.editingPriceListId.set(pl.id);
+    this.priceListName = pl.name;
+    this.priceListPercent = Number(pl.adjustment_percent);
+    this.priceListRoundCommercial = pl.round_commercial;
+    this.priceListNotes = pl.notes ?? '';
+  }
+
+  savePriceList(): void {
+    const cleanName = this.priceListName.trim();
+    if (cleanName.length < 2 || this.isSavingPriceList()) {
+      return;
+    }
+    this.isSavingPriceList.set(true);
+    const payload = {
+      name: cleanName,
+      adjustment_percent: Number(this.priceListPercent) || 0,
+      round_commercial: this.priceListRoundCommercial,
+      is_active: true,
+      notes: this.priceListNotes.trim() || null,
+    };
+    const editId = this.editingPriceListId();
+    const req$ = editId
+      ? this.commercialApi.updatePriceList(editId, payload)
+      : this.commercialApi.createPriceList(payload);
+
+    req$.subscribe({
+      next: () => {
+        this.isSavingPriceList.set(false);
+        this.resetPriceListForm();
+        this.loadPriceLists();
+        this.setFeedback(
+          editId ? 'Lista de precios actualizada.' : 'Lista de precios creada.',
+          false,
+        );
+      },
+      error: (err: unknown) => {
+        this.isSavingPriceList.set(false);
+        this.handleHttpError(err, 'No se pudo guardar la lista de precios.');
+      },
+    });
+  }
+
+  requestDeletePriceList(pl: PriceList): void {
+    this.pendingConfirmation.set({
+      title: 'Eliminar Lista de Precios',
+      message: `¿Confirmás eliminar la lista '${pl.name}'? Los clientes que la tenían asignada pasarán al precio base del catálogo.`,
+      confirmLabel: 'Sí, eliminar',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        this.commercialApi.deletePriceList(pl.id).subscribe({
+          next: () => {
+            this.pendingConfirmation.set(null);
+            this.loadPriceLists();
+            this.setFeedback(`Lista '${pl.name}' eliminada.`, false);
+          },
+          error: (err: unknown) => {
+            this.pendingConfirmation.set(null);
+            this.handleHttpError(err, 'No se pudo eliminar la lista de precios.');
+          },
+        });
+      },
+    });
   }
 
   loadInitialData(): void {

@@ -75,6 +75,21 @@
                             <circle cx="18.5" cy="18.5" r="2.5" />
                           </svg>
                         }
+                        @case ('pos') {
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="4" width="18" height="12" rx="2" />
+                            <line x1="2" y1="20" x2="22" y2="20" />
+                            <line x1="12" y1="16" x2="12" y2="20" />
+                          </svg>
+                        }
+                        @case ('agenda') {
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="4" width="18" height="18" rx="2" />
+                            <line x1="16" y1="2" x2="16" y2="6" />
+                            <line x1="8" y1="2" x2="8" y2="6" />
+                            <line x1="3" y1="10" x2="21" y2="10" />
+                          </svg>
+                        }
                         @case ('contacts') {
                           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
                             <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
@@ -145,8 +160,14 @@
         <a routerLink="/ventas" routerLinkActive="active" class="nav-item">
           Ventas
         </a>
+        <a routerLink="/mostrador" routerLinkActive="active" class="nav-item">
+          Mostrador
+        </a>
         <a routerLink="/logistica" routerLinkActive="active" class="nav-item">
           Logística
+        </a>
+        <a routerLink="/agenda" routerLinkActive="active" class="nav-item">
+          Agenda
         </a>
         <a routerLink="/contactos" routerLinkActive="active" class="nav-item">
           Contactos

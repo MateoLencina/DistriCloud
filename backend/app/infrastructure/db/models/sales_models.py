@@ -29,6 +29,12 @@ class CustomerModel(Base):
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     tax_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
     tax_condition: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    price_list_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("price_lists.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -45,6 +51,7 @@ class CustomerModel(Base):
             email=self.email,
             tax_id=self.tax_id,
             tax_condition=TaxCondition(self.tax_condition) if self.tax_condition else None,
+            price_list_id=self.price_list_id,
             created_at=_ensure_utc(self.created_at),
         )
 
@@ -59,6 +66,7 @@ class CustomerModel(Base):
             email=entity.email,
             tax_id=entity.tax_id,
             tax_condition=entity.tax_condition.value if entity.tax_condition else None,
+            price_list_id=entity.price_list_id,
             created_at=entity.created_at,
         )
 
