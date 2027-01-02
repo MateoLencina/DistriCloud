@@ -1,7 +1,10 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { calculateSuggestedSalePrice } from '../../core/catalog/catalog.models';
+import {
+  calculateMarginOnSale,
+  calculateSuggestedSalePrice,
+} from '../../core/catalog/catalog.models';
 import { CatalogComponent } from './catalog.component';
 
 describe('CatalogComponent', () => {
@@ -20,8 +23,9 @@ describe('CatalogComponent', () => {
     httpMock.verify();
   });
 
-  it('calculates suggested sale price from cost_price_1 + margin and preserves manual rounding', () => {
-    expect(calculateSuggestedSalePrice(835, 30)).toBe(1085.5);
+  it('calculates suggested sale price from Margin on Sale ((Sale - Cost) / Sale) and supports subcategories & selective export', () => {
+    expect(calculateSuggestedSalePrice(700, 30)).toBe(1000);
+    expect(calculateMarginOnSale(700, 1000)).toBe(30);
 
     const fixture = TestBed.createComponent(CatalogComponent);
     const component = fixture.componentInstance;
@@ -30,54 +34,100 @@ describe('CatalogComponent', () => {
     httpMock.expectOne('http://localhost:8000/api/v1/categories').flush([
       {
         id: '22222222-2222-2222-2222-222222222222',
-        name: 'Golosinas',
+        name: 'Perfumería',
+        parent_id: null,
+        full_name: 'Perfumería',
         created_at: '2026-12-23T12:00:00Z',
       },
     ]);
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
 
+    // Crear subcategoría hija ("Perfumería / Filos")
+    component.showCategoryForm.set(true);
+    component.newCategoryName = 'Filos';
+    component.newCategoryParentId = '22222222-2222-2222-2222-222222222222';
+    component.onCreateCategory();
+    const catReq = httpMock.expectOne('http://localhost:8000/api/v1/categories');
+    expect(catReq.request.body).toEqual({
+      name: 'Filos',
+      parent_id: '22222222-2222-2222-2222-222222222222',
+    });
+    const subCat = {
+      id: 'cat-sub-1',
+      name: 'Filos',
+      parent_id: '22222222-2222-2222-2222-222222222222',
+      parent_name: 'Perfumería',
+      full_name: 'Perfumería / Filos',
+      created_at: '2026-12-23T12:05:00Z',
+    };
+    catReq.flush(subCat);
+    httpMock.expectOne('http://localhost:8000/api/v1/categories').flush([
+      {
+        id: '22222222-2222-2222-2222-222222222222',
+        name: 'Perfumería',
+        parent_id: null,
+        full_name: 'Perfumería',
+        created_at: '2026-12-23T12:00:00Z',
+      },
+      subCat,
+    ]);
+
     component.openNewProductForm();
     component.productForm.patchValue({
       code: '101',
-      name: 'Alfajor Triple',
+      name: 'Máquina de Afeitar',
+      category_id: 'cat-sub-1',
       initial_stock: 24,
-      cost_price_1: 835,
-      cost_price_2: 810,
+      cost_price_1: 700,
+      cost_price_2: 680,
       margin_percent: 30,
     });
 
-    // Autocalculo inicial
+    // Autocalculo inicial sobre Precio de Venta: 700 / (1 - 0.30) = 1000
     component.onPricingInputsChanged();
-    expect(component.suggestedPrice()).toBe(1085.5);
-    expect(component.productForm.controls.sale_price.value).toBe(1085.5);
+    expect(component.suggestedPrice()).toBe(1000);
+    expect(component.productForm.controls.sale_price.value).toBe(1000);
 
-    // El socio redondea manualmente a $1100
-    component.productForm.controls.sale_price.setValue(1100);
+    // Si el socio cambia manualmente el precio de venta a $1400, recalcula % margen s/venta = 50%
+    component.productForm.controls.sale_price.setValue(1400);
+    component.onSalePriceManualChanged();
+    expect(component.productForm.controls.margin_percent.value).toBe(50);
+
     component.onSaveProduct();
 
     const saveReq = httpMock.expectOne('http://localhost:8000/api/v1/products');
     expect(saveReq.request.method).toBe('POST');
-    expect(saveReq.request.body.cost_price_1).toBe(835);
-    expect(saveReq.request.body.cost_price_2).toBe(810);
-    expect(saveReq.request.body.sale_price).toBe(1100);
+    expect(saveReq.request.body.cost_price_1).toBe(700);
+    expect(saveReq.request.body.cost_price_2).toBe(680);
+    expect(saveReq.request.body.sale_price).toBe(1400);
+    expect(saveReq.request.body.margin_percent).toBe(50);
     saveReq.flush({
       id: '33333333-3333-3333-3333-333333333333',
       code: '101',
-      name: 'Alfajor Triple',
-      category_id: '22222222-2222-2222-2222-222222222222',
-      category_name: 'Golosinas',
+      name: 'Máquina de Afeitar',
+      category_id: 'cat-sub-1',
+      category_name: 'Perfumería / Filos',
       current_stock: 24,
-      cost_price_1: '835.00',
-      cost_price_2: '810.00',
-      margin_percent: '30.00',
-      suggested_sale_price: '1085.50',
-      sale_price: '1100.00',
+      cost_price_1: '700.00',
+      cost_price_2: '680.00',
+      margin_percent: '50.00',
+      suggested_sale_price: '1400.00',
+      sale_price: '1400.00',
       is_active: true,
       created_at: '2026-12-23T12:00:00Z',
     });
 
     // Refresca tabla tras guardar
     httpMock.expectOne('http://localhost:8000/api/v1/products').flush([]);
+
+    // Exportación selectiva de columnas (#62)
+    component.applyExportFieldsPreset('CUSTOMER_LIST');
+    expect(component.selectedExportFields()).toEqual([
+      'code',
+      'name',
+      'full_category',
+      'sale_price',
+    ]);
   });
 
   it('allows saving a product providing ONLY its name (auto ID and optional category)', () => {

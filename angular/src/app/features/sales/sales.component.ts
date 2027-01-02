@@ -77,6 +77,9 @@ export interface DraftSaleLine {
   quantity: number;
   unit_price: number;
   discount_percent: number;
+  is_promo_line?: boolean;
+  description?: string | null;
+  auto_threshold_promo?: boolean;
   unit_cost_snapshot?: number;
   manual_override?: boolean;
   promo_label?: string | null;
@@ -372,16 +375,21 @@ export class SalesComponent implements OnInit {
     }));
   });
 
+  readonly regularLinesSubtotal = computed(() =>
+    this.draftLines().reduce((acc, line) => {
+      if (line.is_promo_line) {
+        return acc;
+      }
+      return acc + computeNetLineTotal(line.unit_price, line.quantity, line.discount_percent);
+    }, 0),
+  );
+
   readonly draftSubtotal = computed(() =>
-    this.draftLines().reduce(
-      (acc, line) =>
-        acc + computeNetLineTotal(line.unit_price, line.quantity, line.discount_percent),
-      0,
-    ),
+    this.draftLines().reduce((acc, line) => acc + this.lineNetSubtotal(line), 0),
   );
 
   readonly draftGlobalDiscount = computed(() => {
-    const sub = this.draftSubtotal();
+    const sub = Math.max(0, this.draftSubtotal());
     const pct = Math.min(100, Math.max(0, Number(this.globalDiscountPercent()) || 0));
     const fixed = Math.max(0, Number(this.globalDiscountAmount()) || 0);
     return Math.round(((sub * pct) / 100 + fixed + Number.EPSILON) * 100) / 100;
@@ -397,7 +405,7 @@ export class SalesComponent implements OnInit {
   readonly draftCostTotal = computed(() => {
     const prods = this.products();
     return this.draftLines().reduce((acc, line) => {
-      if (!line.product_id) {
+      if (line.is_promo_line || !line.product_id) {
         return acc;
       }
       const qty = Math.max(0, Number(line.quantity) || 0);
@@ -411,19 +419,22 @@ export class SalesComponent implements OnInit {
   });
 
   readonly draftMarginPercent = computed<number | null>(() => {
-    const cost = this.draftCostTotal();
-    if (cost <= 0) {
+    const sale = this.draftTotal();
+    if (sale <= 0) {
       return null;
     }
-    const diff = this.draftTotal() - cost;
-    return Math.round(((diff / cost) * 100 + Number.EPSILON) * 10) / 10;
+    const diff = sale - this.draftCostTotal();
+    return Math.round(((diff / sale) * 100 + Number.EPSILON) * 10) / 10;
   });
 
-  readonly activeThresholdPromo = computed<Promotion | null>(() => {
-    if (this.editingOrderId() || this.manualGlobalDiscount() || this.thresholdPromoDismissed()) {
+  readonly dismissedThresholdPromo = computed<Promotion | null>(() => {
+    if (!this.thresholdPromoDismissed()) {
       return null;
     }
-    return evaluateOrderThresholdPromotion(this.draftSubtotal(), this.activePromotions());
+    return evaluateOrderThresholdPromotion(
+      this.regularLinesSubtotal(),
+      this.activePromotions(),
+    );
   });
 
   ngOnInit(): void {
@@ -950,7 +961,9 @@ export class SalesComponent implements OnInit {
     this.thresholdPromoDismissed.set(false);
     this.draftLines.set(
       order.lines.map((l) => ({
-        product_id: l.product_id,
+        product_id: l.product_id ?? '',
+        is_promo_line: Boolean(l.is_promo_line),
+        description: l.description ?? (l.is_promo_line ? l.product_name : null),
         quantity: l.quantity,
         unit_price: Number(l.unit_price),
         discount_percent: Number(l.discount_percent),
@@ -1129,6 +1142,10 @@ export class SalesComponent implements OnInit {
   }
 
   removeDraftLine(index: number): void {
+    const removed = this.draftLines()[index];
+    if (removed?.is_promo_line) {
+      this.thresholdPromoDismissed.set(true);
+    }
     this.draftLines.update((lines) => lines.filter((_, idx) => idx !== index));
     this.syncOrderThresholdPromotion();
   }
@@ -1232,18 +1249,72 @@ export class SalesComponent implements OnInit {
 
   dismissThresholdPromo(): void {
     this.thresholdPromoDismissed.set(true);
-    this.globalDiscountPercent.set(0);
+    this.draftLines.update((lines) => lines.filter((l) => !l.auto_threshold_promo));
+  }
+
+  reapplyThresholdPromo(): void {
+    this.thresholdPromoDismissed.set(false);
+    this.syncOrderThresholdPromotion();
+  }
+
+  updatePromoLineDescription(index: number, desc: string): void {
+    this.draftLines.update((lines) =>
+      lines.map((l, idx) => (idx === index ? { ...l, description: desc } : l)),
+    );
+  }
+
+  updatePromoLinePrice(index: number, rawPrice: number): void {
+    const val = Number(rawPrice) || 0;
+    this.draftLines.update((lines) =>
+      lines.map((l, idx) =>
+        idx === index ? { ...l, unit_price: val, auto_threshold_promo: false } : l,
+      ),
+    );
   }
 
   private syncOrderThresholdPromotion(): void {
-    if (this.editingOrderId() || this.manualGlobalDiscount() || this.thresholdPromoDismissed()) {
+    if (this.editingOrderId()) {
       return;
     }
-    const promo = evaluateOrderThresholdPromotion(this.draftSubtotal(), this.activePromotions());
-    this.globalDiscountPercent.set(promo ? Number(promo.discount_percent ?? 0) : 0);
+    if (this.thresholdPromoDismissed()) {
+      this.draftLines.update((lines) => lines.filter((l) => !l.auto_threshold_promo));
+      return;
+    }
+    const baseSubtotal = this.regularLinesSubtotal();
+    const promo = evaluateOrderThresholdPromotion(baseSubtotal, this.activePromotions());
+    if (!promo) {
+      this.draftLines.update((lines) => lines.filter((l) => !l.auto_threshold_promo));
+      return;
+    }
+    const pct = Number(promo.discount_percent ?? 0);
+    const discAmount = Math.round(((baseSubtotal * pct) / 100 + Number.EPSILON) * 100) / 100;
+    if (discAmount <= 0) {
+      return;
+    }
+    const promoDesc = `Promo: ${promo.name} (-${promo.discount_percent}%)`;
+    this.draftLines.update((lines) => {
+      const existingIdx = lines.findIndex((l) => l.auto_threshold_promo);
+      const promoLine: DraftSaleLine = {
+        product_id: '',
+        is_promo_line: true,
+        auto_threshold_promo: true,
+        description: promoDesc,
+        quantity: 1,
+        unit_price: -discAmount,
+        discount_percent: 0,
+      };
+      if (existingIdx >= 0) {
+        return lines.map((l, idx) => (idx === existingIdx ? promoLine : l));
+      }
+      return [...lines, promoLine];
+    });
   }
 
   lineNetSubtotal(line: DraftSaleLine): number {
+    if (line.is_promo_line) {
+      const qty = Math.max(1, Number(line.quantity) || 1);
+      return Math.round(((Number(line.unit_price) || 0) * qty + Number.EPSILON) * 100) / 100;
+    }
     return computeNetLineTotal(line.unit_price, line.quantity, line.discount_percent);
   }
 
@@ -1259,17 +1330,24 @@ export class SalesComponent implements OnInit {
     if (!this.selectedCustomerId || this.draftLines().length === 0 || this.isSubmitting()) {
       return false;
     }
-    if (this.draftGlobalDiscount() > this.draftSubtotal()) {
+    if (!this.draftLines().some((l) => !l.is_promo_line && Boolean(l.product_id))) {
       return false;
     }
-    return this.draftLines().every(
-      (l) =>
+    if (this.draftGlobalDiscount() > Math.max(0, this.draftSubtotal()) || this.draftTotal() < 0) {
+      return false;
+    }
+    return this.draftLines().every((l) => {
+      if (l.is_promo_line) {
+        return Boolean(l.description && l.description.trim().length >= 2) && Number(l.quantity) > 0;
+      }
+      return (
         Boolean(l.product_id) &&
         Number(l.quantity) > 0 &&
         Number(l.unit_price) >= 0 &&
         Number(l.discount_percent) >= 0 &&
-        Number(l.discount_percent) <= 100,
-    );
+        Number(l.discount_percent) <= 100
+      );
+    });
   }
 
   onSubmitOrder(
@@ -1279,12 +1357,25 @@ export class SalesComponent implements OnInit {
       return;
     }
     this.isSubmitting.set(true);
-    const linesPayload = this.draftLines().map((l) => ({
-      product_id: l.product_id,
-      quantity: Math.trunc(Number(l.quantity)),
-      unit_price: Number(l.unit_price),
-      discount_percent: Number(l.discount_percent) || 0,
-    }));
+    const linesPayload = this.draftLines().map((l) =>
+      l.is_promo_line
+        ? {
+            product_id: null,
+            is_promo_line: true,
+            description: (l.description ?? 'Promoción').trim(),
+            quantity: Math.trunc(Number(l.quantity)) || 1,
+            unit_price: Number(l.unit_price),
+            discount_percent: 0,
+          }
+        : {
+            product_id: l.product_id,
+            is_promo_line: false,
+            description: l.description?.trim() || null,
+            quantity: Math.trunc(Number(l.quantity)),
+            unit_price: Number(l.unit_price),
+            discount_percent: Number(l.discount_percent) || 0,
+          },
+    );
     const editId = this.editingOrderId();
 
     if (editId) {

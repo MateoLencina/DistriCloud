@@ -9,7 +9,10 @@ import {
   CreditNote,
   FifoAccountPaymentRequest,
   FifoPaymentResult,
+  ImportContactsFileRequest,
+  ImportContactsResult,
   OrderKind,
+  PartyKind,
 } from './accounts.models';
 
 @Injectable({ providedIn: 'root' })
@@ -109,5 +112,22 @@ export class AccountsApiService {
 
   createCreditNote(payload: CreateCreditNoteRequest): Observable<CreditNote> {
     return this.http.post<CreditNote>(`${this.baseUrl}/credit-notes`, payload);
+  }
+
+  exportContacts(
+    format: 'xlsx' | 'csv',
+    partyType: 'ALL' | PartyKind = 'ALL',
+  ): Observable<Blob> {
+    const params = new HttpParams()
+      .set('format', format)
+      .set('party_type', partyType);
+    return this.http.get(`${this.baseUrl}/contacts/export`, {
+      params,
+      responseType: 'blob',
+    });
+  }
+
+  importContacts(payload: ImportContactsFileRequest): Observable<ImportContactsResult> {
+    return this.http.post<ImportContactsResult>(`${this.baseUrl}/contacts/import`, payload);
   }
 }

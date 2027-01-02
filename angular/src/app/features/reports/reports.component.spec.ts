@@ -106,9 +106,9 @@ describe('ReportsComponent', () => {
     const html = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(html).toContain('GANANCIA NETA REAL');
     expect(html).toContain('31.2% neto');
-    expect(html).toContain('Margen s/costo: 66.7%');
-    expect(html).toContain('Margen pot.: 50%');
-    expect(html).toContain('66.7%');
+    expect(html).toContain('Margen bruto sobre precio de venta: 40%');
+    expect(html).toContain('Margen pot.: 33.3%');
+    expect(html).toContain('40%');
     expect(html).toContain('Combustible');
     expect(html).toContain('Kiosco El Sol');
     expect(html).toContain('Negativo (Recontar físico)');

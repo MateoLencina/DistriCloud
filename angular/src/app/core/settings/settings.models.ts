@@ -3,6 +3,7 @@ import { OrderDeliveryStatus } from '../purchases/purchases.models';
 export type PriceRoundingStep = 1 | 10 | 50 | 100;
 
 export type InvoiceTemplatePreset =
+  | 'MINIMAL_PAPER'
   | 'CLASSIC_ODOO'
   | 'COMPACT_WHOLESALE'
   | 'MODERN_BRAND'
@@ -62,7 +63,7 @@ export function createDefaultColumns(): InvoiceColumnsConfig {
 
 export function createDefaultInvoiceDesign(): InvoiceDesignSettings {
   return {
-    template_preset: 'CLASSIC_ODOO',
+    template_preset: 'MINIMAL_PAPER',
     logo_data_url: null,
     logo_size: 'MEDIUM',
     header_alignment: 'LEFT',
@@ -70,13 +71,13 @@ export function createDefaultInvoiceDesign(): InvoiceDesignSettings {
     font_scale: 'NORMAL',
     table_border_style: 'HORIZONTAL',
     paper_format: 'A4',
-    show_party_details: true,
-    show_account_balance: true,
-    show_signature_box: true,
+    show_party_details: false,
+    show_account_balance: false,
+    show_signature_box: false,
     show_payment_details: false,
     payment_details_text: null,
-    show_notes: true,
-    show_footer_legend: true,
+    show_notes: false,
+    show_footer_legend: false,
     footer_legend_text: DEFAULT_FOOTER_LEGEND,
     sale_columns: createDefaultColumns(),
     purchase_columns: createDefaultColumns(),
@@ -93,6 +94,40 @@ export function buildInvoicePreset(
     sale_columns: { ...current.sale_columns },
     purchase_columns: { ...current.purchase_columns },
   };
+
+  if (preset === 'MINIMAL_PAPER') {
+    return {
+      ...base,
+      accent_color: '#5c3d59',
+      font_scale: 'NORMAL',
+      table_border_style: 'HORIZONTAL',
+      paper_format: 'A4',
+      show_party_details: false,
+      show_account_balance: false,
+      show_signature_box: false,
+      show_payment_details: false,
+      show_notes: false,
+      show_footer_legend: false,
+      sale_columns: {
+        show_code: true,
+        show_description: true,
+        show_quantity: true,
+        show_unit_price: true,
+        show_discount: false,
+        show_vat: false,
+        show_subtotal: true,
+      },
+      purchase_columns: {
+        show_code: true,
+        show_description: true,
+        show_quantity: true,
+        show_unit_price: true,
+        show_discount: false,
+        show_vat: false,
+        show_subtotal: true,
+      },
+    };
+  }
 
   if (preset === 'CLASSIC_ODOO') {
     return {

@@ -119,8 +119,37 @@ describe('CashComponent (Diarios Financieros Dinámicos #52)', () => {
     delReq.flush(null);
     expect(component.accounts().length).toBe(1);
 
-    // 5. Filtrar vista dedicada de Solo Gastos
+    // 5. Filtrar vista dedicada de Solo Gastos y eliminar un gasto devolviendo el dinero a la cuenta (#62)
     component.setExpensesOnlyView(true);
+    httpMock
+      .expectOne('http://localhost:8000/api/v1/cash-movements?expenses_only=true')
+      .flush([
+        {
+          id: 'mov-exp-1',
+          cash_account_id: 'a2',
+          cash_account_name: 'Banco Nación CC',
+          movement_type: 'OPERATING_EXPENSE',
+          is_inflow: false,
+          amount: '1500.00',
+          resulting_balance: '-4000.00',
+          description: 'Flete reparto',
+          expense_category_id: 'c1',
+          expense_category_name: 'Combustible',
+          sale_order_id: null,
+          purchase_order_id: null,
+          created_by_id: 'u1',
+          occurred_at: '2026-12-29T13:00:00Z',
+        },
+      ]);
+
+    expect(component.canDeleteExpenseMovement(component.movements()[0])).toBe(true);
+    component.requestDeleteExpense(component.movements()[0]);
+    component.executeConfirmedAction();
+
+    const delMovReq = httpMock.expectOne('http://localhost:8000/api/v1/cash-movements/mov-exp-1');
+    expect(delMovReq.request.method).toBe('DELETE');
+    delMovReq.flush(null);
+    httpMock.expectOne('http://localhost:8000/api/v1/cash-accounts').flush([]);
     httpMock
       .expectOne('http://localhost:8000/api/v1/cash-movements?expenses_only=true')
       .flush([]);

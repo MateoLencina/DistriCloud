@@ -149,7 +149,7 @@ export class CashComponent implements OnInit {
     }
   }
 
-  loadAll(): void {
+  loadAccounts(): void {
     this.cashApi.listAccounts().subscribe({
       next: (accs) => {
         this.accounts.set(accs);
@@ -157,6 +157,10 @@ export class CashComponent implements OnInit {
       },
       error: (err: unknown) => this.handleHttpError(err, 'No se pudieron cargar las cuentas.'),
     });
+  }
+
+  loadAll(): void {
+    this.loadAccounts();
 
     this.cashApi.listExpenseCategories().subscribe({
       next: (cats) => {
@@ -309,6 +313,44 @@ export class CashComponent implements OnInit {
     if (!this.isSubmitting()) {
       this.pendingConfirmation.set(null);
     }
+  }
+
+  canDeleteExpenseMovement(mov: CashMovement): boolean {
+    return (
+      mov.movement_type === 'OPERATING_EXPENSE' || mov.movement_type === 'SUPPLIER_PAYMENT'
+    );
+  }
+
+  requestDeleteExpense(mov: CashMovement): void {
+    if (!this.canDeleteExpenseMovement(mov)) {
+      return;
+    }
+    this.pendingConfirmation.set({
+      title: 'Eliminar gasto y devolver dinero',
+      message: `¿Confirmás eliminar este gasto de $${mov.amount} (${mov.description || this.movementLabel(mov.movement_type)})? El importe volverá automáticamente al saldo de "${mov.cash_account_name}".`,
+      confirmLabel: 'Sí, eliminar y reintegrar',
+      cancelLabel: 'Cancelar',
+      onConfirm: () => {
+        this.isSubmitting.set(true);
+        this.cashApi.deleteMovement(mov.id).subscribe({
+          next: () => {
+            this.isSubmitting.set(false);
+            this.pendingConfirmation.set(null);
+            this.loadAccounts();
+            this.loadMovements();
+            this.setFeedback(
+              `Gasto eliminado: se reintegraron $${mov.amount} a '${mov.cash_account_name}'.`,
+              false,
+            );
+          },
+          error: (err: unknown) => {
+            this.isSubmitting.set(false);
+            this.pendingConfirmation.set(null);
+            this.handleHttpError(err, 'No se pudo eliminar el gasto.');
+          },
+        });
+      },
+    });
   }
 
   onCreateExpenseCategory(): void {

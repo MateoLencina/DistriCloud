@@ -84,4 +84,8 @@ export class CashApiService {
     }
     return this.http.get<CashMovement[]>(`${this.baseUrl}/cash-movements`, { params });
   }
+
+  deleteMovement(movementId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/cash-movements/${movementId}`);
+  }
 }

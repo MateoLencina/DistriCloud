@@ -3,8 +3,8 @@
     <div>
       <h1>Informes Gerenciales y Resultados</h1>
       <p class="subtitle">
-        Ganancia neta real (con costos históricos), cuentas corrientes, flujo de cajas, stock y
-        rankings.
+        Ganancia neta real imputada por <strong>fecha de entrega</strong>, márgenes sobre precio de
+        venta, cuentas corrientes, flujo de cajas y rankings.
       </p>
     </div>
 
@@ -43,7 +43,7 @@
         </strong>
         <small>
           Bruta: {{ r.profit.gross_profit | currency: 'ARS' : 'symbol-narrow' : '1.0-0' }} (Margen
-          {{ grossMarkupPct(r.profit) }}%) | Gastos: -{{
+          {{ grossMarginPct(r.profit) }}%) | Gastos: -{{
             r.profit.operating_expenses | currency: 'ARS' : 'symbol-narrow' : '1.0-0'
           }}
         </small>
@@ -113,8 +113,7 @@
               <td class="strong">
                 (=) Ganancia Bruta Comercial
                 <small style="display: block; font-weight: 500; color: var(--dc-muted)">
-                  Margen s/costo: {{ grossMarkupPct(r.profit) }}% • Rentabilidad s/venta:
-                  {{ grossMarginPct(r.profit) }}%
+                  Margen bruto sobre precio de venta: {{ grossMarginPct(r.profit) }}%
                 </small>
               </td>
               <td class="num strong">

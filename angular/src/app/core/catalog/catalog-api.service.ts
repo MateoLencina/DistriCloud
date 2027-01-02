@@ -13,6 +13,7 @@ import {
   MassPriceUpdateRequest,
   MassPriceUpdateResponse,
   Product,
+  ProductExportField,
   StockMovement,
   UpdateProductRequest,
 } from './catalog.models';
@@ -69,7 +70,7 @@ export class CatalogApiService {
 
   exportProducts(
     format: 'xlsx' | 'csv',
-    filters?: { categoryId?: string; search?: string },
+    filters?: { categoryId?: string; search?: string; fields?: ProductExportField[] },
   ): Observable<Blob> {
     let params = new HttpParams().set('format', format);
     if (filters?.categoryId) {
@@ -77,6 +78,9 @@ export class CatalogApiService {
     }
     if (filters?.search?.trim()) {
       params = params.set('search', filters.search.trim());
+    }
+    if (filters?.fields && filters.fields.length > 0) {
+      params = params.set('fields', filters.fields.join(','));
     }
     return this.http.get(`${this.baseUrl}/products/export`, {
       params,

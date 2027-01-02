@@ -86,8 +86,13 @@ export class ContactsComponent implements OnInit {
   readonly onlyWithBalance = signal(false);
   filterSearch = '';
 
-  // Panel de historial de Notas de Crédito
+  // Panel de historial de Notas de Crédito e Importación de Contactos (#62)
   readonly showCreditNotesPanel = signal(false);
+  readonly showContactsImportPanel = signal(false);
+  readonly isImportingContacts = signal(false);
+  selectedContactsFile: File | null = null;
+  defaultImportPartyType: PartyKind = 'CUSTOMER';
+  updateExistingContactsOnImport = true;
 
   // Extracto Cronológico Imprimible del Contacto Seleccionado
   readonly activeStatement = signal<AccountStatement | null>(null);
@@ -564,6 +569,71 @@ export class ContactsComponent implements OnInit {
 
   num(val: string | number): number {
     return Number(val) || 0;
+  }
+
+  exportContacts(format: 'xlsx' | 'csv'): void {
+    const scope = this.filterPartyType();
+    this.accountsApi.exportContacts(format, scope).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        const prefix =
+          scope === 'CUSTOMER' ? 'clientes' : scope === 'SUPPLIER' ? 'proveedores' : 'contactos';
+        link.download = `${prefix}_districloud.${format}`;
+        link.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err) => this.handleHttpError(err, 'No se pudo exportar la lista de contactos.'),
+    });
+  }
+
+  onContactsFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.selectedContactsFile = input.files && input.files.length > 0 ? input.files[0] : null;
+  }
+
+  async submitContactsImport(): Promise<void> {
+    if (!this.selectedContactsFile || this.isImportingContacts()) {
+      return;
+    }
+    this.isImportingContacts.set(true);
+    try {
+      const buffer = await this.selectedContactsFile.arrayBuffer();
+      const bytes = new Uint8Array(buffer);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      }
+      const base64 = btoa(binary);
+      this.accountsApi
+        .importContacts({
+          filename: this.selectedContactsFile.name,
+          content_base64: base64,
+          default_party_type: this.defaultImportPartyType,
+          update_existing: this.updateExistingContactsOnImport,
+        })
+        .subscribe({
+          next: (res) => {
+            this.isImportingContacts.set(false);
+            this.selectedContactsFile = null;
+            this.showContactsImportPanel.set(false);
+            this.loadDirectory();
+            this.loadAllContactsCache();
+            this.feedback.set({
+              text: `Importación completada: Clientes (+${res.customers_created} nuevos, ${res.customers_updated} actualizados) · Proveedores (+${res.suppliers_created} nuevos, ${res.suppliers_updated} actualizados).`,
+              isError: false,
+            });
+          },
+          error: (err) => {
+            this.isImportingContacts.set(false);
+            this.handleHttpError(err, 'No se pudo importar el archivo de contactos.');
+          },
+        });
+    } catch {
+      this.isImportingContacts.set(false);
+      this.feedback.set({ text: 'No se pudo leer el archivo seleccionado.', isError: true });
+    }
   }
 
   private resolveDefaultCashAccountId(_partyType: PartyKind): string {

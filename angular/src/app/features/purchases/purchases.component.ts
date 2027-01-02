@@ -15,7 +15,10 @@ import { FormsModule } from '@angular/forms';
 import { CashApiService } from '../../core/cash/cash-api.service';
 import { CashAccount } from '../../core/cash/cash.models';
 import { CatalogApiService } from '../../core/catalog/catalog-api.service';
-import { Product } from '../../core/catalog/catalog.models';
+import {
+  Product,
+  calculateSuggestedSalePrice,
+} from '../../core/catalog/catalog.models';
 import { FiscalApiService } from '../../core/fiscal/fiscal-api.service';
 import {
   ArgentineInvoiceType,
@@ -400,7 +403,9 @@ export class PurchasesComponent implements OnInit {
       const qty = Math.max(0, Number(line.quantity) || 0);
       const netCost = this.effectiveLineUnitCost(line);
       const unitSale = recalc
-        ? roundCommercialSalePrice(netCost * (1 + Number(prod.margin_percent) / 100))
+        ? roundCommercialSalePrice(
+            calculateSuggestedSalePrice(netCost, Number(prod.margin_percent)),
+          )
         : Number(prod.sale_price);
       return acc + unitSale * qty;
     }, 0);
@@ -408,7 +413,7 @@ export class PurchasesComponent implements OnInit {
       return null;
     }
     const diff = projectedSaleTotal - costTotal;
-    return Math.round(((diff / costTotal) * 100 + Number.EPSILON) * 10) / 10;
+    return Math.round(((diff / projectedSaleTotal) * 100 + Number.EPSILON) * 10) / 10;
   });
 
   ngOnInit(): void {
