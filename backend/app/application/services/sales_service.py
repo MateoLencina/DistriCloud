@@ -31,6 +31,7 @@ from app.application.interfaces.catalog_repository import (
     ProductRepository,
     StockMovementRepository,
 )
+from app.application.interfaces.commercial_repository import PriceListRepository
 from app.application.interfaces.fiscal_repository import FiscalProfileRepository
 from app.application.interfaces.sales_repository import (
     CustomerRepository,
@@ -91,6 +92,7 @@ class SalesService:
         fiscal_repo: FiscalProfileRepository | None = None,
         arca_gateway: ArcaGateway | None = None,
         settings_repo: SystemSettingsRepository | None = None,
+        price_list_repo: PriceListRepository | None = None,
     ) -> None:
         self._customer_repo = customer_repo
         self._order_repo = order_repo
@@ -101,11 +103,21 @@ class SalesService:
         self._fiscal_repo = fiscal_repo
         self._arca_gateway = arca_gateway
         self._settings_repo = settings_repo
+        self._price_list_repo = price_list_repo
+
+    def _resolve_price_list_name(self, price_list_id: UUID | None) -> str | None:
+        if price_list_id is None or self._price_list_repo is None:
+            return None
+        pl = self._price_list_repo.get_by_id(price_list_id)
+        if pl is None:
+            raise NotFoundError("La lista de precios seleccionada no existe.")
+        return pl.name
 
     def create_customer(self, dto: CreateCustomerDto) -> CustomerResponseDto:
         clean_name = dto.name.strip()
         if self._customer_repo.get_by_name(clean_name) is not None:
             raise DuplicateEntityError(f"Ya existe un cliente llamado '{clean_name}'.")
+        pl_name = self._resolve_price_list_name(dto.price_list_id)
         saved = self._customer_repo.save(
             Customer(
                 name=clean_name,
@@ -115,9 +127,14 @@ class SalesService:
                 email=dto.email,
                 tax_id=dto.tax_id,
                 tax_condition=dto.tax_condition,
+                price_list_id=dto.price_list_id,
             )
         )
-        return CustomerResponseDto.from_entity(saved, pending_balance=Decimal("0.00"))
+        return CustomerResponseDto.from_entity(
+            saved,
+            pending_balance=Decimal("0.00"),
+            price_list_name=pl_name,
+        )
 
     def update_customer(
         self, customer_id: UUID, dto: UpdateCustomerDto
@@ -127,6 +144,7 @@ class SalesService:
         by_name = self._customer_repo.get_by_name(clean_name)
         if by_name is not None and by_name.id != customer.id:
             raise DuplicateEntityError(f"Ya existe otro cliente llamado '{clean_name}'.")
+        pl_name = self._resolve_price_list_name(dto.price_list_id)
 
         customer.update_details(
             name=clean_name,
@@ -136,10 +154,15 @@ class SalesService:
             email=dto.email,
             tax_id=dto.tax_id,
             tax_condition=dto.tax_condition,
+            price_list_id=dto.price_list_id,
         )
         saved = self._customer_repo.save(customer)
         balance = self._calculate_customer_pending_balance(saved.id)
-        return CustomerResponseDto.from_entity(saved, pending_balance=balance)
+        return CustomerResponseDto.from_entity(
+            saved,
+            pending_balance=balance,
+            price_list_name=pl_name,
+        )
 
     def delete_customer(self, customer_id: UUID) -> None:
         """Elimina un cliente si no tiene pedidos activos, cobrados o autorizados en ARCA."""
@@ -159,9 +182,17 @@ class SalesService:
                 prev = balances.get(order.customer_id, Decimal("0.00"))
                 balances[order.customer_id] = quantize_money(prev + order.remaining_amount)
 
+        pl_names: dict[UUID, str] = (
+            {pl.id: pl.name for pl in self._price_list_repo.list_all()}
+            if self._price_list_repo is not None
+            else {}
+        )
+
         return [
             CustomerResponseDto.from_entity(
-                c, pending_balance=balances.get(c.id, Decimal("0.00"))
+                c,
+                pending_balance=balances.get(c.id, Decimal("0.00")),
+                price_list_name=pl_names.get(c.price_list_id) if c.price_list_id else None,
             )
             for c in self._customer_repo.list_all()
         ]

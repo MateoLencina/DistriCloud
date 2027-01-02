@@ -15,6 +15,8 @@ from app.application.dtos.catalog_dto import (
     CreateProductDto,
     ImportProductsFileDto,
     ImportProductsResultDto,
+    MassPriceUpdateRequestDto,
+    MassPriceUpdateResponseDto,
     ProductResponseDto,
     StockMovementResponseDto,
     UpdateProductDto,
@@ -138,6 +140,19 @@ def batch_delete_products(
     service: CatalogServiceDep,
 ) -> BatchDeleteProductsResultDto:
     return service.batch_delete_products(payload)
+
+
+@router.post(
+    "/products/mass-price-update",
+    response_model=MassPriceUpdateResponseDto,
+    summary="Previsualizar o aplicar actualización masiva porcentual de precios/costos (#60)",
+)
+def mass_update_prices(
+    payload: MassPriceUpdateRequestDto,
+    _current_user: CurrentUserDep,
+    service: CatalogServiceDep,
+) -> MassPriceUpdateResponseDto:
+    return service.mass_update_prices(payload)
 
 
 @router.get(

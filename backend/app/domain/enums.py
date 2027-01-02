@@ -178,6 +178,34 @@ class PromotionStatus(StrEnum):
     PAUSED = "PAUSED"
 
 
+class MassPriceUpdateTarget(StrEnum):
+    """Destino de actualización porcentual masiva de precios y costos en catálogo (#60)."""
+
+    SALE_PRICE = "SALE_PRICE"
+    COST_1_AND_SALE = "COST_1_AND_SALE"
+    COST_2 = "COST_2"
+
+
+class AgendaItemKind(StrEnum):
+    """Categorías operativas de vencimientos, cheques y tareas en la Agenda (#60)."""
+
+    COLLECTION = "COLLECTION"
+    SUPPLIER_DUE = "SUPPLIER_DUE"
+    CHECK = "CHECK"
+    TAX_SERVICE = "TAX_SERVICE"
+    TASK = "TASK"
+
+
+class AgendaUrgencyStatus(StrEnum):
+    """Semáforo automático de urgencia calculado sobre la fecha local Argentina (#60)."""
+
+    OVERDUE = "OVERDUE"
+    TODAY = "TODAY"
+    UPCOMING = "UPCOMING"
+    FUTURE = "FUTURE"
+    COMPLETED = "COMPLETED"
+
+
 class ArgentineInvoiceType(StrEnum):
     """Tipos de comprobantes comerciales y fiscales argentinos (RG 1415 ARCA)."""
 

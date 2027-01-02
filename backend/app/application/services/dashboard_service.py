@@ -8,6 +8,7 @@ from app.application.interfaces.cash_repository import (
     CashMovementRepository,
 )
 from app.application.interfaces.catalog_repository import ProductRepository
+from app.application.interfaces.commercial_repository import AgendaItemRepository
 from app.application.interfaces.promotion_repository import PromotionRepository
 from app.application.interfaces.purchase_repository import (
     PurchaseOrderRepository,
@@ -20,7 +21,12 @@ from app.application.interfaces.sales_repository import (
 from app.application.interfaces.settings_repository import SystemSettingsRepository
 from app.domain.entities.catalog import quantize_money
 from app.domain.entities.promotions import ARGENTINA_TZ, today_argentina
-from app.domain.enums import CashMovementType, OrderDeliveryStatus, PromotionStatus
+from app.domain.enums import (
+    AgendaUrgencyStatus,
+    CashMovementType,
+    OrderDeliveryStatus,
+    PromotionStatus,
+)
 
 
 class DashboardService:
@@ -37,6 +43,7 @@ class DashboardService:
         cash_account_repo: CashAccountRepository,
         cash_movement_repo: CashMovementRepository,
         promotion_repo: PromotionRepository,
+        agenda_repo: AgendaItemRepository | None = None,
     ) -> None:
         self._settings_repo = settings_repo
         self._product_repo = product_repo
@@ -47,6 +54,7 @@ class DashboardService:
         self._cash_account_repo = cash_account_repo
         self._cash_movement_repo = cash_movement_repo
         self._promotion_repo = promotion_repo
+        self._agenda_repo = agenda_repo
 
     def get_executive_dashboard(self) -> ExecutiveDashboardDto:
         today = today_argentina()
@@ -138,6 +146,15 @@ class DashboardService:
         active_promos = sum(
             1 for pr in promotions if pr.effective_status(today) == PromotionStatus.ACTIVE
         )
+        agenda_overdue = 0
+        agenda_today = 0
+        if self._agenda_repo is not None:
+            for item in self._agenda_repo.list_all():
+                urg = item.urgency_status(today)
+                if urg == AgendaUrgencyStatus.OVERDUE:
+                    agenda_overdue += 1
+                elif urg == AgendaUrgencyStatus.TODAY:
+                    agenda_today += 1
 
         active_sales = [
             o for o in sales if o.delivery_status != OrderDeliveryStatus.CANCELLED
@@ -166,6 +183,8 @@ class DashboardService:
             customers_count=len(customers),
             suppliers_count=len(suppliers),
             active_promotions_count=active_promos,
+            agenda_overdue_count=agenda_overdue,
+            agenda_today_count=agenda_today,
             recent_sales=[
                 DashboardRecentOrderDto(
                     id=o.id,

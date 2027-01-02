@@ -10,6 +10,7 @@ from app.application.services.account_service import AccountService
 from app.application.services.auth_service import AuthService
 from app.application.services.cash_service import CashService
 from app.application.services.catalog_service import CatalogService
+from app.application.services.commercial_service import CommercialService
 from app.application.services.dashboard_service import DashboardService
 from app.application.services.fiscal_service import FiscalService
 from app.application.services.logistics_service import LogisticsService
@@ -35,6 +36,10 @@ from app.infrastructure.repositories.sqlalchemy_catalog_repository import (
     SqlAlchemyCategoryRepository,
     SqlAlchemyProductRepository,
     SqlAlchemyStockMovementRepository,
+)
+from app.infrastructure.repositories.sqlalchemy_commercial_repository import (
+    SqlAlchemyAgendaItemRepository,
+    SqlAlchemyPriceListRepository,
 )
 from app.infrastructure.repositories.sqlalchemy_fiscal_repository import (
     SqlAlchemyFiscalProfileRepository,
@@ -146,6 +151,7 @@ def get_sales_service(session: DbSessionDep) -> SalesService:
         fiscal_repo=SqlAlchemyFiscalProfileRepository(session),
         arca_gateway=ArcaWsfeGateway(),
         settings_repo=SqlAlchemySystemSettingsRepository(session),
+        price_list_repo=SqlAlchemyPriceListRepository(session),
     )
 
 
@@ -225,6 +231,7 @@ def get_dashboard_service(session: DbSessionDep) -> DashboardService:
         cash_account_repo=SqlAlchemyCashAccountRepository(session),
         cash_movement_repo=SqlAlchemyCashMovementRepository(session),
         promotion_repo=SqlAlchemyPromotionRepository(session),
+        agenda_repo=SqlAlchemyAgendaItemRepository(session),
     )
 
 
@@ -265,3 +272,23 @@ def get_logistics_service(session: DbSessionDep) -> LogisticsService:
 
 
 LogisticsServiceDep = Annotated[LogisticsService, Depends(get_logistics_service)]
+
+
+def get_commercial_service(session: DbSessionDep) -> CommercialService:
+    """Construye CommercialService para Listas de Precios, Mostrador POS y Agenda (#60)."""
+    return CommercialService(
+        price_list_repo=SqlAlchemyPriceListRepository(session),
+        agenda_repo=SqlAlchemyAgendaItemRepository(session),
+        customer_repo=SqlAlchemyCustomerRepository(session),
+        supplier_repo=SqlAlchemySupplierRepository(session),
+        sale_order_repo=SqlAlchemySaleOrderRepository(session),
+        product_repo=SqlAlchemyProductRepository(session),
+        stock_movement_repo=SqlAlchemyStockMovementRepository(session),
+        cash_account_repo=SqlAlchemyCashAccountRepository(session),
+        cash_movement_repo=SqlAlchemyCashMovementRepository(session),
+        fiscal_repo=SqlAlchemyFiscalProfileRepository(session),
+        settings_repo=SqlAlchemySystemSettingsRepository(session),
+    )
+
+
+CommercialServiceDep = Annotated[CommercialService, Depends(get_commercial_service)]

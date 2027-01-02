@@ -54,6 +54,7 @@ class SqlAlchemyCustomerRepository:
             existing.tax_condition = (
                 customer.tax_condition.value if customer.tax_condition else None
             )
+            existing.price_list_id = customer.price_list_id
             model = existing
 
         self._session.commit()

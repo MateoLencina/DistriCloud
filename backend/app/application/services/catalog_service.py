@@ -15,6 +15,9 @@ from app.application.dtos.catalog_dto import (
     CreateProductDto,
     ImportProductsFileDto,
     ImportProductsResultDto,
+    MassPriceUpdatePreviewItemDto,
+    MassPriceUpdateRequestDto,
+    MassPriceUpdateResponseDto,
     ProductResponseDto,
     StockMovementResponseDto,
     UpdateProductDto,
@@ -29,8 +32,14 @@ from app.application.services.product_tabular_io import (
     write_csv_bytes,
     write_xlsx_bytes,
 )
-from app.domain.entities.catalog import Category, Product, StockMovement
-from app.domain.enums import StockMovementType
+from app.domain.entities.catalog import (
+    Category,
+    Product,
+    StockMovement,
+    quantize_money,
+    round_commercial_sale_price,
+)
+from app.domain.enums import MassPriceUpdateTarget, StockMovementType
 from app.domain.exceptions import (
     BusinessRuleViolationError,
     DuplicateEntityError,
@@ -422,6 +431,109 @@ class CatalogService:
         self._require_product(product_id)
         movements = self._stock_movement_repo.list_by_product(product_id)
         return [StockMovementResponseDto.from_entity(m) for m in movements]
+
+    def mass_update_prices(
+        self, dto: MassPriceUpdateRequestDto
+    ) -> MassPriceUpdateResponseDto:
+        """Aplica o previsualiza un ajuste porcentual masivo de precios/costos (#60)."""
+        pct = quantize_money(Decimal(dto.percentage))
+        if pct == Decimal("0.00"):
+            raise BusinessRuleViolationError(
+                "El porcentaje de actualización masiva debe ser distinto de 0%."
+            )
+
+        if dto.category_id is not None and self._category_repo.get_by_id(dto.category_id) is None:
+            raise NotFoundError("La categoría seleccionada para el ajuste masivo no existe.")
+
+        categories_map = {c.id: c.name for c in self._category_repo.list_all()}
+        if dto.product_ids:
+            unique_ids = list(dict.fromkeys(dto.product_ids))
+            candidates = self._product_repo.get_many_by_ids(unique_ids)
+            if dto.category_id is not None:
+                candidates = [p for p in candidates if p.category_id == dto.category_id]
+        else:
+            candidates = self._product_repo.list_all(category_id=dto.category_id)
+
+        candidates.sort(key=lambda p: (p.code.lower(), p.name.lower()))
+        multiplier = Decimal("1") + (pct / Decimal("100"))
+
+        preview_items: list[MassPriceUpdatePreviewItemDto] = []
+        updated_count = 0
+
+        for prod in candidates:
+            assert prod.sale_price is not None
+            prev_c1 = prod.cost_price_1
+            prev_c2 = prod.cost_price_2
+            prev_sale = prod.sale_price
+
+            new_c1 = prev_c1
+            new_c2 = prev_c2
+            new_sale = prev_sale
+
+            if dto.target == MassPriceUpdateTarget.SALE_PRICE:
+                raw_sale = max(Decimal("0.00"), quantize_money(prev_sale * multiplier))
+                new_sale = (
+                    round_commercial_sale_price(raw_sale)
+                    if dto.round_commercial
+                    else raw_sale
+                )
+            elif dto.target == MassPriceUpdateTarget.COST_1_AND_SALE:
+                new_c1 = max(Decimal("0.00"), quantize_money(prev_c1 * multiplier))
+                suggested = Product.calculate_suggested_sale_price(
+                    new_c1, prod.margin_percent
+                )
+                new_sale = (
+                    round_commercial_sale_price(suggested)
+                    if dto.round_commercial
+                    else suggested
+                )
+            elif dto.target == MassPriceUpdateTarget.COST_2:
+                if prev_c2 is not None:
+                    new_c2 = max(Decimal("0.00"), quantize_money(prev_c2 * multiplier))
+
+            changed = (
+                new_c1 != prev_c1 or new_c2 != prev_c2 or new_sale != prev_sale
+            )
+            if changed:
+                updated_count += 1
+                if not dto.dry_run:
+                    prod.cost_price_1 = new_c1
+                    prod.cost_price_2 = new_c2
+                    prod.sale_price = new_sale
+                    self._product_repo.save(prod, commit=False)
+
+            cat_label = (
+                categories_map.get(prod.category_id, UNCATEGORIZED_LABEL)
+                if prod.category_id
+                else UNCATEGORIZED_LABEL
+            )
+            preview_items.append(
+                MassPriceUpdatePreviewItemDto(
+                    product_id=prod.id,
+                    product_code=prod.code,
+                    product_name=prod.name,
+                    category_name=cat_label,
+                    previous_cost_1=prev_c1,
+                    new_cost_1=new_c1,
+                    previous_cost_2=prev_c2,
+                    new_cost_2=new_c2,
+                    previous_sale_price=prev_sale,
+                    new_sale_price=new_sale,
+                )
+            )
+
+        if not dto.dry_run and updated_count > 0:
+            self._product_repo.commit()
+
+        return MassPriceUpdateResponseDto(
+            dry_run=dto.dry_run,
+            target=dto.target,
+            percentage=pct,
+            round_commercial=dto.round_commercial,
+            matched_count=len(candidates),
+            updated_count=updated_count,
+            items=preview_items,
+        )
 
     def _resolve_product_code(self, raw_code: str | None) -> str:
         cleaned = (raw_code or "").strip().upper()

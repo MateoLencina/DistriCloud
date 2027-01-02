@@ -24,6 +24,7 @@ class CreateCustomerDto(BaseModel):
     email: str | None = Field(default=None, max_length=255)
     tax_id: str | None = Field(default=None, max_length=20)
     tax_condition: TaxCondition | None = None
+    price_list_id: UUID | None = None
 
 
 class UpdateCustomerDto(BaseModel):
@@ -34,6 +35,7 @@ class UpdateCustomerDto(BaseModel):
     email: str | None = Field(default=None, max_length=255)
     tax_id: str | None = Field(default=None, max_length=20)
     tax_condition: TaxCondition | None = None
+    price_list_id: UUID | None = None
 
 
 class CustomerResponseDto(BaseModel):
@@ -45,12 +47,17 @@ class CustomerResponseDto(BaseModel):
     email: str | None
     tax_id: str | None
     tax_condition: TaxCondition | None
+    price_list_id: UUID | None = None
+    price_list_name: str | None = None
     pending_balance: Decimal
     created_at: datetime
 
     @classmethod
     def from_entity(
-        cls, customer: Customer, pending_balance: Decimal = Decimal("0.00")
+        cls,
+        customer: Customer,
+        pending_balance: Decimal = Decimal("0.00"),
+        price_list_name: str | None = None,
     ) -> "CustomerResponseDto":
         return cls(
             id=customer.id,
@@ -61,6 +68,8 @@ class CustomerResponseDto(BaseModel):
             email=customer.email,
             tax_id=customer.tax_id,
             tax_condition=customer.tax_condition,
+            price_list_id=customer.price_list_id,
+            price_list_name=price_list_name,
             pending_balance=pending_balance,
             created_at=customer.created_at,
         )

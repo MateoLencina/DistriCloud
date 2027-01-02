@@ -32,6 +32,7 @@ class Customer:
     email: str | None = None
     tax_id: str | None = None
     tax_condition: TaxCondition | None = None
+    price_list_id: UUID | None = None
     id: UUID = field(default_factory=uuid4)
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
@@ -44,6 +45,7 @@ class Customer:
             self.tax_id,
             self.tax_condition,
             self.city,
+            self.price_list_id,
         )
 
     def update_details(
@@ -55,8 +57,18 @@ class Customer:
         tax_id: str | None = None,
         tax_condition: TaxCondition | None = None,
         city: str | None = None,
+        price_list_id: UUID | None = None,
     ) -> None:
-        self._apply_and_validate(name, address, phone, email, tax_id, tax_condition, city)
+        self._apply_and_validate(
+            name,
+            address,
+            phone,
+            email,
+            tax_id,
+            tax_condition,
+            city,
+            price_list_id,
+        )
 
     def _apply_and_validate(
         self,
@@ -67,6 +79,7 @@ class Customer:
         tax_id: str | None = None,
         tax_condition: TaxCondition | None = None,
         city: str | None = None,
+        price_list_id: UUID | None = None,
     ) -> None:
         clean_name = name.strip()
         if len(clean_name) < 2:
@@ -89,6 +102,7 @@ class Customer:
         self.email = clean_email
         self.tax_id = clean_tax_id
         self.tax_condition = tax_condition
+        self.price_list_id = price_list_id
 
 
 @dataclass
