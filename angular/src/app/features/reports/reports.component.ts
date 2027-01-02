@@ -201,8 +201,8 @@ export class ReportsComponent implements OnInit {
     if (s.potential_margin_percent !== undefined) {
       return this.formatPct(Number(s.potential_margin_percent));
     }
-    const cost = Number(s.valuation_at_cost);
-    return cost > 0 ? this.formatPct((Number(s.potential_gross_profit) / cost) * 100) : '0';
+    const saleVal = Number(s.valuation_at_sale_price);
+    return saleVal > 0 ? this.formatPct((Number(s.potential_gross_profit) / saleVal) * 100) : '0';
   }
 
   productMarginPct(item: ProductRankingItem): number {
@@ -211,8 +211,7 @@ export class ReportsComponent implements OnInit {
     }
     const rev = Number(item.net_revenue);
     const prof = Number(item.estimated_gross_profit);
-    const cost = rev - prof;
-    return cost > 0 ? Math.round(((prof / cost) * 100 + Number.EPSILON) * 10) / 10 : 0;
+    return rev > 0 ? Math.round(((prof / rev) * 100 + Number.EPSILON) * 10) / 10 : 0;
   }
 
   formatPct(val: number): string {

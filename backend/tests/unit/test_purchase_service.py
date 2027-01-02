@@ -185,8 +185,8 @@ def test_purchase_order_lifecycle_updates_cost_adds_stock_on_delivery_and_debits
     assert updated_prod is not None
     assert updated_prod.current_stock == 10
     assert updated_prod.cost_price_1 == Decimal("600.00")
-    # Sugerido $600 * 1.30 = $780 (entre $65 y $99) -> redondea comercialmente a $800.00 (#54)
-    assert updated_prod.sale_price == Decimal("800.00")
+    # Sugerido s/venta: $600 / 0.70 = $857.14 (~$857) -> redondea a $850.00 (#54, #62)
+    assert updated_prod.sale_price == Decimal("850.00")
 
     # 2. Pago parcial por adelantado de $5.000 desde Caja (Efectivo)
     after_partial = service.register_order_payment(
@@ -354,7 +354,7 @@ def test_purchase_updates_cost_1_or_cost_2_using_discounted_net_unit_cost() -> N
     )
 
     # 1. Factura proveedor principal: $1000 con 15% dto. línea ($850) y 10% dto. global -> $765.00
-    # Con recálculo de venta: $765 * 1.30 = $994.50 (~$995, entre $65 y $99) -> redondea a $1000.00
+    # Con recálculo s/venta (30%): $765 / 0.70 = $1092.86 (~$1093) -> redondea a $1100.00
     service.create_purchase_order(
         CreatePurchaseOrderDto(
             supplier_id=sup_main.id,
@@ -376,7 +376,7 @@ def test_purchase_updates_cost_1_or_cost_2_using_discounted_net_unit_cost() -> N
     assert after_main is not None
     assert after_main.cost_price_1 == Decimal("765.00")
     assert after_main.cost_price_2 is None
-    assert after_main.sale_price == Decimal("1000.00")
+    assert after_main.sale_price == Decimal("1100.00")
 
     # 2. Factura proveedor secundario: $900 con 20% dto. línea -> $720.00 impacta en Costo 2
     service.create_purchase_order(
@@ -399,4 +399,4 @@ def test_purchase_updates_cost_1_or_cost_2_using_discounted_net_unit_cost() -> N
     assert after_sec is not None
     assert after_sec.cost_price_1 == Decimal("765.00")
     assert after_sec.cost_price_2 == Decimal("720.00")
-    assert after_sec.sale_price == Decimal("1000.00")
+    assert after_sec.sale_price == Decimal("1100.00")

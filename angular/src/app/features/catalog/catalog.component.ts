@@ -12,7 +12,9 @@ import {
   MassPriceUpdateResponse,
   MassPriceUpdateTarget,
   Product,
+  ProductExportField,
   StockMovement,
+  calculateMarginOnSale,
   calculateSuggestedSalePrice,
 } from '../../core/catalog/catalog.models';
 import { SettingsApiService } from '../../core/settings/settings-api.service';
@@ -159,6 +161,34 @@ export class CatalogComponent implements OnInit {
 
   readonly showCategoryForm = signal(false);
   newCategoryName = '';
+  newCategoryParentId = '';
+
+  // Panel de exportación eligiendo campos (#62)
+  readonly showExportPanel = signal(false);
+  readonly exportFieldOptions: { key: ProductExportField; label: string }[] = [
+    { key: 'code', label: 'Código / ID' },
+    { key: 'name', label: 'Nombre del producto' },
+    { key: 'full_category', label: 'Categoría completa (Padre / Subcat.)' },
+    { key: 'category', label: 'Categoría principal' },
+    { key: 'subcategory', label: 'Subcategoría' },
+    { key: 'current_stock', label: 'Cantidad / Stock disponible' },
+    { key: 'cost_price_1', label: 'Costo 1' },
+    { key: 'cost_price_2', label: 'Costo 2 (Comparativo)' },
+    { key: 'margin_percent', label: 'Margen % (s/Venta)' },
+    { key: 'sale_price', label: 'Precio de Venta' },
+    { key: 'vat_rate', label: 'IVA %' },
+  ];
+  readonly selectedExportFields = signal<ProductExportField[]>([
+    'code',
+    'name',
+    'full_category',
+    'current_stock',
+    'cost_price_1',
+    'cost_price_2',
+    'margin_percent',
+    'sale_price',
+    'vat_rate',
+  ]);
 
   readonly showProductForm = signal(false);
   readonly editingProductId = signal<string | null>(null);
@@ -589,10 +619,16 @@ export class CatalogComponent implements OnInit {
   }
 
   onExportCatalog(format: 'xlsx' | 'csv'): void {
+    const fields = this.selectedExportFields();
+    if (fields.length === 0) {
+      this.setFeedback('Seleccioná al menos un campo para exportar.', true);
+      return;
+    }
     this.catalogApi
       .exportProducts(format, {
         categoryId: this.selectedCategoryFilter || undefined,
         search: this.searchTerm || undefined,
+        fields,
       })
       .subscribe({
         next: (blob) => {
@@ -607,22 +643,69 @@ export class CatalogComponent implements OnInit {
       });
   }
 
+  isExportFieldSelected(field: ProductExportField): boolean {
+    return this.selectedExportFields().includes(field);
+  }
+
+  toggleExportField(field: ProductExportField): void {
+    this.selectedExportFields.update((curr) => {
+      if (curr.includes(field)) {
+        return curr.filter((f) => f !== field);
+      }
+      const ordered = this.exportFieldOptions.map((o) => o.key);
+      const nextSet = new Set<ProductExportField>([...curr, field]);
+      return ordered.filter((k) => nextSet.has(k));
+    });
+  }
+
+  applyExportFieldsPreset(preset: 'ALL' | 'CUSTOMER_LIST' | 'STOCK_ONLY'): void {
+    if (preset === 'CUSTOMER_LIST') {
+      this.selectedExportFields.set(['code', 'name', 'full_category', 'sale_price']);
+      return;
+    }
+    if (preset === 'STOCK_ONLY') {
+      this.selectedExportFields.set(['code', 'name', 'full_category', 'current_stock']);
+      return;
+    }
+    this.selectedExportFields.set([
+      'code',
+      'name',
+      'full_category',
+      'current_stock',
+      'cost_price_1',
+      'cost_price_2',
+      'margin_percent',
+      'sale_price',
+      'vat_rate',
+    ]);
+  }
+
+  categoryLabel(cat: Category): string {
+    return cat.full_name || cat.name;
+  }
+
   onCreateCategory(): void {
     const clean = this.newCategoryName.trim();
     if (clean.length < 2) {
       return;
     }
-    this.catalogApi.createCategory({ name: clean }).subscribe({
-      next: (created) => {
-        this.categories.update((prev) =>
-          [...prev, created].sort((a, b) => a.name.localeCompare(b.name)),
-        );
-        this.productForm.controls.category_id.setValue(created.id);
-        this.newCategoryName = '';
-        this.showCategoryForm.set(false);
-        this.setFeedback(`Categoría '${created.name}' creada.`, false);
-      },
-      error: (err: unknown) => {
+    this.catalogApi
+      .createCategory({
+        name: clean,
+        parent_id: this.newCategoryParentId || null,
+      })
+      .subscribe({
+        next: (created) => {
+          this.catalogApi.listCategories().subscribe({
+            next: (cats) => this.categories.set(cats),
+          });
+          this.productForm.controls.category_id.setValue(created.id);
+          this.newCategoryName = '';
+          this.newCategoryParentId = '';
+          this.showCategoryForm.set(false);
+          this.setFeedback(`Categoría '${this.categoryLabel(created)}' creada.`, false);
+        },
+        error: (err: unknown) => {
         const msg =
           err instanceof HttpErrorResponse && err.status === 409
             ? 'Ya existe una categoría con ese nombre.'
@@ -709,12 +792,21 @@ export class CatalogComponent implements OnInit {
 
   onPricingInputsChanged(): void {
     const cost1 = Number(this.productForm.controls.cost_price_1.value ?? 0);
-    const margin = Number(this.productForm.controls.margin_percent.value ?? 0);
+    const margin = Math.min(99.9, Math.max(0, Number(this.productForm.controls.margin_percent.value ?? 0)));
     const rawSuggested = calculateSuggestedSalePrice(cost1, margin);
     const step = this.settingsApi.cachedSettings()?.price_rounding_step ?? 1;
     const suggested = applyPriceRounding(rawSuggested, step);
     this.suggestedPrice.set(suggested);
     this.productForm.controls.sale_price.setValue(suggested);
+  }
+
+  onSalePriceManualChanged(): void {
+    const cost1 = Number(this.productForm.controls.cost_price_1.value ?? 0);
+    const sale = Number(this.productForm.controls.sale_price.value ?? 0);
+    if (sale > 0) {
+      const marginOnSale = Math.max(0, Math.min(99.99, calculateMarginOnSale(cost1, sale)));
+      this.productForm.controls.margin_percent.setValue(marginOnSale, { emitEvent: false });
+    }
   }
 
   applySuggestedPrice(): void {

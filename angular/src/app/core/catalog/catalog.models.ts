@@ -1,12 +1,29 @@
 export interface Category {
   id: string;
   name: string;
+  parent_id?: string | null;
+  parent_name?: string | null;
+  full_name?: string;
   created_at: string;
 }
 
 export interface CreateCategoryRequest {
   name: string;
+  parent_id?: string | null;
 }
+
+export type ProductExportField =
+  | 'code'
+  | 'name'
+  | 'full_category'
+  | 'category'
+  | 'subcategory'
+  | 'current_stock'
+  | 'cost_price_1'
+  | 'cost_price_2'
+  | 'margin_percent'
+  | 'sale_price'
+  | 'vat_rate';
 
 export interface Product {
   id: string;
@@ -125,6 +142,23 @@ export interface MassPriceUpdateResponse {
 export function calculateSuggestedSalePrice(costPrice1: number, marginPercent: number): number {
   const safeCost = Number.isFinite(costPrice1) && costPrice1 >= 0 ? costPrice1 : 0;
   const safeMargin = Number.isFinite(marginPercent) && marginPercent >= 0 ? marginPercent : 0;
-  const raw = safeCost * (1 + safeMargin / 100);
+  if (safeMargin >= 100) {
+    return safeCost;
+  }
+  const divisor = 1 - safeMargin / 100;
+  if (divisor <= 0) {
+    return safeCost;
+  }
+  const raw = safeCost / divisor;
+  return Math.round((raw + Number.EPSILON) * 100) / 100;
+}
+
+export function calculateMarginOnSale(costPrice1: number, salePrice: number): number {
+  const safeSale = Number.isFinite(salePrice) && salePrice > 0 ? salePrice : 0;
+  if (safeSale <= 0) {
+    return 0;
+  }
+  const safeCost = Number.isFinite(costPrice1) && costPrice1 >= 0 ? costPrice1 : 0;
+  const raw = ((safeSale - safeCost) / safeSale) * 100;
   return Math.round((raw + Number.EPSILON) * 100) / 100;
 }

@@ -153,11 +153,24 @@
                 <button
                   type="button"
                   class="preset-card-btn"
+                  [class.selected]="invoiceDesign().template_preset === 'MINIMAL_PAPER'"
+                  (click)="applyInvoicePreset('MINIMAL_PAPER')"
+                >
+                  <strong>1) Minimalista / Ahorro de Papel</strong>
+                  <span>
+                    Solo N° de pedido, fecha, cliente, detalle de productos y total (sin marcas ni
+                    recuadros extra).
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  class="preset-card-btn"
                   [class.selected]="invoiceDesign().template_preset === 'CLASSIC_ODOO'"
                   (click)="applyInvoicePreset('CLASSIC_ODOO')"
                 >
-                  <strong>1) Clásico / Estilo Odoo</strong>
-                  <span>Limpio, corporativo y con encabezado estructurado en A4.</span>
+                  <strong>2) Clásico / Corporativo</strong>
+                  <span>Encabezado completo con datos del emisor y letra en A4.</span>
                 </button>
 
                 <button

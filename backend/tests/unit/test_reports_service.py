@@ -190,17 +190,17 @@ def test_management_report_computes_net_profit_receivables_cash_stock_and_rankin
     assert report.cash_flow.period_outflows == Decimal("1200.00")
     assert report.cash_flow.total_cash_balance == Decimal("2800.00")
 
-    # RF-17: Quedan 10 u. de Alfajor (valuado a costo $6000, venta $10000) y Chicle en alerta (-2)
+    # RF-17: Quedan 10 u. de Alfajor (costo $6000, venta $10000) -> Margen s/venta = 40.00%
     assert report.stock_valuation.total_positive_units == 10
     assert report.stock_valuation.valuation_at_cost == Decimal("6000.00")
     assert report.stock_valuation.valuation_at_sale_price == Decimal("10000.00")
-    assert report.stock_valuation.potential_margin_percent == Decimal("66.67")
+    assert report.stock_valuation.potential_margin_percent == Decimal("40.00")
     assert len(report.stock_valuation.attention_products) == 1
     assert report.stock_valuation.attention_products[0].alert_type == "NEGATIVE_RECOUNT"
 
-    # RF-18: Rankings
+    # RF-18: Rankings (Margen s/venta = 4000 / 10000 = 40.00%)
     assert report.rankings.top_products[0].units_sold == 10
-    assert report.rankings.top_products[0].profit_margin_percent == Decimal("66.67")
+    assert report.rankings.top_products[0].profit_margin_percent == Decimal("40.00")
     assert report.rankings.top_customers[0].customer_name == "Kiosco Centro"
 
     with pytest.raises(BusinessRuleViolationError):

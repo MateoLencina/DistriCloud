@@ -10,6 +10,19 @@
     </div>
 
     <div class="header-actions">
+      <button
+        type="button"
+        class="btn-secondary"
+        (click)="showContactsImportPanel.set(!showContactsImportPanel())"
+      >
+        Importar Contactos
+      </button>
+      <button type="button" class="btn-secondary" (click)="exportContacts('xlsx')">
+        Exportar Excel
+      </button>
+      <button type="button" class="btn-secondary" (click)="exportContacts('csv')">
+        Exportar CSV
+      </button>
       <button type="button" class="btn-secondary" (click)="toggleCreditNotesHistory()">
         {{ showCreditNotesPanel() ? 'Ocultar Notas de Crédito' : 'Notas de Crédito (' + overview().credit_notes_count + ')' }}
       </button>
@@ -24,6 +37,44 @@
       <span>{{ msg.text }}</span>
       <button type="button" class="btn-link" (click)="feedback.set(null)">✕</button>
     </div>
+  }
+
+  @if (showContactsImportPanel()) {
+    <section class="panel-card no-print">
+      <div class="stmt-toolbar">
+        <strong>Importar Contactos (Clientes y Proveedores · .xlsx / .csv)</strong>
+        <button type="button" class="btn-mini" (click)="showContactsImportPanel.set(false)">
+          Cerrar
+        </button>
+      </div>
+      <p style="font-size: 0.83rem; color: var(--dc-muted); margin: 0.45rem 0">
+        Si tu Excel o CSV incluye una columna <strong>Tipo</strong> (<code>Cliente</code> o
+        <code>Proveedor</code>), cada fila se clasifica sola. Si el archivo no trae esa columna, se
+        usará el tipo predeterminado que elijas abajo.
+      </p>
+      <div class="inline-controls">
+        <input type="file" accept=".xlsx,.csv,.txt" (change)="onContactsFileSelected($event)" />
+        <label style="font-size: 0.82rem; font-weight: 600">
+          Si no indica Tipo:
+          <select [(ngModel)]="defaultImportPartyType">
+            <option value="CUSTOMER">Importar como Clientes</option>
+            <option value="SUPPLIER">Importar como Proveedores</option>
+          </select>
+        </label>
+        <label style="font-size: 0.82rem; display: inline-flex; align-items: center; gap: 0.3rem">
+          <input type="checkbox" [(ngModel)]="updateExistingContactsOnImport" />
+          Actualizar si ya existe
+        </label>
+        <button
+          type="button"
+          class="btn-primary"
+          [disabled]="!selectedContactsFile || isImportingContacts()"
+          (click)="submitContactsImport()"
+        >
+          {{ isImportingContacts() ? 'Importando...' : 'Procesar archivo' }}
+        </button>
+      </div>
+    </section>
   }
 
   <section class="kpi-strip no-print" aria-label="Saldos consolidados de cuentas corrientes">

@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, Numeric, String, Uuid
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.domain.entities.sales import Customer, SaleOrder, SaleOrderLine
@@ -168,12 +168,14 @@ class SaleOrderLineModel(Base):
         index=True,
         nullable=False,
     )
-    product_id: Mapped[UUID] = mapped_column(
+    product_id: Mapped[UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("products.id", ondelete="RESTRICT"),
         index=True,
-        nullable=False,
+        nullable=True,
     )
+    description: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    is_promo_line: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     discount_percent: Mapped[Decimal] = mapped_column(
@@ -197,4 +199,6 @@ class SaleOrderLineModel(Base):
             discount_percent=Decimal(self.discount_percent),
             unit_cost_snapshot=Decimal(self.unit_cost_snapshot),
             vat_rate=Decimal(self.vat_rate),
+            description=self.description,
+            is_promo_line=self.is_promo_line,
         )

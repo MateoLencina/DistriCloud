@@ -1491,3 +1491,109 @@ tfoot.erp-table-foot td {
   border: 1px solid var(--dc-border);
   border-radius: var(--dc-radius-sm);
 }
+
+/* Plantilla Minimalista de Factura / Pedido para ahorro de papel (#62) */
+.invoice-sheet.preset-minimal {
+  border-top: none !important;
+  padding: 1.25rem 1.5rem !important;
+}
+
+.minimal-inv-head {
+  margin-bottom: 0.85rem;
+}
+
+.minimal-inv-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.minimal-inv-title {
+  margin: 0 0 0.6rem;
+  font-size: 1.45rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.minimal-inv-meta-grid {
+  display: grid;
+  grid-template-columns: minmax(150px, 210px) 1fr;
+  gap: 1.5rem;
+  font-size: 0.88rem;
+}
+
+.minimal-meta-label {
+  display: block;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 0.12rem;
+}
+
+.minimal-meta-val {
+  display: block;
+  color: #1e293b;
+}
+
+.minimal-inv-table {
+  margin: 0.75rem 0 0.45rem !important;
+}
+
+.minimal-inv-table thead th {
+  border-top: 1.5px solid var(--inv-accent, #5c3d59) !important;
+  border-bottom: 1px solid #cbd5e1 !important;
+  background: transparent !important;
+  color: #475569 !important;
+  font-weight: 700 !important;
+  font-size: 0.82rem !important;
+  text-transform: none !important;
+  padding: 0.42rem 0.35rem !important;
+}
+
+.minimal-inv-table tbody td {
+  border-bottom: 1px solid #e2e8f0 !important;
+  padding: 0.38rem 0.35rem !important;
+  font-size: 0.88rem !important;
+  color: #0f172a !important;
+}
+
+.minimal-inv-totals {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin-top: 0.25rem;
+}
+
+.minimal-tot-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.75rem;
+  min-width: 210px;
+  padding: 0.28rem 0.35rem;
+  font-size: 0.92rem;
+  color: #0f172a;
+}
+
+.minimal-grand-total {
+  border-bottom: 1.5px solid #64748b;
+  font-size: 0.98rem;
+}
+
+@media print {
+  .invoice-sheet.preset-minimal {
+    border: none !important;
+    padding: 0.3rem 0.4rem !important;
+  }
+}
+
+/* Paneles de exportación selectiva y líneas promocionales (#62) */
+.export-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 0.45rem;
+  margin: 0.65rem 0;
+}
+
+.promo-order-row td {
+  background: rgba(16, 185, 129, 0.06);
+}

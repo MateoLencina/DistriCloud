@@ -44,6 +44,22 @@ export interface OpenOrderLinePreview {
   unit_amount: string;
 }
 
+export interface ImportContactsFileRequest {
+  filename: string;
+  content_base64: string;
+  default_party_type: PartyKind;
+  update_existing: boolean;
+}
+
+export interface ImportContactsResult {
+  customers_created: number;
+  customers_updated: number;
+  suppliers_created: number;
+  suppliers_updated: number;
+  skipped_count: number;
+  warnings: string[];
+}
+
 export interface OpenOrderBalance {
   order_id: string;
   order_number: string;

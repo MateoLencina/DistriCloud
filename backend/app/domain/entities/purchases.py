@@ -313,3 +313,14 @@ class PurchaseOrder:
             )
         self.paid_amount = quantize_money(self.paid_amount + clean_amount)
         return self.paid_amount
+
+    def revert_payment(self, amount: Decimal) -> Decimal:
+        """Revierte un pago eliminado de Cajas reabriendo el saldo pendiente del pedido (#62)."""
+        clean_amount = quantize_money(Decimal(amount))
+        if clean_amount <= Decimal("0.00"):
+            return self.paid_amount
+        self.paid_amount = max(
+            Decimal("0.00"),
+            quantize_money(self.paid_amount - clean_amount),
+        )
+        return self.paid_amount

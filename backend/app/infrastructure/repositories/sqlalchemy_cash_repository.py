@@ -133,6 +133,10 @@ class SqlAlchemyCashMovementRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
+    def get_by_id(self, movement_id: UUID) -> CashMovement | None:
+        model = self._session.get(CashMovementModel, movement_id)
+        return model.to_entity() if model is not None else None
+
     def list_all(
         self,
         cash_account_id: UUID | None = None,
@@ -155,3 +159,12 @@ class SqlAlchemyCashMovementRepository:
         else:
             self._session.flush()
         return model.to_entity()
+
+    def delete(self, movement_id: UUID, commit: bool = True) -> None:
+        self._session.execute(
+            delete(CashMovementModel).where(CashMovementModel.id == movement_id)
+        )
+        if commit:
+            self._session.commit()
+        else:
+            self._session.flush()

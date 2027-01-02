@@ -42,9 +42,11 @@ export interface ImportPartiesResult {
 
 export interface SaleOrderLine {
   id: string;
-  product_id: string;
+  product_id: string | null;
   product_code: string;
   product_name: string;
+  description?: string | null;
+  is_promo_line?: boolean;
   quantity: number;
   unit_price: string;
   discount_percent: string;
@@ -74,6 +76,7 @@ export interface SaleOrder {
   net_amount?: string;
   vat_amount?: string;
   total_amount: string;
+  margin_percent?: string;
   paid_amount: string;
   remaining_amount: string;
   notes: string | null;
@@ -84,10 +87,12 @@ export interface SaleOrder {
 }
 
 export interface CreateSaleOrderLineRequest {
-  product_id: string;
+  product_id: string | null;
   quantity: number;
   unit_price: number;
   discount_percent: number;
+  description?: string | null;
+  is_promo_line?: boolean;
 }
 
 export interface CreateSaleOrderRequest {

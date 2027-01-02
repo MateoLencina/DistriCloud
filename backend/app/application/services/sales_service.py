@@ -72,9 +72,12 @@ def _matches_sale_search(
     if order.notes and needle in order.notes.lower():
         return True
     for line in order.lines:
-        code, name = products_info.get(line.product_id, ("", ""))
-        if needle in code.lower() or needle in name.lower():
+        if line.is_promo_line and line.description and needle in line.description.lower():
             return True
+        if line.product_id is not None:
+            code, name = products_info.get(line.product_id, ("", ""))
+            if needle in code.lower() or needle in name.lower():
+                return True
     return False
 
 
@@ -332,6 +335,21 @@ class SalesService:
         order_lines: list[SaleOrderLine] = []
 
         for line_dto in dto.lines:
+            if line_dto.is_promo_line:
+                order_lines.append(
+                    SaleOrderLine(
+                        product_id=None,
+                        quantity=line_dto.quantity,
+                        unit_price=line_dto.unit_price,
+                        description=line_dto.description,
+                        is_promo_line=True,
+                    )
+                )
+                continue
+            if line_dto.product_id is None:
+                raise BusinessRuleViolationError(
+                    "Cada línea de producto debe indicar un producto válido."
+                )
             product = self._require_product(line_dto.product_id)
             products_info[product.id] = (product.code, product.name)
             order_lines.append(
@@ -342,6 +360,7 @@ class SalesService:
                     discount_percent=line_dto.discount_percent,
                     unit_cost_snapshot=product.cost_price_1,
                     vat_rate=product.vat_rate,
+                    description=line_dto.description,
                 )
             )
 
@@ -380,6 +399,21 @@ class SalesService:
         products_info: dict[UUID, tuple[str, str]] = {}
         order_lines: list[SaleOrderLine] = []
         for line_dto in dto.lines:
+            if line_dto.is_promo_line:
+                order_lines.append(
+                    SaleOrderLine(
+                        product_id=None,
+                        quantity=line_dto.quantity,
+                        unit_price=line_dto.unit_price,
+                        description=line_dto.description,
+                        is_promo_line=True,
+                    )
+                )
+                continue
+            if line_dto.product_id is None:
+                raise BusinessRuleViolationError(
+                    "Cada línea de producto debe indicar un producto válido."
+                )
             product = self._require_product(line_dto.product_id)
             products_info[product.id] = (product.code, product.name)
             order_lines.append(
@@ -390,6 +424,7 @@ class SalesService:
                     discount_percent=line_dto.discount_percent,
                     unit_cost_snapshot=product.cost_price_1,
                     vat_rate=product.vat_rate,
+                    description=line_dto.description,
                 )
             )
 
@@ -435,6 +470,8 @@ class SalesService:
 
         loaded_products: dict[UUID, Product] = {}
         for line in order.lines:
+            if line.is_promo_line or line.product_id is None:
+                continue
             product = loaded_products.get(line.product_id) or self._require_product(
                 line.product_id
             )
@@ -610,6 +647,8 @@ class SalesService:
             cust_name = customers_map.get(order.customer_id, "Cliente")
             order.mark_delivered()
             for line in order.lines:
+                if line.is_promo_line or line.product_id is None:
+                    continue
                 product = loaded_products.get(line.product_id) or self._require_product(
                     line.product_id
                 )
@@ -837,6 +876,8 @@ class SalesService:
     ) -> SaleOrderResponseDto:
         products_info: dict[UUID, tuple[str, str]] = {}
         for line in order.lines:
+            if line.product_id is None:
+                continue
             prod = self._product_repo.get_by_id(line.product_id)
             if prod is not None:
                 products_info[prod.id] = (prod.code, prod.name)

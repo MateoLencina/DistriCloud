@@ -62,7 +62,8 @@ describe('PurchasesComponent', () => {
     expect(component.draftLines()[0].unit_cost).toBe(700);
     component.updateLineField(0, 'quantity', 10);
     expect(component.draftTotal()).toBe(7000);
-    expect(component.draftMarginPercent()).toBe(28.6);
+    // Margen sobre Precio de Venta: (9000 - 7000) / 9000 = 22.2%
+    expect(component.draftMarginPercent()).toBe(22.2);
 
     // Verificar cálculo de costo unitario neto con descuento y selección de Costo 2 (#56)
     component.updateLineField(0, 'discount_percent', 10);
@@ -73,7 +74,7 @@ describe('PurchasesComponent', () => {
     fixture.detectChanges();
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('.order-footer')?.textContent,
-    ).toContain('Margen 28.6%');
+    ).toContain('Margen 22.2%');
 
     component.onSubmitOrder('DRAFT');
     const createReq = httpMock.expectOne('http://localhost:8000/api/v1/purchase-orders');

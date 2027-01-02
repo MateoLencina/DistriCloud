@@ -25,11 +25,12 @@
       >
         Importar
       </button>
-      <button type="button" class="btn-secondary" (click)="onExportCatalog('xlsx')">
-        Exportar Excel
-      </button>
-      <button type="button" class="btn-secondary" (click)="onExportCatalog('csv')">
-        Exportar CSV
+      <button
+        type="button"
+        class="btn-secondary"
+        (click)="showExportPanel.set(!showExportPanel())"
+      >
+        Exportar ({{ selectedExportFields().length }} campos)
       </button>
       <button
         type="button"
@@ -84,7 +85,7 @@
           <select [(ngModel)]="massPriceCategoryId" aria-label="Categoría objetivo">
             <option value="">Elegir categoría...</option>
             @for (cat of categories(); track cat.id) {
-              <option [value]="cat.id">{{ cat.name }}</option>
+              <option [value]="cat.id">{{ categoryLabel(cat) }}</option>
             }
           </select>
         }
@@ -307,16 +308,93 @@
     </section>
   }
 
+  @if (showExportPanel()) {
+    <section class="panel-card">
+      <div class="panel-header">
+        <h2>Exportar Lista de Productos (Elegí los campos a incluir)</h2>
+        <button type="button" class="btn-close" (click)="showExportPanel.set(false)">
+          Cerrar
+        </button>
+      </div>
+      <div class="inline-form">
+        <button
+          type="button"
+          class="btn-mini"
+          (click)="applyExportFieldsPreset('ALL')"
+        >
+          Marcar todos
+        </button>
+        <button
+          type="button"
+          class="btn-mini"
+          (click)="applyExportFieldsPreset('CUSTOMER_LIST')"
+        >
+          Lista para Clientes (Código, Nombre, Categoría y Precio)
+        </button>
+        <button
+          type="button"
+          class="btn-mini"
+          (click)="applyExportFieldsPreset('STOCK_ONLY')"
+        >
+          Planilla de Stock (Código, Nombre, Categoría y Stock)
+        </button>
+      </div>
+
+      <div class="export-fields-grid">
+        @for (opt of exportFieldOptions; track opt.key) {
+          <label class="import-check">
+            <input
+              type="checkbox"
+              [checked]="isExportFieldSelected(opt.key)"
+              (change)="toggleExportField(opt.key)"
+            />
+            {{ opt.label }}
+          </label>
+        }
+      </div>
+
+      <div class="inline-form">
+        <button
+          type="button"
+          class="btn-primary"
+          [disabled]="selectedExportFields().length === 0"
+          (click)="onExportCatalog('xlsx')"
+        >
+          Descargar Excel (.xlsx)
+        </button>
+        <button
+          type="button"
+          class="btn-secondary"
+          [disabled]="selectedExportFields().length === 0"
+          (click)="onExportCatalog('csv')"
+        >
+          Descargar CSV (.csv)
+        </button>
+      </div>
+    </section>
+  }
+
   @if (showCategoryForm()) {
     <section class="panel-card compact-card">
       <form class="inline-form" (ngSubmit)="onCreateCategory()">
-        <label for="newCat">Nombre de nueva categoría:</label>
+        <label for="newCatParent">Dentro de (opcional para subcategoría):</label>
+        <select
+          id="newCatParent"
+          [(ngModel)]="newCategoryParentId"
+          name="newCategoryParentId"
+        >
+          <option value="">Categoría principal (Raíz)</option>
+          @for (cat of categories(); track cat.id) {
+            <option [value]="cat.id">{{ categoryLabel(cat) }}</option>
+          }
+        </select>
+        <label for="newCat">Nombre:</label>
         <input
           id="newCat"
           type="text"
           [(ngModel)]="newCategoryName"
           name="newCategoryName"
-          placeholder="Ej. Golosinas, Bebidas, Snacks..."
+          placeholder="Ej. Perfumería, Filos, Higiene femenina, Medicina..."
         />
         <button type="submit" class="btn-primary" [disabled]="newCategoryName.trim().length < 2">
           Guardar categoría
@@ -330,11 +408,11 @@
         <div class="category-chips-row">
           @for (cat of categories(); track cat.id) {
             <span class="category-chip">
-              <span>{{ cat.name }}</span>
+              <span>{{ categoryLabel(cat) }}</span>
               <button
                 type="button"
                 class="chip-del-btn"
-                [title]="'Eliminar categoría ' + cat.name"
+                [title]="'Eliminar categoría ' + categoryLabel(cat)"
                 (click)="requestDeleteCategory(cat)"
               >
                 ✕
@@ -431,11 +509,12 @@
           </div>
 
           <div class="field">
-            <label for="margin_pct">% Ganancia sobre Costo 1</label>
+            <label for="margin_pct">% Margen sobre Precio de Venta</label>
             <input
               id="margin_pct"
               type="number"
               min="0"
+              max="99.9"
               step="0.5"
               formControlName="margin_percent"
               (input)="onPricingInputsChanged()"
@@ -444,7 +523,14 @@
 
           <div class="field">
             <label for="sale_price">Precio de Venta (podés redondear a mano)</label>
-            <input id="sale_price" type="number" min="0" step="0.01" formControlName="sale_price" />
+            <input
+              id="sale_price"
+              type="number"
+              min="0"
+              step="0.01"
+              formControlName="sale_price"
+              (input)="onSalePriceManualChanged()"
+            />
             <small class="suggested-hint">
               Sugerido exacto: {{ suggestedPrice() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
               <button type="button" class="link-btn" (click)="applySuggestedPrice()">
@@ -495,9 +581,9 @@
       />
 
       <select [(ngModel)]="selectedCategoryFilter" (change)="loadProducts()">
-        <option value="">Todas las categorías</option>
+        <option value="">Todas las categorías y subcategorías</option>
         @for (cat of categories(); track cat.id) {
-          <option [value]="cat.id">{{ cat.name }}</option>
+          <option [value]="cat.id">{{ categoryLabel(cat) }}</option>
         }
       </select>
 

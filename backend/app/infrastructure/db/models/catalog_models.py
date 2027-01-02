@@ -17,12 +17,18 @@ def _ensure_utc(value: datetime) -> datetime:
 
 
 class CategoryModel(Base):
-    """Tabla categories en PostgreSQL."""
+    """Tabla categories en PostgreSQL con soporte jerárquico de subcategorías (#62)."""
 
     __tablename__ = "categories"
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
-    name: Mapped[str] = mapped_column(String(80), unique=True, index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    parent_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("categories.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -33,6 +39,7 @@ class CategoryModel(Base):
         return Category(
             id=self.id,
             name=self.name,
+            parent_id=self.parent_id,
             created_at=_ensure_utc(self.created_at),
         )
 
@@ -41,6 +48,7 @@ class CategoryModel(Base):
         return cls(
             id=entity.id,
             name=entity.name,
+            parent_id=entity.parent_id,
             created_at=entity.created_at,
         )
 

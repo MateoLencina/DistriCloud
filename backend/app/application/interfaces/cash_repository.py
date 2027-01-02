@@ -39,6 +39,8 @@ class ExpenseCategoryRepository(Protocol):
 
 
 class CashMovementRepository(Protocol):
+    def get_by_id(self, movement_id: UUID) -> CashMovement | None: ...
+
     def list_all(
         self,
         cash_account_id: UUID | None = None,
@@ -46,3 +48,5 @@ class CashMovementRepository(Protocol):
     ) -> list[CashMovement]: ...
 
     def save(self, movement: CashMovement, commit: bool = True) -> CashMovement: ...
+
+    def delete(self, movement_id: UUID, commit: bool = True) -> None: ...

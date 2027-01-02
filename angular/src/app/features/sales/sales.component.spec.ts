@@ -79,11 +79,12 @@ describe('SalesComponent', () => {
     expect(component.draftSubtotal()).toBe(7200);
     expect(component.draftGlobalDiscount()).toBe(420);
     expect(component.draftTotal()).toBe(6780);
-    expect(component.draftMarginPercent()).toBe(41.3);
+    // Margen sobre Precio de Venta: (6780 - 4800) / 6780 = 29.2%
+    expect(component.draftMarginPercent()).toBe(29.2);
 
     const footerText =
       (fixture.nativeElement as HTMLElement).querySelector('.order-footer')?.textContent ?? '';
-    expect(footerText).toContain('Margen 41.3%');
+    expect(footerText).toContain('Margen 29.2%');
 
     const badge = (fixture.nativeElement as HTMLElement).querySelector('.stock-icon');
     expect(badge?.classList.contains('insufficient')).toBe(true);
@@ -150,10 +151,12 @@ describe('SalesComponent', () => {
     expect(text).toContain('Imprimir / PDF (2)');
     expect(text).toContain('S00001');
     expect(text).toContain('S00002');
-    // El porcentaje de margen NUNCA aparece en la hoja impresa del cliente
+    // El porcentaje de margen ni la marca DistriCloud aparecen en la hoja minimalista del cliente
     const printedSheetText =
       (fixture.nativeElement as HTMLElement).querySelector('.invoice-sheet')?.textContent ?? '';
     expect(printedSheetText).not.toContain('Margen ');
+    expect(printedSheetText).not.toContain('DistriCloud');
+    expect(printedSheetText).toContain('[10] Alfajor Triple');
 
     // Cobro masivo de ambos pedidos
     component.batchCashAccountId = 'a1';
@@ -510,11 +513,23 @@ describe('SalesComponent', () => {
     expect(component.draftLines()[0].unit_price).toBe(900);
     expect(component.globalDiscountPercent()).toBe(0);
 
-    // Al subir a 10 u., aplica oferta por bulto ($8.000 -> $800 c/u) y como supera $7.500 activa 5% global
+    // Al subir a 10 u., aplica oferta por bulto ($8.000 -> $800 c/u) y como supera $7.500 agrega una línea de promo editable (-$400)
     component.updateLineField(0, 'quantity', 10);
     expect(component.draftLines()[0].unit_price).toBe(800);
-    expect(component.draftSubtotal()).toBe(8000);
-    expect(component.globalDiscountPercent()).toBe(5);
+    expect(component.draftLines().length).toBe(2);
+    expect(component.draftLines()[1].is_promo_line).toBe(true);
+    expect(component.draftLines()[1].unit_price).toBe(-400);
+    expect(component.draftSubtotal()).toBe(7600);
+    expect(component.draftTotal()).toBe(7600);
+
+    // El usuario puede quitar esa línea de promoción si no aplica a este cliente, y reactivarla con 1 clic
+    component.removeDraftLine(1);
+    expect(component.draftLines().length).toBe(1);
+    expect(component.draftTotal()).toBe(8000);
+    expect(component.dismissedThresholdPromo()?.id).toBe('pr-thresh');
+
+    component.reapplyThresholdPromo();
+    expect(component.draftLines().length).toBe(2);
     expect(component.draftTotal()).toBe(7600);
 
     // Alta de cliente con Ciudad e Importación de clientes (#46)

@@ -221,8 +221,8 @@ def test_settings_profile_backup_and_delete_orders_without_reverting_stock(
     assert toggle_acc.status_code == 200
     assert toggle_acc.json()["is_active"] is False
 
-    # 5. Diseñador de Facturas y Comprobantes (#40): plantillas, logo, formato y columnas
-    assert get_cfg.json()["invoice_design"]["template_preset"] == "CLASSIC_ODOO"
+    # 5. Diseñador de Facturas y Comprobantes (#40, #62): plantillas, logo, formato y columnas
+    assert get_cfg.json()["invoice_design"]["template_preset"] == "MINIMAL_PAPER"
 
     design_payload = {
         "template_preset": "MODERN_BRAND",

@@ -20,6 +20,7 @@ from app.application.dtos.catalog_dto import (
     MassPriceUpdateResponseDto,
     ProductResponseDto,
     StockMovementResponseDto,
+    UpdateCategoryDto,
     UpdateProductDto,
 )
 from app.application.interfaces.catalog_repository import (
@@ -47,17 +48,30 @@ from app.domain.exceptions import (
 )
 
 UNCATEGORIZED_LABEL = "Sin categoría"
-EXPORT_HEADERS = [
-    "Código",
-    "Nombre",
-    "Categoría de producto",
-    "Cantidad a mano",
-    "Costo 1",
-    "Costo 2",
-    "Margen %",
-    "Precio de venta",
-    "IVA %",
-]
+EXPORT_FIELD_LABELS: dict[str, str] = {
+    "code": "Código",
+    "name": "Nombre",
+    "full_category": "Categoría de producto",
+    "category": "Categoría",
+    "subcategory": "Subcategoría",
+    "current_stock": "Cantidad a mano",
+    "cost_price_1": "Costo 1",
+    "cost_price_2": "Costo 2",
+    "margin_percent": "Margen %",
+    "sale_price": "Precio de venta",
+    "vat_rate": "IVA %",
+}
+DEFAULT_EXPORT_FIELDS: tuple[str, ...] = (
+    "code",
+    "name",
+    "full_category",
+    "current_stock",
+    "cost_price_1",
+    "cost_price_2",
+    "margin_percent",
+    "sale_price",
+    "vat_rate",
+)
 
 
 class CatalogService:
@@ -75,14 +89,78 @@ class CatalogService:
 
     def create_category(self, dto: CreateCategoryDto) -> CategoryResponseDto:
         clean_name = dto.name.strip()
-        if self._category_repo.get_by_name(clean_name) is not None:
-            raise DuplicateEntityError(f"Ya existe una categoría llamada '{clean_name}'.")
+        all_cats = self._category_repo.list_all()
+        cats_by_id = {c.id: c for c in all_cats}
 
-        category = self._category_repo.save(Category(name=clean_name))
-        return CategoryResponseDto.from_entity(category)
+        parent: Category | None = None
+        if dto.parent_id is not None:
+            parent = cats_by_id.get(dto.parent_id)
+            if parent is None:
+                raise NotFoundError("La categoría padre seleccionada no existe.")
+
+        for existing in all_cats:
+            if (
+                existing.parent_id == dto.parent_id
+                and existing.name.lower() == clean_name.lower()
+            ):
+                raise DuplicateEntityError(
+                    f"Ya existe una categoría llamada '{clean_name}' en ese nivel."
+                )
+
+        saved = self._category_repo.save(
+            Category(name=clean_name, parent_id=dto.parent_id)
+        )
+        cats_by_id[saved.id] = saved
+        return self._to_category_dto(saved, cats_by_id)
+
+    def update_category(
+        self, category_id: UUID, dto: UpdateCategoryDto
+    ) -> CategoryResponseDto:
+        all_cats = self._category_repo.list_all()
+        cats_by_id = {c.id: c for c in all_cats}
+        target = cats_by_id.get(category_id)
+        if target is None:
+            raise NotFoundError("La categoría seleccionada no existe.")
+
+        clean_name = dto.name.strip()
+        if dto.parent_id is not None:
+            if dto.parent_id == category_id:
+                raise BusinessRuleViolationError(
+                    "Una categoría no puede ser subcategoría de sí misma."
+                )
+            if dto.parent_id not in cats_by_id:
+                raise NotFoundError("La categoría padre seleccionada no existe.")
+            cursor = cats_by_id.get(dto.parent_id)
+            visited: set[UUID] = set()
+            while cursor is not None and cursor.parent_id is not None:
+                if cursor.parent_id == category_id or cursor.id in visited:
+                    raise BusinessRuleViolationError(
+                        "No se puede crear una jerarquía circular entre categorías."
+                    )
+                visited.add(cursor.id)
+                cursor = cats_by_id.get(cursor.parent_id)
+
+        for existing in all_cats:
+            if (
+                existing.id != category_id
+                and existing.parent_id == dto.parent_id
+                and existing.name.lower() == clean_name.lower()
+            ):
+                raise DuplicateEntityError(
+                    f"Ya existe otra categoría llamada '{clean_name}' en ese nivel."
+                )
+
+        target.update_details(name=clean_name, parent_id=dto.parent_id)
+        saved = self._category_repo.save(target)
+        cats_by_id[saved.id] = saved
+        return self._to_category_dto(saved, cats_by_id)
 
     def list_categories(self) -> list[CategoryResponseDto]:
-        return [CategoryResponseDto.from_entity(c) for c in self._category_repo.list_all()]
+        all_cats = self._category_repo.list_all()
+        cats_by_id = {c.id: c for c in all_cats}
+        dtos = [self._to_category_dto(c, cats_by_id) for c in all_cats]
+        dtos.sort(key=lambda c: c.full_name.lower())
+        return dtos
 
     def delete_category(self, category_id: UUID) -> None:
         """Elimina una categoría dejando sus productos asociados como 'Sin categoría'."""
@@ -206,7 +284,10 @@ class CatalogService:
 
         rows, warnings = parse_product_table(dto.filename, raw_bytes)
 
-        categories_by_lower = {c.name.lower(): c for c in self._category_repo.list_all()}
+        all_existing_cats = self._category_repo.list_all()
+        cats_by_parent_and_name: dict[tuple[UUID | None, str], Category] = {
+            (c.parent_id, c.name.lower()): c for c in all_existing_cats
+        }
         existing_products = self._product_repo.list_all()
         by_code: dict[str, Product] = {p.code.upper(): p for p in existing_products}
         by_name: dict[str, Product] = {p.name.lower(): p for p in existing_products}
@@ -231,13 +312,19 @@ class CatalogService:
         for item in rows:
             cat_id: UUID | None = None
             if item.category_name:
-                cat_key = item.category_name.lower()
-                cat = categories_by_lower.get(cat_key)
-                if cat is None:
-                    cat = self._category_repo.save(Category(name=item.category_name))
-                    categories_by_lower[cat_key] = cat
-                    categories_created += 1
-                cat_id = cat.id
+                parts = [seg.strip() for seg in item.category_name.split("/") if seg.strip()]
+                parent_id_cursor: UUID | None = None
+                for part in parts:
+                    lookup = (parent_id_cursor, part.lower())
+                    cat = cats_by_parent_and_name.get(lookup)
+                    if cat is None:
+                        cat = self._category_repo.save(
+                            Category(name=part[:80], parent_id=parent_id_cursor)
+                        )
+                        cats_by_parent_and_name[lookup] = cat
+                        categories_created += 1
+                    parent_id_cursor = cat.id
+                cat_id = parent_id_cursor
 
             target: Product | None = None
             if item.code:
@@ -350,36 +437,66 @@ class CatalogService:
         export_format: Literal["xlsx", "csv"] = "xlsx",
         category_id: UUID | None = None,
         search: str | None = None,
+        fields: list[str] | None = None,
     ) -> tuple[bytes, str, str]:
-        """Exporta el catálogo completo (o filtrado) a Excel (.xlsx) o CSV (.csv)."""
+        """Exporta el catálogo seleccionando dinámicamente qué columnas incluir (#62)."""
+        selected_fields: list[str] = []
+        if fields:
+            for raw_f in fields:
+                key = raw_f.strip()
+                if key in EXPORT_FIELD_LABELS and key not in selected_fields:
+                    selected_fields.append(key)
+            if not selected_fields:
+                raise BusinessRuleViolationError(
+                    "Seleccioná al menos un campo válido para exportar la lista de productos."
+                )
+        else:
+            selected_fields = list(DEFAULT_EXPORT_FIELDS)
+
+        all_cats = self._category_repo.list_all()
+        cats_by_id = {c.id: c for c in all_cats}
         products = self.list_products(category_id=category_id, search=search)
         products_sorted = sorted(
             products,
             key=lambda p: (0, int(p.code)) if p.code.isdigit() else (1, p.code),
         )
-        rows: list[list[str | int | Decimal]] = [
-            [
-                p.code,
-                p.name,
-                "" if p.category_id is None else p.category_name,
-                p.current_stock,
-                p.cost_price_1,
-                p.cost_price_2 if p.cost_price_2 is not None else "",
-                p.margin_percent,
-                p.sale_price,
-                p.vat_rate,
-            ]
-            for p in products_sorted
-        ]
+
+        headers = [EXPORT_FIELD_LABELS[k] for k in selected_fields]
+        rows: list[list[str | int | Decimal]] = []
+        for p in products_sorted:
+            root_cat_name = ""
+            sub_cat_name = ""
+            if p.category_id is not None and p.category_id in cats_by_id:
+                cat_obj = cats_by_id[p.category_id]
+                if cat_obj.parent_id and cat_obj.parent_id in cats_by_id:
+                    root_cat_name = cats_by_id[cat_obj.parent_id].name
+                    sub_cat_name = cat_obj.name
+                else:
+                    root_cat_name = cat_obj.name
+
+            cell_map: dict[str, str | int | Decimal] = {
+                "code": p.code,
+                "name": p.name,
+                "full_category": "" if p.category_id is None else p.category_name,
+                "category": root_cat_name,
+                "subcategory": sub_cat_name,
+                "current_stock": p.current_stock,
+                "cost_price_1": p.cost_price_1,
+                "cost_price_2": p.cost_price_2 if p.cost_price_2 is not None else "",
+                "margin_percent": p.margin_percent,
+                "sale_price": p.sale_price,
+                "vat_rate": p.vat_rate,
+            }
+            rows.append([cell_map[k] for k in selected_fields])
 
         if export_format == "csv":
             return (
-                write_csv_bytes(EXPORT_HEADERS, rows),
+                write_csv_bytes(headers, rows),
                 "text/csv; charset=utf-8",
                 "productos_districloud.csv",
             )
         return (
-            write_xlsx_bytes(EXPORT_HEADERS, rows),
+            write_xlsx_bytes(headers, rows),
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             "productos_districloud.xlsx",
         )
@@ -394,13 +511,26 @@ class CatalogService:
         category_id: UUID | None = None,
         search: str | None = None,
     ) -> list[ProductResponseDto]:
-        categories_by_id = {c.id: c.name for c in self._category_repo.list_all()}
-        products = self._product_repo.list_all(category_id=category_id, search=search)
+        all_cats = self._category_repo.list_all()
+        cats_by_id = {c.id: c for c in all_cats}
+        full_names = {
+            c.id: self._compute_category_full_name(c, cats_by_id) for c in all_cats
+        }
+
+        if category_id is not None:
+            subtree_ids = self._collect_subtree_category_ids(category_id, all_cats)
+            products = self._product_repo.list_all(
+                search=search,
+                category_ids=subtree_ids,
+            )
+        else:
+            products = self._product_repo.list_all(search=search)
+
         return [
             ProductResponseDto.from_entity(
                 p,
                 category_name=(
-                    categories_by_id.get(p.category_id, UNCATEGORIZED_LABEL)
+                    full_names.get(p.category_id, UNCATEGORIZED_LABEL)
                     if p.category_id is not None
                     else UNCATEGORIZED_LABEL
                 ),
@@ -445,14 +575,25 @@ class CatalogService:
         if dto.category_id is not None and self._category_repo.get_by_id(dto.category_id) is None:
             raise NotFoundError("La categoría seleccionada para el ajuste masivo no existe.")
 
-        categories_map = {c.id: c.name for c in self._category_repo.list_all()}
+        all_cats = self._category_repo.list_all()
+        cats_by_id = {c.id: c for c in all_cats}
+        categories_map = {
+            c.id: self._compute_category_full_name(c, cats_by_id) for c in all_cats
+        }
+        subtree_set = (
+            set(self._collect_subtree_category_ids(dto.category_id, all_cats))
+            if dto.category_id is not None
+            else None
+        )
         if dto.product_ids:
             unique_ids = list(dict.fromkeys(dto.product_ids))
             candidates = self._product_repo.get_many_by_ids(unique_ids)
-            if dto.category_id is not None:
-                candidates = [p for p in candidates if p.category_id == dto.category_id]
+            if subtree_set is not None:
+                candidates = [p for p in candidates if p.category_id in subtree_set]
+        elif subtree_set is not None:
+            candidates = self._product_repo.list_all(category_ids=list(subtree_set))
         else:
-            candidates = self._product_repo.list_all(category_id=dto.category_id)
+            candidates = self._product_repo.list_all()
 
         candidates.sort(key=lambda p: (p.code.lower(), p.name.lower()))
         multiplier = Decimal("1") + (pct / Decimal("100"))
@@ -550,10 +691,55 @@ class CatalogService:
     ) -> tuple[UUID | None, str]:
         if category_id is None:
             return None, UNCATEGORIZED_LABEL
-        category = self._category_repo.get_by_id(category_id)
+        all_cats = self._category_repo.list_all()
+        cats_by_id = {c.id: c for c in all_cats}
+        category = cats_by_id.get(category_id)
         if category is None:
             raise NotFoundError("La categoría seleccionada no existe.")
-        return category.id, category.name
+        return category.id, self._compute_category_full_name(category, cats_by_id)
+
+    def _compute_category_full_name(
+        self, category: Category, cats_by_id: dict[UUID, Category]
+    ) -> str:
+        parts = [category.name]
+        visited = {category.id}
+        parent_id = category.parent_id
+        while parent_id is not None and parent_id in cats_by_id and parent_id not in visited:
+            visited.add(parent_id)
+            parent = cats_by_id[parent_id]
+            parts.append(parent.name)
+            parent_id = parent.parent_id
+        return " / ".join(reversed(parts))
+
+    def _to_category_dto(
+        self, category: Category, cats_by_id: dict[UUID, Category]
+    ) -> CategoryResponseDto:
+        parent = cats_by_id.get(category.parent_id) if category.parent_id else None
+        return CategoryResponseDto.from_entity(
+            category,
+            parent_name=parent.name if parent else None,
+            full_name=self._compute_category_full_name(category, cats_by_id),
+        )
+
+    def _collect_subtree_category_ids(
+        self, root_id: UUID, all_cats: list[Category]
+    ) -> list[UUID]:
+        children_by_parent: dict[UUID, list[UUID]] = {}
+        for cat in all_cats:
+            if cat.parent_id is not None:
+                children_by_parent.setdefault(cat.parent_id, []).append(cat.id)
+
+        collected: list[UUID] = []
+        queue = [root_id]
+        seen: set[UUID] = set()
+        while queue:
+            curr = queue.pop(0)
+            if curr in seen:
+                continue
+            seen.add(curr)
+            collected.append(curr)
+            queue.extend(children_by_parent.get(curr, []))
+        return collected
 
     def _require_product(self, product_id: UUID) -> Product:
         product = self._product_repo.get_by_id(product_id)

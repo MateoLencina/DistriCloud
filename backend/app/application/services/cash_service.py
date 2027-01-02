@@ -19,6 +19,7 @@ from app.application.interfaces.cash_repository import (
     CashMovementRepository,
     ExpenseCategoryRepository,
 )
+from app.application.interfaces.purchase_repository import PurchaseOrderRepository
 from app.domain.entities.cash import CashAccount, CashMovement, ExpenseCategory
 from app.domain.enums import CashMovementType
 from app.domain.exceptions import (
@@ -46,10 +47,12 @@ class CashService:
         account_repo: CashAccountRepository,
         expense_category_repo: ExpenseCategoryRepository,
         movement_repo: CashMovementRepository,
+        purchase_order_repo: PurchaseOrderRepository | None = None,
     ) -> None:
         self._account_repo = account_repo
         self._expense_category_repo = expense_category_repo
         self._movement_repo = movement_repo
+        self._purchase_order_repo = purchase_order_repo
 
     def ensure_expense_categories_defaults(self) -> None:
         """Asegura categorías base de gastos sin crear cuentas bancarias ni cajas predefinidas."""
@@ -307,6 +310,31 @@ class CashService:
                 dto.expense_category_id = resolved_cat_id
             results.append(dto)
         return results
+
+    def delete_expense_movement(self, movement_id: UUID) -> None:
+        """Elimina un gasto y devuelve el dinero a la cuenta de origen (#62)."""
+        movement = self._movement_repo.get_by_id(movement_id)
+        if movement is None:
+            raise NotFoundError("El movimiento de gasto seleccionado no existe.")
+        if movement.movement_type not in (
+            CashMovementType.OPERATING_EXPENSE,
+            CashMovementType.SUPPLIER_PAYMENT,
+        ):
+            raise BusinessRuleViolationError(
+                "Solo se pueden eliminar gastos operativos o pagos de compra."
+            )
+
+        account = self._require_account(movement.cash_account_id)
+        account.credit(movement.amount)
+        self._account_repo.save(account, commit=False)
+
+        if movement.purchase_order_id is not None and self._purchase_order_repo is not None:
+            p_order = self._purchase_order_repo.get_by_id(movement.purchase_order_id)
+            if p_order is not None:
+                p_order.revert_payment(movement.amount)
+                self._purchase_order_repo.save(p_order, commit=False)
+
+        self._movement_repo.delete(movement.id, commit=True)
 
     def _require_account(self, account_id: UUID) -> CashAccount:
         account = self._account_repo.get_by_id(account_id)

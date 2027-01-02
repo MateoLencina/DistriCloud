@@ -13,6 +13,7 @@ from app.domain.exceptions import BusinessRuleViolationError
 
 ALLOWED_ROUNDING_STEPS = (1, 10, 50, 100)
 ALLOWED_INVOICE_PRESETS = (
+    "MINIMAL_PAPER",
     "CLASSIC_ODOO",
     "COMPACT_WHOLESALE",
     "MODERN_BRAND",
@@ -90,7 +91,7 @@ class InvoiceColumnsConfig:
 class InvoiceDesignSettings:
     """Preferencias visuales, de bloques y formato de papel para impresión de comprobantes."""
 
-    template_preset: str = "CLASSIC_ODOO"
+    template_preset: str = "MINIMAL_PAPER"
     logo_data_url: str | None = None
     logo_size: str = "MEDIUM"
     header_alignment: str = "LEFT"
@@ -98,13 +99,13 @@ class InvoiceDesignSettings:
     font_scale: str = "NORMAL"
     table_border_style: str = "HORIZONTAL"
     paper_format: str = "A4"
-    show_party_details: bool = True
-    show_account_balance: bool = True
-    show_signature_box: bool = True
+    show_party_details: bool = False
+    show_account_balance: bool = False
+    show_signature_box: bool = False
     show_payment_details: bool = False
     payment_details_text: str | None = None
-    show_notes: bool = True
-    show_footer_legend: bool = True
+    show_notes: bool = False
+    show_footer_legend: bool = False
     footer_legend_text: str = DEFAULT_FOOTER_LEGEND
     sale_columns: InvoiceColumnsConfig = field(default_factory=InvoiceColumnsConfig)
     purchase_columns: InvoiceColumnsConfig = field(default_factory=InvoiceColumnsConfig)
@@ -202,7 +203,7 @@ class InvoiceDesignSettings:
         if not raw:
             return cls()
         return cls(
-            template_preset=str(raw.get("template_preset", "CLASSIC_ODOO")),
+            template_preset=str(raw.get("template_preset", "MINIMAL_PAPER")),
             logo_data_url=raw.get("logo_data_url"),
             logo_size=str(raw.get("logo_size", "MEDIUM")),
             header_alignment=str(raw.get("header_alignment", "LEFT")),
@@ -210,13 +211,13 @@ class InvoiceDesignSettings:
             font_scale=str(raw.get("font_scale", "NORMAL")),
             table_border_style=str(raw.get("table_border_style", "HORIZONTAL")),
             paper_format=str(raw.get("paper_format", "A4")),
-            show_party_details=bool(raw.get("show_party_details", True)),
-            show_account_balance=bool(raw.get("show_account_balance", True)),
-            show_signature_box=bool(raw.get("show_signature_box", True)),
+            show_party_details=bool(raw.get("show_party_details", False)),
+            show_account_balance=bool(raw.get("show_account_balance", False)),
+            show_signature_box=bool(raw.get("show_signature_box", False)),
             show_payment_details=bool(raw.get("show_payment_details", False)),
             payment_details_text=raw.get("payment_details_text"),
-            show_notes=bool(raw.get("show_notes", True)),
-            show_footer_legend=bool(raw.get("show_footer_legend", True)),
+            show_notes=bool(raw.get("show_notes", False)),
+            show_footer_legend=bool(raw.get("show_footer_legend", False)),
             footer_legend_text=str(raw.get("footer_legend_text", DEFAULT_FOOTER_LEGEND)),
             sale_columns=InvoiceColumnsConfig.from_dict(raw.get("sale_columns")),
             purchase_columns=InvoiceColumnsConfig.from_dict(raw.get("purchase_columns")),

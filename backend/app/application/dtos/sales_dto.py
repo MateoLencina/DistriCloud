@@ -89,10 +89,12 @@ class ImportPartiesResultDto(BaseModel):
 
 
 class CreateSaleOrderLineDto(BaseModel):
-    product_id: UUID
-    quantity: int = Field(gt=0)
-    unit_price: Decimal = Field(ge=Decimal("0"))
+    product_id: UUID | None = None
+    quantity: int = Field(default=1, gt=0)
+    unit_price: Decimal
     discount_percent: Decimal = Field(default=Decimal("0"), ge=Decimal("0"), le=Decimal("100"))
+    description: str | None = Field(default=None, max_length=180)
+    is_promo_line: bool = False
 
 
 class CreateSaleOrderDto(BaseModel):
@@ -136,9 +138,11 @@ class RegisterSalePaymentDto(BaseModel):
 
 class SaleOrderLineResponseDto(BaseModel):
     id: UUID
-    product_id: UUID
+    product_id: UUID | None
     product_code: str
     product_name: str
+    description: str | None = None
+    is_promo_line: bool = False
     quantity: int
     unit_price: Decimal
     discount_percent: Decimal
@@ -153,11 +157,19 @@ class SaleOrderLineResponseDto(BaseModel):
         product_code: str,
         product_name: str,
     ) -> "SaleOrderLineResponseDto":
+        resolved_code = "PROMO" if line.is_promo_line else product_code
+        resolved_name = (
+            line.description
+            if (line.is_promo_line and line.description)
+            else (line.description or product_name)
+        )
         return cls(
             id=line.id,
             product_id=line.product_id,
-            product_code=product_code,
-            product_name=product_name,
+            product_code=resolved_code,
+            product_name=resolved_name,
+            description=line.description,
+            is_promo_line=line.is_promo_line,
             quantity=line.quantity,
             unit_price=line.unit_price,
             discount_percent=line.discount_percent,
@@ -188,6 +200,7 @@ class SaleOrderResponseDto(BaseModel):
     net_amount: Decimal
     vat_amount: Decimal
     total_amount: Decimal
+    margin_percent: Decimal = Decimal("0.00")
     paid_amount: Decimal
     remaining_amount: Decimal
     notes: str | None
@@ -209,11 +222,33 @@ class SaleOrderResponseDto(BaseModel):
         line_dtos = [
             SaleOrderLineResponseDto.from_entity(
                 line,
-                product_code=products_info.get(line.product_id, ("?", "Producto"))[0],
-                product_name=products_info.get(line.product_id, ("?", "Producto"))[1],
+                product_code=(
+                    products_info.get(line.product_id, ("?", "Producto"))[0]
+                    if line.product_id is not None
+                    else "PROMO"
+                ),
+                product_name=(
+                    products_info.get(line.product_id, ("?", "Producto"))[1]
+                    if line.product_id is not None
+                    else (line.description or "Promoción")
+                ),
             )
             for line in order.lines
         ]
+        sale_margin_pct = (
+            Decimal(
+                round(
+                    (
+                        (order.total_amount - order.total_cost_snapshot)
+                        / order.total_amount
+                    )
+                    * Decimal("100"),
+                    2,
+                )
+            )
+            if order.total_amount > Decimal("0.00")
+            else Decimal("0.00")
+        )
         qr_url = (
             build_arca_qr_url(
                 issue_date=order.created_at.date(),
@@ -249,6 +284,7 @@ class SaleOrderResponseDto(BaseModel):
             net_amount=order.net_amount,
             vat_amount=order.vat_amount,
             total_amount=order.total_amount,
+            margin_percent=sale_margin_pct,
             paid_amount=order.paid_amount,
             remaining_amount=order.remaining_amount,
             notes=order.notes,

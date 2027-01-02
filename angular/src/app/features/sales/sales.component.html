@@ -414,18 +414,15 @@
           </div>
         </div>
 
-        @if (activeThresholdPromo(); as threshPromo) {
+        @if (dismissedThresholdPromo(); as availPromo) {
           <div class="threshold-promo-banner">
             <span>
-              💰 <strong>Promo por monto aplicada:</strong> "{{ threshPromo.name }}" (-{{
-                threshPromo.discount_percent
-              }}% automático por superar
-              {{
-                threshPromo.threshold_amount | currency: 'ARS' : 'symbol-narrow' : '1.0-0'
-              }})
+              Promo disponible por superar
+              {{ availPromo.threshold_amount | currency: 'ARS' : 'symbol-narrow' : '1.0-0' }}:
+              <strong>"{{ availPromo.name }}" (-{{ availPromo.discount_percent }}%)</strong>
             </span>
-            <button type="button" class="btn-mini" (click)="dismissThresholdPromo()">
-              Quitar descuento
+            <button type="button" class="btn-mini" (click)="reapplyThresholdPromo()">
+              + Agregar línea de promo
             </button>
           </div>
         }
@@ -448,66 +445,31 @@
             </thead>
             <tbody>
               @for (line of draftLines(); track $index) {
-                <tr>
-                  <td>
-                    <app-product-autocomplete
-                      [products]="products()"
-                      [promotions]="activePromotions()"
-                      [selectedProductId]="line.product_id"
-                      priceMode="sale"
-                      (productSelected)="onLineProductSelected($index, $event)"
-                      (quickCreate)="onQuickCreateProduct($index, $event)"
-                      (enterAdvance)="advanceToNextLine($index)"
-                    />
-                    @if (line.promo_label) {
-                      <span class="line-promo-pill">{{ line.promo_label }}</span>
-                    } @else if (line.promo_hint) {
-                      <small class="line-promo-hint">{{ line.promo_hint }}</small>
-                    }
-                  </td>
-                  <td class="num">
-                    <div class="qty-cell">
+                <tr [class.promo-order-row]="line.is_promo_line">
+                  @if (line.is_promo_line) {
+                    <td>
+                      <input
+                        type="text"
+                        [ngModel]="line.description"
+                        (ngModelChange)="updatePromoLineDescription($index, $event)"
+                        aria-label="Descripción de promoción"
+                      />
+                      <span class="line-promo-pill">Promoción (podés quitarla si no aplica)</span>
+                    </td>
+                    <td class="num">1</td>
+                    <td class="num">
                       <input
                         type="number"
-                        min="1"
-                        [ngModel]="line.quantity"
-                        (ngModelChange)="updateLineField($index, 'quantity', $event)"
-                        (keydown.enter)="onLineEnter($event, $index)"
+                        step="0.01"
+                        [ngModel]="line.unit_price"
+                        (ngModelChange)="updatePromoLinePrice($index, $event)"
                       />
-                      @if (line.product_id) {
-                        <app-stock-availability-badge
-                          [availableStock]="productStock(line.product_id)"
-                          [requiredQuantity]="line.quantity"
-                        />
-                      }
-                    </div>
-                  </td>
-                  <td class="num">
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      [ngModel]="line.unit_price"
-                      (ngModelChange)="updateLineField($index, 'unit_price', $event)"
-                      (keydown.enter)="onLineEnter($event, $index)"
-                    />
-                  </td>
-                  <td class="num">
-                    <input
-                      type="number"
-                      min="0"
-                      max="100"
-                      step="0.5"
-                      [ngModel]="line.discount_percent"
-                      (ngModelChange)="updateLineField($index, 'discount_percent', $event)"
-                      (keydown.enter)="onLineEnter($event, $index)"
-                    />
-                  </td>
-                  <td class="num strong">
-                    {{ lineNetSubtotal(line) | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
-                  </td>
-                  <td class="num">
-                    @if (draftLines().length > 1) {
+                    </td>
+                    <td class="num">—</td>
+                    <td class="num strong">
+                      {{ lineNetSubtotal(line) | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                    </td>
+                    <td class="num">
                       <button
                         type="button"
                         class="btn-mini danger"
@@ -515,8 +477,77 @@
                       >
                         Quitar
                       </button>
-                    }
-                  </td>
+                    </td>
+                  } @else {
+                    <td>
+                      <app-product-autocomplete
+                        [products]="products()"
+                        [promotions]="activePromotions()"
+                        [selectedProductId]="line.product_id"
+                        priceMode="sale"
+                        (productSelected)="onLineProductSelected($index, $event)"
+                        (quickCreate)="onQuickCreateProduct($index, $event)"
+                        (enterAdvance)="advanceToNextLine($index)"
+                      />
+                      @if (line.promo_label) {
+                        <span class="line-promo-pill">{{ line.promo_label }}</span>
+                      } @else if (line.promo_hint) {
+                        <small class="line-promo-hint">{{ line.promo_hint }}</small>
+                      }
+                    </td>
+                    <td class="num">
+                      <div class="qty-cell">
+                        <input
+                          type="number"
+                          min="1"
+                          [ngModel]="line.quantity"
+                          (ngModelChange)="updateLineField($index, 'quantity', $event)"
+                          (keydown.enter)="onLineEnter($event, $index)"
+                        />
+                        @if (line.product_id) {
+                          <app-stock-availability-badge
+                            [availableStock]="productStock(line.product_id)"
+                            [requiredQuantity]="line.quantity"
+                          />
+                        }
+                      </div>
+                    </td>
+                    <td class="num">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        [ngModel]="line.unit_price"
+                        (ngModelChange)="updateLineField($index, 'unit_price', $event)"
+                        (keydown.enter)="onLineEnter($event, $index)"
+                      />
+                    </td>
+                    <td class="num">
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="0.5"
+                        [ngModel]="line.discount_percent"
+                        (ngModelChange)="updateLineField($index, 'discount_percent', $event)"
+                        (keydown.enter)="onLineEnter($event, $index)"
+                      />
+                    </td>
+                    <td class="num strong">
+                      {{ lineNetSubtotal(line) | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                    </td>
+                    <td class="num">
+                      @if (draftLines().length > 1) {
+                        <button
+                          type="button"
+                          class="btn-mini danger"
+                          (click)="removeDraftLine($index)"
+                        >
+                          Quitar
+                        </button>
+                      }
+                    </td>
+                  }
                 </tr>
               }
             </tbody>

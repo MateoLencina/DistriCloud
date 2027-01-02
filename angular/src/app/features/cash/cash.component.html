@@ -502,12 +502,13 @@
                 <span class="sort-arrow">{{ movementSorter.icon('resulting_balance') }}</span>
               </button>
             </th>
+            <th>Acciones</th>
           </tr>
         </thead>
         <tbody>
           @if (sortedMovements().length === 0) {
             <tr>
-              <td colspan="7" class="empty-cell">Aún no hay movimientos registrados.</td>
+              <td colspan="8" class="empty-cell">Aún no hay movimientos registrados.</td>
             </tr>
           }
           @for (mov of sortedMovements(); track mov.id) {
@@ -523,6 +524,20 @@
               </td>
               <td class="num" [class.negative]="isNegative(mov.resulting_balance)">
                 {{ mov.resulting_balance | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </td>
+              <td>
+                @if (canDeleteExpenseMovement(mov)) {
+                  <button
+                    type="button"
+                    class="btn-mini danger"
+                    [disabled]="isSubmitting()"
+                    (click)="requestDeleteExpense(mov)"
+                  >
+                    Eliminar
+                  </button>
+                } @else {
+                  <span class="muted-dash">—</span>
+                }
               </td>
             </tr>
           }

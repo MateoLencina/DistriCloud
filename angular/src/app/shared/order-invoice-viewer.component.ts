@@ -143,8 +143,142 @@ function mapColumnsToVisible(cfg: InvoiceColumnsConfig): InvoiceVisibleColumns {
           [class.borders-horizontal]="effectiveDesign().table_border_style === 'HORIZONTAL'"
           [class.borders-minimal]="effectiveDesign().table_border_style === 'MINIMAL'"
           [class.preset-modern]="effectiveDesign().template_preset === 'MODERN_BRAND'"
+          [class.preset-minimal]="effectiveDesign().template_preset === 'MINIMAL_PAPER'"
           [style.--inv-accent]="effectiveDesign().accent_color"
         >
+          @if (effectiveDesign().template_preset === 'MINIMAL_PAPER') {
+            <header class="minimal-inv-head">
+              <div class="minimal-inv-title-row">
+                <h2 class="minimal-inv-title" [style.color]="effectiveDesign().accent_color">
+                  {{ minimalDocumentTitle(inv) }} # {{ formatOrderNumber(inv) }}
+                </h2>
+                @if (
+                  !previewMode() &&
+                  !inv.cae &&
+                  mode() === 'sale' &&
+                  isFiscalVoucher(inv.invoice_type) &&
+                  inv.delivery_status !== 'CANCELLED'
+                ) {
+                  <button
+                    type="button"
+                    class="btn-arca-auth no-print"
+                    (click)="authorizeRequested.emit(inv.id)"
+                  >
+                    Autorizar CAE en ARCA
+                  </button>
+                }
+              </div>
+
+              <div class="minimal-inv-meta-grid">
+                <div>
+                  <span class="minimal-meta-label">Fecha del pedido</span>
+                  <span class="minimal-meta-val">{{ inv.created_at | date: 'dd/MM/yyyy' }}</span>
+                </div>
+                <div>
+                  <span class="minimal-meta-label">
+                    {{ mode() === 'sale' ? 'Cliente' : 'Proveedor' }}
+                  </span>
+                  <span class="minimal-meta-val">{{ inv.counterparty_name }}</span>
+                </div>
+              </div>
+            </header>
+
+            <table class="inv-table minimal-inv-table">
+              <thead>
+                <tr>
+                  @if (cols.code || cols.name) {
+                    <th>Descripción</th>
+                  }
+                  @if (cols.quantity) {
+                    <th class="num">Cantidad</th>
+                  }
+                  @if (cols.unitAmount) {
+                    <th class="num">Precio unitario</th>
+                  }
+                  @if (cols.lineDiscount && hasAnyLineDiscount(inv)) {
+                    <th class="num">Desc.%</th>
+                  }
+                  @if (cols.vatRate) {
+                    <th class="num">% IVA</th>
+                  }
+                  @if (cols.lineTotal) {
+                    <th class="num">Importe</th>
+                  }
+                </tr>
+              </thead>
+              <tbody>
+                @for (line of inv.lines; track line.id) {
+                  <tr>
+                    @if (cols.code || cols.name) {
+                      <td>{{ formatMinimalLineDescription(line) }}</td>
+                    }
+                    @if (cols.quantity) {
+                      <td class="num">{{ line.quantity }}</td>
+                    }
+                    @if (cols.unitAmount) {
+                      <td class="num">
+                        {{ line.unit_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                      </td>
+                    }
+                    @if (cols.lineDiscount && hasAnyLineDiscount(inv)) {
+                      <td class="num">{{ line.discount_percent }}%</td>
+                    }
+                    @if (cols.vatRate) {
+                      <td class="num">{{ line.vat_rate || '21.00' }}%</td>
+                    }
+                    @if (cols.lineTotal) {
+                      <td class="num">
+                        {{ line.line_total | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                      </td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+
+            <footer class="minimal-inv-totals">
+              @if (inv.discount_amount !== '0.00') {
+                <div class="minimal-tot-row">
+                  <span>Subtotal</span>
+                  <span>
+                    {{ inv.subtotal_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                  </span>
+                </div>
+                <div class="minimal-tot-row">
+                  <span>Descuento</span>
+                  <span>
+                    -{{ inv.discount_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                  </span>
+                </div>
+              }
+              <div class="minimal-tot-row minimal-grand-total">
+                <strong>Total</strong>
+                <strong>{{ inv.total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+              </div>
+            </footer>
+
+            @if (inv.cae) {
+              <div class="arca-cae-footer">
+                <div class="arca-qr-block">
+                  @if (inv.arca_qr_url) {
+                    <app-arca-qr-svg [url]="inv.arca_qr_url" />
+                  }
+                  <div class="arca-brand-text">
+                    <strong>Comprobante Autorizado — ARCA</strong>
+                    <span>Código QR Fiscal Oficial (RG 4892/2020)</span>
+                  </div>
+                </div>
+                <div class="arca-cae-meta">
+                  <div><strong>CAE N°:</strong> {{ inv.cae }}</div>
+                  @if (inv.cae_due_date) {
+                    <div>
+                      <strong>Fecha Vto. CAE:</strong> {{ inv.cae_due_date | date: 'dd/MM/yyyy' }}
+                    </div>
+                  }
+                </div>
+              </div>
+            }
+          } @else {
           @if (effectiveDesign().template_preset === 'MODERN_BRAND') {
             <div class="modern-brand-banner">
               <div style="display: flex; align-items: center; gap: 0.75rem">
@@ -487,6 +621,7 @@ function mapColumnsToVisible(cfg: InvoiceColumnsConfig): InvoiceVisibleColumns {
           ) {
             <div class="inv-footer-legend">{{ footerTxt }}</div>
           }
+          }
         </article>
       }
     </section>
@@ -810,6 +945,34 @@ export class OrderInvoiceViewerComponent implements OnInit {
 
   formatTaxCond(cond?: TaxCondition | null): string {
     return taxConditionLabel(cond);
+  }
+
+  minimalDocumentTitle(inv: InvoiceViewerData): string {
+    if (this.mode() === 'purchase') {
+      return 'Pedido de Compra';
+    }
+    if (inv.delivery_status === 'DRAFT') {
+      return 'Presupuesto';
+    }
+    return 'Pedido';
+  }
+
+  formatMinimalLineDescription(line: InvoiceViewerLine): string {
+    const isPromo = line.product_code === 'PROMO';
+    if (this.cols.code && this.cols.name) {
+      if (isPromo || !line.product_code) {
+        return line.product_name;
+      }
+      return `[${line.product_code}] ${line.product_name}`;
+    }
+    if (this.cols.code) {
+      return line.product_code;
+    }
+    return line.product_name;
+  }
+
+  hasAnyLineDiscount(inv: InvoiceViewerData): boolean {
+    return inv.lines.some((l) => (Number(l.discount_percent) || 0) > 0);
   }
 
   private storageKey(): string {

@@ -45,18 +45,31 @@ def round_commercial_sale_price(value: Decimal) -> Decimal:
 
 @dataclass
 class Category:
-    """Categoría de agrupación de productos de la distribuidora."""
+    """Categoría o subcategoría jerárquica de productos de la distribuidora (#62)."""
 
     name: str
+    parent_id: UUID | None = None
     id: UUID = field(default_factory=uuid4)
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
     def __post_init__(self) -> None:
-        self.name = self.name.strip()
-        if len(self.name) < 2:
+        self._apply_and_validate(self.name, self.parent_id)
+
+    def update_details(self, name: str, parent_id: UUID | None = None) -> None:
+        self._apply_and_validate(name, parent_id)
+
+    def _apply_and_validate(self, name: str, parent_id: UUID | None) -> None:
+        clean_name = name.strip()
+        if len(clean_name) < 2:
             raise BusinessRuleViolationError(
                 "El nombre de la categoría debe tener al menos 2 caracteres."
             )
+        if parent_id is not None and parent_id == self.id:
+            raise BusinessRuleViolationError(
+                "Una categoría no puede ser subcategoría de sí misma."
+            )
+        self.name = clean_name
+        self.parent_id = parent_id
 
 
 @dataclass
@@ -101,11 +114,17 @@ class Product:
             raise BusinessRuleViolationError("El porcentaje de margen no puede ser negativo.")
 
         if self.sale_price is None:
+            if self.margin_percent >= Decimal("100.00"):
+                raise BusinessRuleViolationError(
+                    "El porcentaje de margen sobre precio de venta debe ser menor a 100%."
+                )
             self.sale_price = self.suggested_sale_price
         else:
             self.sale_price = quantize_money(Decimal(self.sale_price))
             if self.sale_price < Decimal("0.00"):
                 raise BusinessRuleViolationError("El precio de venta no puede ser negativo.")
+            if self.margin_percent >= Decimal("100.00"):
+                self.margin_percent = max(Decimal("0.00"), self.sale_margin_percent)
 
         self.vat_rate = quantize_money(Decimal(self.vat_rate))
         if self.vat_rate not in (
@@ -119,15 +138,36 @@ class Product:
             )
 
     @staticmethod
+    def calculate_margin_on_sale(cost: Decimal, sale_price: Decimal) -> Decimal:
+        """Calcula ((Precio Venta - Costo) / Precio Venta) * 100 (#62)."""
+        clean_sale = quantize_money(Decimal(sale_price))
+        if clean_sale <= Decimal("0.00"):
+            return Decimal("0.00")
+        clean_cost = quantize_money(Decimal(cost))
+        return quantize_money(((clean_sale - clean_cost) / clean_sale) * Decimal("100"))
+
+    @staticmethod
     def calculate_suggested_sale_price(cost: Decimal, margin_percent: Decimal) -> Decimal:
-        """Calcula Costo * (1 + Margen% / 100) con precisión decimal exacta."""
-        multiplier = Decimal("1") + (Decimal(margin_percent) / Decimal("100"))
-        return quantize_money(Decimal(cost) * multiplier)
+        """Calcula Costo / (1 - Margen% / 100) sobre Precio de Venta (#62)."""
+        pct = quantize_money(Decimal(margin_percent))
+        divisor = Decimal("1") - (pct / Decimal("100"))
+        if divisor <= Decimal("0.00"):
+            raise BusinessRuleViolationError(
+                "El porcentaje de margen sobre precio de venta debe ser menor a 100%."
+            )
+        return quantize_money(Decimal(cost) / divisor)
+
+    @property
+    def sale_margin_percent(self) -> Decimal:
+        """Margen real efectivo sobre el Precio de Venta actual del producto (#62)."""
+        assert self.sale_price is not None
+        return self.calculate_margin_on_sale(self.cost_price_1, self.sale_price)
 
     @property
     def suggested_sale_price(self) -> Decimal:
         """Precio sugerido antes del redondeo manual del socio."""
-        return self.calculate_suggested_sale_price(self.cost_price_1, self.margin_percent)
+        safe_pct = min(self.margin_percent, Decimal("99.99"))
+        return self.calculate_suggested_sale_price(self.cost_price_1, safe_pct)
 
     def apply_stock_delta(self, quantity_delta: int) -> int:
         """Aplica variación auditable de stock permitiendo negativo para no frenar ventas."""
