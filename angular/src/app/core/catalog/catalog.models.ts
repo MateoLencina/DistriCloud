@@ -88,6 +88,40 @@ export interface ImportProductsResult {
   warnings: string[];
 }
 
+export type MassPriceUpdateTarget = 'SALE_PRICE' | 'COST_1_AND_SALE' | 'COST_2';
+
+export interface MassPriceUpdateRequest {
+  target: MassPriceUpdateTarget;
+  percentage: number;
+  category_id?: string | null;
+  product_ids?: string[] | null;
+  round_commercial: boolean;
+  dry_run: boolean;
+}
+
+export interface MassPriceUpdatePreviewItem {
+  product_id: string;
+  product_code: string;
+  product_name: string;
+  category_name: string;
+  previous_cost_1: string;
+  new_cost_1: string;
+  previous_cost_2: string | null;
+  new_cost_2: string | null;
+  previous_sale_price: string;
+  new_sale_price: string;
+}
+
+export interface MassPriceUpdateResponse {
+  dry_run: boolean;
+  target: MassPriceUpdateTarget;
+  percentage: string;
+  round_commercial: boolean;
+  matched_count: number;
+  updated_count: number;
+  items: MassPriceUpdatePreviewItem[];
+}
+
 export function calculateSuggestedSalePrice(costPrice1: number, marginPercent: number): number {
   const safeCost = Number.isFinite(costPrice1) && costPrice1 >= 0 ? costPrice1 : 0;
   const safeMargin = Number.isFinite(marginPercent) && marginPercent >= 0 ? marginPercent : 0;

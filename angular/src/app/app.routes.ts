@@ -33,9 +33,21 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
+    path: 'mostrador',
+    loadComponent: () =>
+      import('./features/pos/pos.component').then((m) => m.PosComponent),
+    canActivate: [authGuard],
+  },
+  {
     path: 'logistica',
     loadComponent: () =>
       import('./features/logistics/logistics.component').then((m) => m.LogisticsComponent),
+    canActivate: [authGuard],
+  },
+  {
+    path: 'agenda',
+    loadComponent: () =>
+      import('./features/agenda/agenda.component').then((m) => m.AgendaComponent),
     canActivate: [authGuard],
   },
   {

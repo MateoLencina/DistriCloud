@@ -10,6 +10,8 @@ import {
   CreateProductRequest,
   ImportProductsFileRequest,
   ImportProductsResult,
+  MassPriceUpdateRequest,
+  MassPriceUpdateResponse,
   Product,
   StockMovement,
   UpdateProductRequest,
@@ -91,5 +93,12 @@ export class CatalogApiService {
 
   listStockMovements(productId: string): Observable<StockMovement[]> {
     return this.http.get<StockMovement[]>(`${this.baseUrl}/products/${productId}/stock-movements`);
+  }
+
+  massUpdatePrices(payload: MassPriceUpdateRequest): Observable<MassPriceUpdateResponse> {
+    return this.http.post<MassPriceUpdateResponse>(
+      `${this.baseUrl}/products/mass-price-update`,
+      payload,
+    );
   }
 }

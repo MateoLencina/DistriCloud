@@ -1,0 +1,334 @@
+@if (ticketInvoice(); as inv) {
+  <app-order-invoice-viewer
+    mode="sale"
+    [invoices]="[inv]"
+    (closed)="ticketInvoice.set(null)"
+  />
+} @else {
+  <div class="pos-page">
+    <header class="pos-header no-print">
+      <div>
+        <span class="pos-tag">Punto de Venta · 1 Clic</span>
+        <h1>Mostrador Rápido (POS)</h1>
+        <p class="pos-sub">
+          Escaneá o buscá por código/nombre (<strong>Enter</strong> suma al ticket), calculá el
+          vuelto y entregá + cobrá en un solo paso.
+        </p>
+      </div>
+
+      @if (activePriceList(); as pl) {
+        <div class="pricelist-banner">
+          Tarifa activa: <strong>{{ pl.name }}</strong> ({{
+            isPositivePercent(pl.adjustment_percent) ? '+' : ''
+          }}{{ pl.adjustment_percent }}%)
+        </div>
+      }
+    </header>
+
+    @if (feedback(); as msg) {
+      <div class="feedback-banner no-print" [class.error]="msg.isError" role="status">
+        <span>{{ msg.text }}</span>
+        <button type="button" class="btn-link" (click)="feedback.set(null)">✕</button>
+      </div>
+    }
+
+    @if (lastCheckout(); as done) {
+      <section class="checkout-done-card no-print">
+        <div>
+          <strong>Ticket {{ done.order.order_number }} emitido y entregado</strong>
+          <div class="done-meta">
+            Total:
+            <strong>
+              {{ done.order.total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+            </strong>
+            @if (done.cash_account_name) {
+              · Cobrado en {{ done.cash_account_name }} · Vuelto:
+              <strong class="change-highlight">
+                {{ done.change_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+              </strong>
+            } @else {
+              · Cargado en Cuenta Corriente
+            }
+          </div>
+        </div>
+        <div class="done-actions">
+          <button type="button" class="btn-primary" (click)="openLastCheckoutTicket()">
+            Ver / Imprimir Ticket
+          </button>
+          <button type="button" class="btn-secondary" (click)="lastCheckout.set(null)">
+            Cerrar aviso
+          </button>
+        </div>
+      </section>
+    }
+
+    <div class="pos-workspace">
+      <!-- COLUMNA IZQUIERDA: BUSCADOR Y GRILLA DE PRODUCTOS -->
+      <section class="pos-catalog-panel">
+        <div class="pos-search-bar">
+          <input
+            type="text"
+            class="odoo-search-input"
+            placeholder="Código exacto o nombre del producto... (Enter agrega +1 u.)"
+            [ngModel]="searchQuery()"
+            (ngModelChange)="searchQuery.set($event)"
+            (keydown.enter)="onSearchEnter($event)"
+          />
+        </div>
+
+        <div class="preset-chips">
+          <button
+            type="button"
+            class="chip-btn"
+            [class.active]="selectedCategoryId() === ''"
+            (click)="selectedCategoryId.set('')"
+          >
+            Todas
+          </button>
+          @for (cat of categories(); track cat.id) {
+            <button
+              type="button"
+              class="chip-btn"
+              [class.active]="selectedCategoryId() === cat.id"
+              (click)="selectedCategoryId.set(cat.id)"
+            >
+              {{ cat.name }}
+            </button>
+          }
+        </div>
+
+        <div class="pos-products-grid">
+          @if (filteredProducts().length === 0) {
+            <div class="pos-empty">No se encontraron productos para esta búsqueda.</div>
+          }
+          @for (prod of filteredProducts(); track prod.id) {
+            <button
+              type="button"
+              class="pos-product-tile"
+              (click)="addProductToCart(prod)"
+            >
+              <div class="tile-top">
+                <code class="tile-code">{{ prod.code }}</code>
+                <span class="tile-stock" [class.neg-num]="prod.current_stock <= 0">
+                  {{ prod.current_stock }} u.
+                </span>
+              </div>
+              <strong class="tile-name">{{ prod.name }}</strong>
+              <span class="tile-price">
+                {{ effectiveDisplayPrice(prod) | currency: 'ARS' : 'symbol-narrow' : '1.0-2' }}
+              </span>
+            </button>
+          }
+        </div>
+      </section>
+
+      <!-- COLUMNA DERECHA: TICKET, CLIENTE, CAJA Y VUELTO -->
+      <aside class="pos-ticket-panel">
+        <div class="ticket-top-fields">
+          <div class="pos-field">
+            <label for="pos_cust">Cliente</label>
+            <select
+              id="pos_cust"
+              [ngModel]="selectedCustomerId()"
+              (ngModelChange)="onCustomerChanged($event)"
+            >
+              <option value="">Consumidor Final Mostrador (Rápido)</option>
+              @for (cust of customers(); track cust.id) {
+                <option [value]="cust.id">
+                  {{ cust.name }}{{ cust.price_list_name ? ' · [' + cust.price_list_name + ']' : '' }}
+                </option>
+              }
+            </select>
+          </div>
+
+          <div class="pos-field">
+            <label for="pos_acc">Cobrar en Caja / Cuenta</label>
+            <select
+              id="pos_acc"
+              [ngModel]="selectedCashAccountId()"
+              (ngModelChange)="selectedCashAccountId.set($event)"
+            >
+              @if (activeCashAccounts().length === 0) {
+                <option value="">Sin cuentas activas (crear en Cajas)</option>
+              }
+              @for (acc of activeCashAccounts(); track acc.id) {
+                <option [value]="acc.id">{{ acc.name }}</option>
+              }
+              @if (selectedCustomerId()) {
+                <option value="ON_ACCOUNT">Dejar en Cuenta Corriente (Debe)</option>
+              }
+            </select>
+          </div>
+        </div>
+
+        <div class="pos-cart-list">
+          @if (cart().length === 0) {
+            <div class="pos-empty">
+              Hacé clic en un producto o escribí su código para armar el ticket.
+            </div>
+          } @else {
+            <table class="erp-table">
+              <thead>
+                <tr>
+                  <th>Producto</th>
+                  <th class="num">Cant.</th>
+                  <th class="num">Precio ($)</th>
+                  <th class="num">Subtotal</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of cart(); track item.product.id; let idx = $index) {
+                  <tr>
+                    <td>
+                      <strong>{{ item.product.name }}</strong>
+                      @if (item.promoLabel) {
+                        <span class="line-promo-pill">{{ item.promoLabel }}</span>
+                      }
+                    </td>
+                    <td class="num">
+                      <div class="qty-stepper">
+                        <button
+                          type="button"
+                          class="btn-mini"
+                          (click)="changeItemQuantity(idx, -1, true)"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min="1"
+                          class="pos-num-input"
+                          [ngModel]="item.quantity"
+                          (ngModelChange)="changeItemQuantity(idx, $event, false)"
+                        />
+                        <button
+                          type="button"
+                          class="btn-mini"
+                          (click)="changeItemQuantity(idx, 1, true)"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </td>
+                    <td class="num">
+                      <input
+                        type="number"
+                        min="0"
+                        class="pos-price-input"
+                        [ngModel]="item.unitPrice"
+                        (ngModelChange)="updateItemPrice(idx, $event)"
+                      />
+                    </td>
+                    <td class="num">
+                      <strong>
+                        {{ lineSubtotal(item) | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                      </strong>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        class="btn-link"
+                        title="Quitar renglón"
+                        (click)="removeCartItem(idx)"
+                      >
+                        ✕
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        </div>
+
+        <div class="ticket-summary">
+          <div class="summary-row">
+            <span>% Descuento Global</span>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              class="pos-num-input"
+              [ngModel]="globalDiscountPercent()"
+              (ngModelChange)="globalDiscountPercent.set($event)"
+            />
+          </div>
+
+          @if (!isOnAccountSale()) {
+            <div class="summary-row">
+              <span>Paga con ($)</span>
+              <input
+                type="number"
+                min="0"
+                class="pos-price-input"
+                [placeholder]="cartTotal().toString()"
+                [ngModel]="tenderedInput()"
+                (ngModelChange)="tenderedInput.set($event)"
+              />
+            </div>
+
+            <div class="preset-chips">
+              <button type="button" class="chip-btn" (click)="setQuickTendered('EXACT')">
+                Exacto
+              </button>
+              <button type="button" class="chip-btn" (click)="setQuickTendered(2000)">$2.000</button>
+              <button type="button" class="chip-btn" (click)="setQuickTendered(5000)">$5.000</button>
+              <button type="button" class="chip-btn" (click)="setQuickTendered(10000)">
+                $10.000
+              </button>
+              <button type="button" class="chip-btn" (click)="setQuickTendered(20000)">
+                $20.000
+              </button>
+            </div>
+          }
+
+          <div class="pos-totals-box">
+            <div class="tot-line">
+              <span>Ítems ({{ cartUnitsCount() }} u.)</span>
+              <span>{{ cartSubtotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</span>
+            </div>
+            @if (cartDiscountAmount() > 0) {
+              <div class="tot-line">
+                <span>Descuento</span>
+                <span>-{{ cartDiscountAmount() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</span>
+              </div>
+            }
+            <div class="tot-main">
+              <span>TOTAL A COBRAR</span>
+              <strong>{{ cartTotal() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+            </div>
+            @if (!isOnAccountSale()) {
+              <div class="tot-line">
+                <span>Vuelto a entregar</span>
+                <strong class="change-highlight">
+                  {{ projectedChange() | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+                </strong>
+              </div>
+            }
+          </div>
+
+          <div class="ticket-actions">
+            @if (cart().length > 0) {
+              <button type="button" class="btn-secondary" (click)="clearCart()">Vaciar</button>
+            }
+            <button
+              type="button"
+              class="btn-primary pos-submit-btn"
+              [disabled]="!canCheckout()"
+              (click)="submitCheckout()"
+            >
+              {{
+                isSubmitting()
+                  ? 'Procesando...'
+                  : isOnAccountSale()
+                    ? 'Entregar a Cta. Cte. (-Stock)'
+                    : 'Cobrar y Entregar (-Stock · +Caja)'
+              }}
+            </button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+}

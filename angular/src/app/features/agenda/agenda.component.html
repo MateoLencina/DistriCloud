@@ -1,0 +1,294 @@
+<div class="agenda-page">
+  <header class="agenda-header">
+    <div>
+      <span class="agenda-tag">Organización Operativa</span>
+      <h1>Agenda de Vencimientos, Cheques y Tareas</h1>
+      <p class="agenda-sub">
+        Control sin papeles de eCheqs, pagos a proveedores, cobranzas agendadas, servicios y
+        recordatorios diarios.
+      </p>
+    </div>
+
+    <button
+      type="button"
+      class="btn-primary"
+      (click)="showForm() ? showForm.set(false) : openNewForm()"
+    >
+      {{ showForm() ? 'Cerrar formulario' : '+ Agendar Vencimiento / Tarea' }}
+    </button>
+  </header>
+
+  @if (pendingConfirmation(); as dlg) {
+    <app-confirm-dialog
+      [title]="dlg.title"
+      [message]="dlg.message"
+      [confirmLabel]="dlg.confirmLabel ?? 'Sí, eliminar'"
+      [cancelLabel]="dlg.cancelLabel ?? 'Cancelar'"
+      [busy]="isSubmitting()"
+      (confirmed)="dlg.onConfirm()"
+      (cancelled)="pendingConfirmation.set(null)"
+    />
+  }
+
+  @if (feedback(); as msg) {
+    <div class="feedback-banner" [class.error]="msg.isError" role="status">
+      <span>{{ msg.text }}</span>
+      <button type="button" class="btn-link" (click)="feedback.set(null)">✕</button>
+    </div>
+  }
+
+  <!-- SEMÁFORO DE URGENCIA -->
+  <section class="agenda-kpis">
+    <button
+      type="button"
+      class="agenda-kpi overdue"
+      [class.selected]="filterUrgency() === 'OVERDUE'"
+      (click)="toggleUrgencyFilter('OVERDUE')"
+    >
+      <span>Vencidos</span>
+      <strong>{{ overview().overdue_count }}</strong>
+      <small>
+        {{ overview().overdue_total_amount | currency: 'ARS' : 'symbol-narrow' : '1.0-0' }} vencidos
+      </small>
+    </button>
+
+    <button
+      type="button"
+      class="agenda-kpi today"
+      [class.selected]="filterUrgency() === 'TODAY'"
+      (click)="toggleUrgencyFilter('TODAY')"
+    >
+      <span>Vencen Hoy</span>
+      <strong>{{ overview().today_count }}</strong>
+      <small>Prioridad inmediata del día</small>
+    </button>
+
+    <button
+      type="button"
+      class="agenda-kpi upcoming"
+      [class.selected]="filterUrgency() === 'UPCOMING'"
+      (click)="toggleUrgencyFilter('UPCOMING')"
+    >
+      <span>Próximos 7 días</span>
+      <strong>{{ overview().upcoming_7d_count }}</strong>
+      <small>Previsión semanal de caja</small>
+    </button>
+
+    <div class="agenda-kpi">
+      <span>Compromisos Pendientes ($)</span>
+      <strong>
+        {{ overview().pending_total_amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}
+      </strong>
+      <small>{{ overview().completed_count }} completado(s)</small>
+    </div>
+  </section>
+
+  @if (showForm()) {
+    <section class="agenda-card">
+      <h2>{{ editingId() ? 'Editar Vencimiento / Tarea' : 'Nuevo Vencimiento, Cheque o Tarea' }}</h2>
+      <form class="agenda-form-grid" (ngSubmit)="submitForm()">
+        <div class="ag-field">
+          <label for="ag_title">Concepto / Título *</label>
+          <input
+            id="ag_title"
+            type="text"
+            [(ngModel)]="formTitle"
+            name="formTitle"
+            placeholder="Ej. Cubrir eCheq #4821 / Pagar factura luz"
+          />
+        </div>
+
+        <div class="ag-field">
+          <label for="ag_kind">Categoría</label>
+          <select id="ag_kind" [(ngModel)]="formKind" name="formKind">
+            <option value="CHECK">Cheque / eCheq</option>
+            <option value="SUPPLIER_DUE">Pago a Proveedor</option>
+            <option value="COLLECTION">Cobranza a Cliente</option>
+            <option value="TAX_SERVICE">Impuesto / Servicio / Alquiler</option>
+            <option value="TASK">Tarea / Recordatorio</option>
+          </select>
+        </div>
+
+        <div class="ag-field">
+          <label for="ag_due">Fecha de vencimiento *</label>
+          <input id="ag_due" type="date" [(ngModel)]="formDueDate" name="formDueDate" />
+        </div>
+
+        <div class="ag-field">
+          <label for="ag_amount">Monto estimado (opcional)</label>
+          <input
+            id="ag_amount"
+            type="number"
+            min="0"
+            step="0.01"
+            [(ngModel)]="formAmount"
+            name="formAmount"
+            placeholder="0.00"
+          />
+        </div>
+
+        <div class="ag-field">
+          <label for="ag_pty">Vincular contacto</label>
+          <select id="ag_pty" [(ngModel)]="formPartyType" name="formPartyType">
+            <option value="NONE">Sin contacto vinculado</option>
+            <option value="SUPPLIER">Proveedor</option>
+            <option value="CUSTOMER">Cliente</option>
+          </select>
+        </div>
+
+        @if (formPartyType === 'SUPPLIER') {
+          <div class="ag-field">
+            <label for="ag_sup">Proveedor</label>
+            <select id="ag_sup" [(ngModel)]="formSupplierId" name="formSupplierId">
+              <option value="">Seleccionar proveedor...</option>
+              @for (sup of suppliers(); track sup.id) {
+                <option [value]="sup.id">{{ sup.name }}</option>
+              }
+            </select>
+          </div>
+        }
+
+        @if (formPartyType === 'CUSTOMER') {
+          <div class="ag-field">
+            <label for="ag_cust">Cliente</label>
+            <select id="ag_cust" [(ngModel)]="formCustomerId" name="formCustomerId">
+              <option value="">Seleccionar cliente...</option>
+              @for (cust of customers(); track cust.id) {
+                <option [value]="cust.id">{{ cust.name }}</option>
+              }
+            </select>
+          </div>
+        }
+
+        <div class="ag-field">
+          <label for="ag_notes">Notas / Detalle (opcional)</label>
+          <input
+            id="ag_notes"
+            type="text"
+            [(ngModel)]="formNotes"
+            name="formNotes"
+            placeholder="Ej. Banco Nación / Llamar antes de las 11hs"
+          />
+        </div>
+
+        <div class="ag-actions">
+          <button type="button" class="btn-secondary" (click)="showForm.set(false)">
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            class="btn-primary"
+            [disabled]="formTitle.trim().length < 2 || isSubmitting()"
+          >
+            {{ editingId() ? 'Guardar Cambios' : 'Guardar en Agenda' }}
+          </button>
+        </div>
+      </form>
+    </section>
+  }
+
+  <section class="agenda-card">
+    <div class="odoo-filter-shell">
+      <div class="odoo-filters-row">
+        <select [ngModel]="filterUrgency()" (ngModelChange)="filterUrgency.set($event)">
+          <option value="">Estado: Todos los urgentes</option>
+          <option value="OVERDUE">Vencidos</option>
+          <option value="TODAY">Vencen Hoy</option>
+          <option value="UPCOMING">Próximos 7 días</option>
+          <option value="FUTURE">Más adelante</option>
+          <option value="COMPLETED">Completados</option>
+        </select>
+
+        <select [ngModel]="filterKind()" (ngModelChange)="filterKind.set($event)">
+          <option value="">Categoría: Todas</option>
+          <option value="CHECK">Cheques / eCheqs</option>
+          <option value="SUPPLIER_DUE">Pagos a Proveedores</option>
+          <option value="COLLECTION">Cobranzas a Clientes</option>
+          <option value="TAX_SERVICE">Impuestos / Servicios</option>
+          <option value="TASK">Tareas / Recordatorios</option>
+        </select>
+
+        <label class="ag-check">
+          <input
+            type="checkbox"
+            [ngModel]="showCompleted()"
+            (ngModelChange)="showCompleted.set($event)"
+          />
+          Mostrar completados ({{ overview().completed_count }})
+        </label>
+      </div>
+    </div>
+
+    <div class="ag-table-wrap">
+      <table class="erp-table">
+        <thead>
+          <tr>
+            <th class="col-check">Hecho</th>
+            <th>Vencimiento</th>
+            <th>Urgencia</th>
+            <th>Categoría</th>
+            <th>Concepto / Notas</th>
+            <th>Contacto</th>
+            <th class="num">Monto</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @if (visibleItems().length === 0) {
+            <tr>
+              <td colspan="8" class="ag-empty">
+                No hay vencimientos ni tareas pendientes para el filtro actual.
+              </td>
+            </tr>
+          }
+          @for (item of visibleItems(); track item.id) {
+            <tr [class.done-row]="item.is_completed">
+              <td class="col-check">
+                <input
+                  type="checkbox"
+                  [checked]="item.is_completed"
+                  (change)="toggleCompleted(item)"
+                  aria-label="Marcar como completado"
+                />
+              </td>
+              <td><strong>{{ item.due_date | date: 'dd/MM/yyyy' }}</strong></td>
+              <td>
+                <span
+                  class="badge"
+                  [class.delivered]="item.urgency === 'COMPLETED'"
+                  [class.partial]="item.urgency === 'UPCOMING' || item.urgency === 'FUTURE'"
+                  [class.urg-overdue]="item.urgency === 'OVERDUE'"
+                >
+                  {{ urgencyText(item) }}
+                </span>
+              </td>
+              <td>{{ kindLabel(item.kind) }}</td>
+              <td>
+                <strong>{{ item.title }}</strong>
+                @if (item.notes) {
+                  <div class="sub-line">{{ item.notes }}</div>
+                }
+              </td>
+              <td>{{ item.supplier_name || item.customer_name || '—' }}</td>
+              <td class="num">
+                @if (item.amount !== null) {
+                  <strong>{{ item.amount | currency: 'ARS' : 'symbol-narrow' : '1.2-2' }}</strong>
+                } @else {
+                  <span>—</span>
+                }
+              </td>
+              <td>
+                <div class="ag-row-btns">
+                  <button type="button" class="btn-mini" (click)="openEditForm(item)">Editar</button>
+                  <button type="button" class="btn-mini danger" (click)="requestDelete(item)">
+                    Eliminar
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

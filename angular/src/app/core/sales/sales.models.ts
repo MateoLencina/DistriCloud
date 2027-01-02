@@ -10,6 +10,8 @@ export interface Customer {
   email: string | null;
   tax_id?: string | null;
   tax_condition?: TaxCondition | null;
+  price_list_id?: string | null;
+  price_list_name?: string | null;
   pending_balance: string;
   created_at: string;
 }
@@ -22,6 +24,7 @@ export interface CreateCustomerRequest {
   email: string | null;
   tax_id?: string | null;
   tax_condition?: TaxCondition | null;
+  price_list_id?: string | null;
 }
 
 export interface ImportPartiesRequest {

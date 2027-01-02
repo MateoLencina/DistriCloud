@@ -51,6 +51,8 @@ export interface ExecutiveDashboard {
   customers_count: number;
   suppliers_count: number;
   active_promotions_count: number;
+  agenda_overdue_count?: number;
+  agenda_today_count?: number;
   recent_sales: DashboardRecentOrder[];
   recent_purchases: DashboardRecentOrder[];
 }

@@ -30,7 +30,7 @@
       <button
         type="button"
         class="btn-secondary"
-        (click)="showCustomerForm() ? showCustomerForm.set(false) : openNewCustomerForm()"
+        (click)="toggleCustomerFormFromToolbar()"
       >
         + Nuevo Cliente
       </button>
@@ -135,6 +135,20 @@
             name="customerEmail"
             placeholder="cliente@correo.com"
           />
+        </div>
+        <div class="field">
+          <label for="cust_pricelist">Lista de Precios (opcional)</label>
+          <select
+            id="cust_pricelist"
+            [(ngModel)]="customerPriceListId"
+            name="customerPriceListId"
+            (focus)="ensurePriceListsLoaded()"
+          >
+            <option value="">Precio base de Catálogo</option>
+            @for (pl of priceLists(); track pl.id) {
+              <option [value]="pl.id">{{ pl.name }} ({{ pl.adjustment_percent }}%)</option>
+            }
+          </select>
         </div>
         <div class="form-end">
           <button type="submit" class="btn-primary" [disabled]="customerName.trim().length < 2">
