@@ -16,6 +16,7 @@ from app.domain.entities.settings import (
 from app.domain.enums import OrderDeliveryStatus
 
 InvoiceTemplatePresetLiteral = Literal[
+    "MINIMAL_PAPER",
     "CLASSIC_ODOO",
     "COMPACT_WHOLESALE",
     "MODERN_BRAND",
@@ -62,7 +63,7 @@ class InvoiceColumnsConfigDto(BaseModel):
 
 
 class InvoiceDesignDto(BaseModel):
-    template_preset: InvoiceTemplatePresetLiteral = "CLASSIC_ODOO"
+    template_preset: InvoiceTemplatePresetLiteral = "MINIMAL_PAPER"
     logo_data_url: str | None = None
     logo_size: LogoSizeLiteral = "MEDIUM"
     header_alignment: HeaderAlignmentLiteral = "LEFT"
@@ -70,13 +71,13 @@ class InvoiceDesignDto(BaseModel):
     font_scale: FontScaleLiteral = "NORMAL"
     table_border_style: TableBorderLiteral = "HORIZONTAL"
     paper_format: PaperFormatLiteral = "A4"
-    show_party_details: bool = True
-    show_account_balance: bool = True
-    show_signature_box: bool = True
+    show_party_details: bool = False
+    show_account_balance: bool = False
+    show_signature_box: bool = False
     show_payment_details: bool = False
     payment_details_text: str | None = Field(default=None, max_length=300)
-    show_notes: bool = True
-    show_footer_legend: bool = True
+    show_notes: bool = False
+    show_footer_legend: bool = False
     footer_legend_text: str = Field(default=DEFAULT_FOOTER_LEGEND, max_length=300)
     sale_columns: InvoiceColumnsConfigDto = Field(default_factory=InvoiceColumnsConfigDto)
     purchase_columns: InvoiceColumnsConfigDto = Field(default_factory=InvoiceColumnsConfigDto)

@@ -149,7 +149,7 @@ def test_pricelists_customer_assignment_and_mass_price_update_with_dry_run(
         },
     ).json()
 
-    # 1) Simulación dry_run=True (+10% en Costo 1 y recalcular Venta: 1100 * 1.30 = 1430 -> $1450)
+    # 1) Simulación dry_run=True (+10% Costo 1, margen 30% s/venta: 1100 / 0.70 = 1571.43 -> $1600)
     sim = client.post(
         "/api/v1/products/mass-price-update",
         headers=headers,
@@ -166,7 +166,7 @@ def test_pricelists_customer_assignment_and_mass_price_update_with_dry_run(
     assert sim_body["dry_run"] is True
     assert sim_body["updated_count"] == 1
     assert Decimal(sim_body["items"][0]["new_cost_1"]) == Decimal("1100.00")
-    assert Decimal(sim_body["items"][0]["new_sale_price"]) == Decimal("1450.00")
+    assert Decimal(sim_body["items"][0]["new_sale_price"]) == Decimal("1600.00")
 
     # Verificar que en dry_run no cambió en base de datos
     unchanged = client.get(f"/api/v1/products/{prod['id']}", headers=headers).json()
@@ -188,7 +188,7 @@ def test_pricelists_customer_assignment_and_mass_price_update_with_dry_run(
     assert applied.status_code == 200
     changed = client.get(f"/api/v1/products/{prod['id']}", headers=headers).json()
     assert Decimal(changed["cost_price_1"]) == Decimal("1100.00")
-    assert Decimal(changed["sale_price"]) == Decimal("1450.00")
+    assert Decimal(changed["sale_price"]) == Decimal("1600.00")
 
 
 def test_pos_checkout_executes_order_stock_deduction_and_cash_collection_atomically(

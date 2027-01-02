@@ -189,3 +189,17 @@ def list_cash_movements(
         expense_category_id=expense_category_id,
         expenses_only=expenses_only,
     )
+
+
+@router.delete(
+    "/cash-movements/{movement_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Eliminar un gasto registrado y reintegrar el importe a la cuenta de origen (#62)",
+)
+def delete_expense_movement(
+    movement_id: UUID,
+    _current_user: CurrentUserDep,
+    service: CashServiceDep,
+) -> Response:
+    service.delete_expense_movement(movement_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

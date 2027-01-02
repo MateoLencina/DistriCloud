@@ -52,13 +52,24 @@ class SqlAlchemyCategoryRepository:
         return [m.to_entity() for m in self._session.scalars(stmt).all()]
 
     def save(self, category: Category) -> Category:
-        model = CategoryModel.from_entity(category)
-        self._session.add(model)
+        existing = self._session.get(CategoryModel, category.id)
+        if existing is None:
+            model = CategoryModel.from_entity(category)
+            self._session.add(model)
+        else:
+            existing.name = category.name
+            existing.parent_id = category.parent_id
+            model = existing
         self._session.commit()
         self._session.refresh(model)
         return model.to_entity()
 
     def delete(self, category_id: UUID) -> None:
+        self._session.execute(
+            update(CategoryModel)
+            .where(CategoryModel.parent_id == category_id)
+            .values(parent_id=None)
+        )
         self._session.execute(
             update(ProductModel)
             .where(ProductModel.category_id == category_id)
@@ -94,9 +105,12 @@ class SqlAlchemyProductRepository:
         self,
         category_id: UUID | None = None,
         search: str | None = None,
+        category_ids: list[UUID] | None = None,
     ) -> list[Product]:
         stmt = select(ProductModel)
-        if category_id is not None:
+        if category_ids is not None:
+            stmt = stmt.where(ProductModel.category_id.in_(category_ids))
+        elif category_id is not None:
             stmt = stmt.where(ProductModel.category_id == category_id)
         if search and search.strip():
             term = f"%{search.strip().lower()}%"

@@ -12,16 +12,43 @@ from app.domain.enums import MassPriceUpdateTarget, StockMovementType
 
 class CreateCategoryDto(BaseModel):
     name: str = Field(min_length=2, max_length=80)
+    parent_id: UUID | None = None
+
+
+class UpdateCategoryDto(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+    parent_id: UUID | None = None
 
 
 class CategoryResponseDto(BaseModel):
     id: UUID
     name: str
+    parent_id: UUID | None = None
+    parent_name: str | None = None
+    full_name: str
     created_at: datetime
 
     @classmethod
-    def from_entity(cls, category: Category) -> "CategoryResponseDto":
-        return cls(id=category.id, name=category.name, created_at=category.created_at)
+    def from_entity(
+        cls,
+        category: Category,
+        *,
+        parent_name: str | None = None,
+        full_name: str | None = None,
+    ) -> "CategoryResponseDto":
+        computed_full = (
+            full_name
+            if full_name
+            else (f"{parent_name} / {category.name}" if parent_name else category.name)
+        )
+        return cls(
+            id=category.id,
+            name=category.name,
+            parent_id=category.parent_id,
+            parent_name=parent_name,
+            full_name=computed_full,
+            created_at=category.created_at,
+        )
 
 
 class CreateProductDto(BaseModel):
@@ -33,7 +60,9 @@ class CreateProductDto(BaseModel):
     initial_stock: int = Field(default=0, ge=0)
     cost_price_1: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     cost_price_2: Decimal | None = Field(default=None, ge=Decimal("0"))
-    margin_percent: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    margin_percent: Decimal = Field(
+        default=Decimal("0"), ge=Decimal("0"), lt=Decimal("100")
+    )
     sale_price: Decimal | None = Field(default=None, ge=Decimal("0"))
     vat_rate: Decimal = Field(default=Decimal("21.00"), ge=Decimal("0"))
 
@@ -44,7 +73,9 @@ class UpdateProductDto(BaseModel):
     category_id: UUID | None = None
     cost_price_1: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
     cost_price_2: Decimal | None = Field(default=None, ge=Decimal("0"))
-    margin_percent: Decimal = Field(default=Decimal("0"), ge=Decimal("0"))
+    margin_percent: Decimal = Field(
+        default=Decimal("0"), ge=Decimal("0"), lt=Decimal("100")
+    )
     sale_price: Decimal | None = Field(default=None, ge=Decimal("0"))
     vat_rate: Decimal = Field(default=Decimal("21.00"), ge=Decimal("0"))
     is_active: bool = True
@@ -69,6 +100,11 @@ class ProductResponseDto(BaseModel):
     @classmethod
     def from_entity(cls, product: Product, category_name: str) -> "ProductResponseDto":
         assert product.sale_price is not None
+        effective_margin = (
+            product.sale_margin_percent
+            if product.sale_price > Decimal("0.00")
+            else product.margin_percent
+        )
         return cls(
             id=product.id,
             code=product.code,
@@ -78,7 +114,7 @@ class ProductResponseDto(BaseModel):
             current_stock=product.current_stock,
             cost_price_1=product.cost_price_1,
             cost_price_2=product.cost_price_2,
-            margin_percent=product.margin_percent,
+            margin_percent=effective_margin,
             suggested_sale_price=product.suggested_sale_price,
             sale_price=product.sale_price,
             vat_rate=product.vat_rate,

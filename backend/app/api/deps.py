@@ -116,6 +116,7 @@ def get_cash_service(session: DbSessionDep) -> CashService:
         account_repo=SqlAlchemyCashAccountRepository(session),
         expense_category_repo=SqlAlchemyExpenseCategoryRepository(session),
         movement_repo=SqlAlchemyCashMovementRepository(session),
+        purchase_order_repo=SqlAlchemyPurchaseOrderRepository(session),
     )
 
 

@@ -100,16 +100,33 @@ class ReportsService:
         expense_cats = {c.id: c.name for c in self._expense_category_repo.list_all()}
         movements = self._cash_movement_repo.list_all()
 
-        # Filtrar ventas entregadas y movimientos monetarios en el rango de fechas
+        # Filtrar ventas entregadas y movimientos monetarios usando fecha de entrega (#62)
+        sales_by_id = {o.id: o for o in all_sales}
         delivered_sales_in_period = [
             order
             for order in all_sales
             if order.delivery_status == OrderDeliveryStatus.DELIVERED
             and _in_date_range(order.delivered_at or order.created_at, start_date, end_date)
         ]
-        movements_in_period = [
-            m for m in movements if _in_date_range(m.occurred_at, start_date, end_date)
-        ]
+
+        movements_in_period = []
+        for m in movements:
+            effective_moment = m.occurred_at
+            if (
+                m.movement_type == CashMovementType.CUSTOMER_PAYMENT
+                and m.sale_order_id is not None
+            ):
+                linked_sale = sales_by_id.get(m.sale_order_id)
+                if linked_sale is not None:
+                    if linked_sale.delivery_status != OrderDeliveryStatus.DELIVERED:
+                        continue
+                    if (
+                        linked_sale.delivered_at is not None
+                        and m.occurred_at < linked_sale.delivered_at
+                    ):
+                        effective_moment = linked_sale.delivered_at
+            if _in_date_range(effective_moment, start_date, end_date):
+                movements_in_period.append(m)
 
         profit = self._compute_profit_summary(
             delivered_sales_in_period, movements_in_period, expense_cats
@@ -357,7 +374,7 @@ class ReportsService:
             valuation_at_cost=val_cost,
             valuation_at_sale_price=val_sale,
             potential_gross_profit=potential_profit,
-            potential_margin_percent=_percent_ratio(potential_profit, val_cost),
+            potential_margin_percent=_percent_ratio(potential_profit, val_sale),
             attention_products=alerts,
         )
 
@@ -377,13 +394,20 @@ class ReportsService:
                 quantize_money(c_tot + order.total_amount),
             )
 
-            # Factor de prorrateo si el pedido tuvo descuento global
+            # Factor de prorrateo si el pedido tuvo descuento global o línea promocional
+            regular_lines = [
+                ln for ln in order.lines if not ln.is_promo_line and ln.product_id is not None
+            ]
+            regular_subtotal = quantize_money(
+                sum((ln.line_total for ln in regular_lines), Decimal("0.00"))
+            )
             ratio = (
-                (order.total_amount / order.subtotal_amount)
-                if order.subtotal_amount > Decimal("0.00")
+                (order.total_amount / regular_subtotal)
+                if regular_subtotal > Decimal("0.00")
                 else Decimal("1")
             )
-            for line in order.lines:
+            for line in regular_lines:
+                assert line.product_id is not None
                 net_line_rev = quantize_money(line.line_total * ratio)
                 line_cost = quantize_money(line.line_cost_total)
                 line_profit = quantize_money(net_line_rev - line_cost)
@@ -407,9 +431,9 @@ class ReportsService:
                     units_sold=units,
                     net_revenue=rev,
                     estimated_gross_profit=prof,
-                    profit_margin_percent=_percent_ratio(prof, cost_tot),
+                    profit_margin_percent=_percent_ratio(prof, rev),
                 )
-                for pid, (units, rev, cost_tot, prof) in prod_stats.items()
+                for pid, (units, rev, _cost_tot, prof) in prod_stats.items()
             ],
             key=lambda item: (item.estimated_gross_profit, item.units_sold),
             reverse=True,

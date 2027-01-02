@@ -80,7 +80,12 @@ class LogisticsService:
         categories_by_id = {c.id: c.name for c in self._category_repo.list_all()}
 
         needed_product_ids = list(
-            {line.product_id for order in orders for line in order.lines}
+            {
+                line.product_id
+                for order in orders
+                for line in order.lines
+                if not line.is_promo_line and line.product_id is not None
+            }
         )
         products_by_id = {
             p.id: p for p in self._product_repo.get_many_by_ids(needed_product_ids)
@@ -96,6 +101,8 @@ class LogisticsService:
             )
 
             for line in order.lines:
+                if line.is_promo_line or line.product_id is None:
+                    continue
                 product = products_by_id.get(line.product_id)
                 if product is None:
                     raise NotFoundError(
@@ -208,7 +215,12 @@ class LogisticsService:
             c.id: c for c in self._customer_repo.list_all()
         }
         needed_product_ids = list(
-            {line.product_id for order in orders for line in order.lines}
+            {
+                line.product_id
+                for order in orders
+                for line in order.lines
+                if not line.is_promo_line and line.product_id is not None
+            }
         )
         products_by_id = {
             p.id: p for p in self._product_repo.get_many_by_ids(needed_product_ids)
@@ -232,7 +244,9 @@ class LogisticsService:
                 if customer and customer.city and customer.city.strip()
                 else UNSPECIFIED_CITY_LABEL
             )
-            total_units = sum(line.quantity for line in order.lines)
+            total_units = sum(
+                line.quantity for line in order.lines if not line.is_promo_line
+            )
             amount_to_collect = order.remaining_amount
             total_acct_balance = account_balances.get(
                 order.customer_id, amount_to_collect
@@ -241,6 +255,8 @@ class LogisticsService:
 
             previews: list[RouteStopItemPreviewDto] = []
             for line in order.lines:
+                if line.is_promo_line or line.product_id is None:
+                    continue
                 prod = products_by_id.get(line.product_id)
                 previews.append(
                     RouteStopItemPreviewDto(

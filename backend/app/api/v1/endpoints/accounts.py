@@ -4,7 +4,7 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Response, status
 
 from app.api.deps import AccountServiceDep, CurrentUserDep
 from app.application.dtos.account_dto import (
@@ -14,6 +14,8 @@ from app.application.dtos.account_dto import (
     CreditNoteResponseDto,
     FifoAccountPaymentDto,
     FifoPaymentResultDto,
+    ImportContactsFileDto,
+    ImportContactsResultDto,
 )
 from app.domain.enums import OrderType
 
@@ -37,6 +39,40 @@ def list_contacts_directory(
         only_with_balance=only_with_balance,
         search=search,
     )
+
+
+@router.get(
+    "/contacts/export",
+    summary="Exportar contactos (Clientes y/o Proveedores) a Excel (.xlsx) o CSV (.csv) (#62)",
+)
+def export_contacts_directory(
+    _current_user: CurrentUserDep,
+    service: AccountServiceDep,
+    format: Literal["xlsx", "csv"] = "xlsx",
+    party_type: Literal["ALL", "CUSTOMER", "SUPPLIER"] = "ALL",
+) -> Response:
+    content, media_type, filename = service.export_contacts_directory(
+        export_format=format,
+        party_type=party_type,
+    )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post(
+    "/contacts/import",
+    response_model=ImportContactsResultDto,
+    summary="Importar contactos distinguiendo Clientes y Proveedores desde Excel o CSV (#62)",
+)
+def import_contacts_directory(
+    payload: ImportContactsFileDto,
+    _current_user: CurrentUserDep,
+    service: AccountServiceDep,
+) -> ImportContactsResultDto:
+    return service.import_contacts_directory(payload)
 
 
 @router.get(

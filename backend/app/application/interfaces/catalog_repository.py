@@ -33,6 +33,7 @@ class ProductRepository(Protocol):
         self,
         category_id: UUID | None = None,
         search: str | None = None,
+        category_ids: list[UUID] | None = None,
     ) -> list[Product]: ...
 
     def save(self, product: Product, commit: bool = True) -> Product: ...

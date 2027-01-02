@@ -42,6 +42,9 @@ class InMemoryCategoryRepository:
         self._items[category.id] = category
         return category
 
+    def delete(self, category_id: UUID) -> None:
+        self._items.pop(category_id, None)
+
 
 class InMemoryProductRepository:
     def __init__(self) -> None:
@@ -67,9 +70,13 @@ class InMemoryProductRepository:
         self,
         category_id: UUID | None = None,
         search: str | None = None,
+        category_ids: list[UUID] | None = None,
     ) -> list[Product]:
         results = list(self._items.values())
-        if category_id is not None:
+        if category_ids is not None:
+            id_set = set(category_ids)
+            results = [p for p in results if p.category_id in id_set]
+        elif category_id is not None:
             results = [p for p in results if p.category_id == category_id]
         if search:
             term = search.strip().lower()
@@ -133,24 +140,27 @@ def test_product_auto_calculates_sale_price_and_allows_manual_rounding() -> None
         code=" 101 ",
         name=" Alfajor Triple ",
         category_id=cat_id,
-        cost_price_1=Decimal("835.00"),
-        cost_price_2=Decimal("860.00"),
+        cost_price_1=Decimal("700.00"),
+        cost_price_2=Decimal("720.00"),
         margin_percent=Decimal("30.00"),
     )
     assert auto_product.code == "101"
-    assert auto_product.suggested_sale_price == Decimal("1085.50")
-    assert auto_product.sale_price == Decimal("1085.50")
+    # Margen 30% sobre Precio de Venta: 700 / (1 - 0.30) = 1000.00
+    assert auto_product.suggested_sale_price == Decimal("1000.00")
+    assert auto_product.sale_price == Decimal("1000.00")
+    assert auto_product.sale_margin_percent == Decimal("30.00")
 
     rounded_product = Product(
         code="102",
         name="Gaseosa 500ml",
         category_id=cat_id,
-        cost_price_1=Decimal("835.00"),
+        cost_price_1=Decimal("700.00"),
         margin_percent=Decimal("30.00"),
-        sale_price=Decimal("1100.00"),
+        sale_price=Decimal("1050.00"),
     )
-    assert rounded_product.suggested_sale_price == Decimal("1085.50")
-    assert rounded_product.sale_price == Decimal("1100.00")
+    assert rounded_product.suggested_sale_price == Decimal("1000.00")
+    assert rounded_product.sale_price == Decimal("1050.00")
+    assert rounded_product.sale_margin_percent == Decimal("33.33")
 
 
 def test_product_and_category_domain_validations() -> None:
@@ -202,8 +212,10 @@ def test_catalog_service_creates_product_and_records_kardex() -> None:
     )
     assert prod.code == "ALF-01"
     assert prod.current_stock == 24
-    assert prod.suggested_sale_price == Decimal("675.00")
+    # Costo 500 c/35% s/venta -> 500 / 0.65 = 769.23; precio manual 700 -> margen s/venta = 28.57%
+    assert prod.suggested_sale_price == Decimal("769.23")
     assert prod.sale_price == Decimal("700.00")
+    assert prod.margin_percent == Decimal("28.57")
 
     movements = service.list_stock_movements(prod.id)
     assert len(movements) == 1

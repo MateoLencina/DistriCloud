@@ -97,8 +97,10 @@ class DashboardService:
                 sales_unpaid += 1
                 total_receivable = quantize_money(total_receivable + order.remaining_amount)
 
-            created_ar_day = order.created_at.astimezone(ARGENTINA_TZ).date()
-            if created_ar_day == today:
+            effective_ar_day = (order.delivered_at or order.created_at).astimezone(
+                ARGENTINA_TZ
+            ).date()
+            if effective_ar_day == today:
                 today_orders_count += 1
                 today_sales_total = quantize_money(today_sales_total + order.total_amount)
 

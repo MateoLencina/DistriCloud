@@ -1,5 +1,7 @@
 """Servicio de Aplicación para Directorio 360°, Cuentas Corrientes FIFO y Notas de Crédito (#50)."""
 
+import base64
+import binascii
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -15,6 +17,8 @@ from app.application.dtos.account_dto import (
     FifoAccountPaymentDto,
     FifoAllocationItemDto,
     FifoPaymentResultDto,
+    ImportContactsFileDto,
+    ImportContactsResultDto,
     OpenOrderBalanceDto,
     OpenOrderLinePreviewDto,
     StatementEntryDto,
@@ -39,10 +43,14 @@ from app.application.interfaces.sales_repository import (
     SaleOrderRepository,
 )
 from app.application.interfaces.settings_repository import SystemSettingsRepository
+from app.application.services.party_tabular_io import parse_party_table
+from app.application.services.product_tabular_io import write_csv_bytes, write_xlsx_bytes
 from app.domain.entities.accounts import CreditNote, CreditNoteLine
 from app.domain.entities.cash import CashMovement, ExpenseCategory
 from app.domain.entities.catalog import Product, StockMovement, quantize_money
 from app.domain.entities.promotions import ARGENTINA_TZ
+from app.domain.entities.purchases import Supplier
+from app.domain.entities.sales import Customer
 from app.domain.enums import (
     CashMovementType,
     CreditSettlementMode,
@@ -1255,3 +1263,170 @@ class AccountService:
             ExpenseCategory(name=MERCHANDISE_EXPENSE_CATEGORY_NAME)
         )
         return created.id
+
+    def export_contacts_directory(
+        self,
+        *,
+        export_format: Literal["xlsx", "csv"] = "xlsx",
+        party_type: Literal["ALL", "CUSTOMER", "SUPPLIER"] = "ALL",
+    ) -> tuple[bytes, str, str]:
+        """Exporta el directorio de Contactos distinguiendo Clientes y Proveedores (#62)."""
+        overview = self.list_contacts_directory(party_type=party_type)
+        headers = [
+            "Tipo",
+            "Nombre",
+            "CUIT/CUIL/DNI",
+            "Condición IVA",
+            "Ciudad",
+            "Dirección",
+            "Teléfono",
+            "Email",
+            "Saldo Neto Cta. Cte.",
+        ]
+        rows: list[list[str | int | Decimal]] = [
+            [
+                "Cliente" if item.party_type == "CUSTOMER" else "Proveedor",
+                item.name,
+                item.tax_id or "",
+                item.tax_condition.value if item.tax_condition else "",
+                item.city or "",
+                item.address or "",
+                item.phone or "",
+                item.email or "",
+                item.net_balance,
+            ]
+            for item in overview.items
+        ]
+        suffix = (
+            "clientes"
+            if party_type == "CUSTOMER"
+            else ("proveedores" if party_type == "SUPPLIER" else "contactos")
+        )
+        if export_format == "csv":
+            return (
+                write_csv_bytes(headers, rows),
+                "text/csv; charset=utf-8",
+                f"{suffix}_districloud.csv",
+            )
+        return (
+            write_xlsx_bytes(headers, rows, sheet_name="Contactos"),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            f"{suffix}_districloud.xlsx",
+        )
+
+    def import_contacts_directory(
+        self, dto: ImportContactsFileDto
+    ) -> ImportContactsResultDto:
+        """Importa Contactos distinguiendo Clientes y Proveedores por columna Tipo o default (#62)."""  # noqa: E501
+        raw_b64 = dto.content_base64.strip()
+        if "," in raw_b64 and raw_b64.lower().startswith("data:"):
+            raw_b64 = raw_b64.split(",", 1)[1]
+        try:
+            raw_bytes = base64.b64decode(raw_b64, validate=False)
+        except (binascii.Error, ValueError) as exc:
+            raise BusinessRuleViolationError(
+                "El archivo de contactos seleccionado no es válido."
+            ) from exc
+
+        rows, warnings = parse_party_table(
+            dto.filename, raw_bytes, entity_label="contactos"
+        )
+        customers_by_name = {
+            c.name.lower(): c for c in self._customer_repo.list_all()
+        }
+        suppliers_by_name = {
+            s.name.lower(): s for s in self._supplier_repo.list_all()
+        }
+
+        cust_created = 0
+        cust_updated = 0
+        sup_created = 0
+        sup_updated = 0
+        skipped = 0
+
+        for row in rows:
+            target_type = row.party_type or dto.default_party_type
+            key = row.name.lower()
+
+            if target_type == "SUPPLIER":
+                existing_sup = suppliers_by_name.get(key)
+                if existing_sup is not None:
+                    if not dto.update_existing:
+                        skipped += 1
+                        continue
+                    existing_sup.update_details(
+                        new_name=row.name,
+                        city=row.city if row.city is not None else existing_sup.city,
+                        tax_id=row.tax_id if row.tax_id is not None else existing_sup.tax_id,
+                        tax_condition=(
+                            row.tax_condition
+                            if row.tax_condition is not None
+                            else existing_sup.tax_condition
+                        ),
+                    )
+                    saved_sup = self._supplier_repo.save(existing_sup)
+                    suppliers_by_name[key] = saved_sup
+                    sup_updated += 1
+                else:
+                    created_sup = self._supplier_repo.save(
+                        Supplier(
+                            name=row.name,
+                            city=row.city,
+                            tax_id=row.tax_id,
+                            tax_condition=row.tax_condition,
+                        )
+                    )
+                    suppliers_by_name[key] = created_sup
+                    sup_created += 1
+            else:
+                existing_cust = customers_by_name.get(key)
+                if existing_cust is not None:
+                    if not dto.update_existing:
+                        skipped += 1
+                        continue
+                    existing_cust.update_details(
+                        name=row.name,
+                        city=row.city if row.city is not None else existing_cust.city,
+                        address=(
+                            row.address
+                            if row.address is not None
+                            else existing_cust.address
+                        ),
+                        phone=row.phone if row.phone is not None else existing_cust.phone,
+                        email=row.email if row.email is not None else existing_cust.email,
+                        tax_id=(
+                            row.tax_id if row.tax_id is not None else existing_cust.tax_id
+                        ),
+                        tax_condition=(
+                            row.tax_condition
+                            if row.tax_condition is not None
+                            else existing_cust.tax_condition
+                        ),
+                        price_list_id=existing_cust.price_list_id,
+                    )
+                    saved_cust = self._customer_repo.save(existing_cust)
+                    customers_by_name[key] = saved_cust
+                    cust_updated += 1
+                else:
+                    created_cust = self._customer_repo.save(
+                        Customer(
+                            name=row.name,
+                            city=row.city,
+                            address=row.address,
+                            phone=row.phone,
+                            email=row.email,
+                            tax_id=row.tax_id,
+                            tax_condition=row.tax_condition,
+                        )
+                    )
+                    customers_by_name[key] = created_cust
+                    cust_created += 1
+
+        return ImportContactsResultDto(
+            customers_created=cust_created,
+            customers_updated=cust_updated,
+            suppliers_created=sup_created,
+            suppliers_updated=sup_updated,
+            skipped_count=skipped,
+            warnings=warnings[:30],
+        )

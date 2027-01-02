@@ -107,34 +107,59 @@ class Customer:
 
 @dataclass
 class SaleOrderLine:
-    """Renglón de Pedido de Venta con precio editable, % descuento y foto de costo (RN-01)."""
+    """Renglón de Pedido de Venta o línea promocional editable/eliminable (RN-01, #62)."""
 
-    product_id: UUID
+    product_id: UUID | None
     quantity: int
     unit_price: Decimal
     discount_percent: Decimal = Decimal("0.00")
     unit_cost_snapshot: Decimal = Decimal("0.00")
     vat_rate: Decimal = Decimal("21.00")
+    description: str | None = None
+    is_promo_line: bool = False
     id: UUID = field(default_factory=uuid4)
 
     def __post_init__(self) -> None:
         if self.quantity <= 0:
             raise BusinessRuleViolationError(
-                "La cantidad vendida de cada producto debe ser mayor a cero."
+                "La cantidad de cada renglón debe ser mayor a cero."
             )
         self.unit_price = quantize_money(Decimal(self.unit_price))
-        if self.unit_price < Decimal("0.00"):
-            raise BusinessRuleViolationError("El precio de venta no puede ser negativo.")
-        self.discount_percent = validate_discount_percent(
-            self.discount_percent, "descuento de línea"
+        self.is_promo_line = bool(self.is_promo_line)
+        clean_desc = (
+            self.description.strip()[:180]
+            if self.description and self.description.strip()
+            else None
         )
-        self.unit_cost_snapshot = quantize_money(Decimal(self.unit_cost_snapshot))
-        if self.unit_cost_snapshot < Decimal("0.00"):
-            raise BusinessRuleViolationError("El costo histórico no puede ser negativo.")
+
+        if self.is_promo_line:
+            if not clean_desc or len(clean_desc) < 2:
+                raise BusinessRuleViolationError(
+                    "La línea de promoción debe indicar una descripción."
+                )
+            self.description = clean_desc
+            self.discount_percent = Decimal("0.00")
+            self.unit_cost_snapshot = Decimal("0.00")
+        else:
+            if self.product_id is None:
+                raise BusinessRuleViolationError(
+                    "Cada renglón de producto debe tener un producto seleccionado."
+                )
+            if self.unit_price < Decimal("0.00"):
+                raise BusinessRuleViolationError("El precio de venta no puede ser negativo.")
+            self.description = clean_desc
+            self.discount_percent = validate_discount_percent(
+                self.discount_percent, "descuento de línea"
+            )
+            self.unit_cost_snapshot = quantize_money(Decimal(self.unit_cost_snapshot))
+            if self.unit_cost_snapshot < Decimal("0.00"):
+                raise BusinessRuleViolationError("El costo histórico no puede ser negativo.")
         self.vat_rate = validate_vat_rate(self.vat_rate)
 
     @property
     def line_total(self) -> Decimal:
+        if self.is_promo_line:
+            return quantize_money(self.unit_price * Decimal(self.quantity))
         return calculate_net_line_total(self.unit_price, self.quantity, self.discount_percent)
 
     @property
@@ -164,7 +189,7 @@ class SaleOrder:
     delivered_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        if not self.lines:
+        if not self.lines or not any(not line.is_promo_line for line in self.lines):
             raise BusinessRuleViolationError(
                 "Un pedido de venta debe contener al menos un producto."
             )
@@ -176,9 +201,9 @@ class SaleOrder:
             raise BusinessRuleViolationError(
                 "El monto fijo de descuento no puede ser negativo."
             )
-        if self.discount_amount > self.subtotal_amount:
+        if self.total_amount < Decimal("0.00"):
             raise BusinessRuleViolationError(
-                "El descuento global no puede superar el subtotal del pedido de venta."
+                "El descuento o promoción no puede superar el subtotal del pedido de venta."
             )
 
         self.paid_amount = quantize_money(Decimal(self.paid_amount))

@@ -19,6 +19,7 @@ from app.application.dtos.catalog_dto import (
     MassPriceUpdateResponseDto,
     ProductResponseDto,
     StockMovementResponseDto,
+    UpdateCategoryDto,
     UpdateProductDto,
 )
 
@@ -41,7 +42,7 @@ def list_categories(
     "/categories",
     response_model=CategoryResponseDto,
     status_code=status.HTTP_201_CREATED,
-    summary="Crear una nueva categoría de productos",
+    summary="Crear una nueva categoría o subcategoría de productos",
 )
 def create_category(
     payload: CreateCategoryDto,
@@ -49,6 +50,20 @@ def create_category(
     service: CatalogServiceDep,
 ) -> CategoryResponseDto:
     return service.create_category(payload)
+
+
+@router.put(
+    "/categories/{category_id}",
+    response_model=CategoryResponseDto,
+    summary="Actualizar nombre o categoría padre de una categoría/subcategoría (#62)",
+)
+def update_category(
+    category_id: UUID,
+    payload: UpdateCategoryDto,
+    _current_user: CurrentUserDep,
+    service: CatalogServiceDep,
+) -> CategoryResponseDto:
+    return service.update_category(category_id, payload)
 
 
 @router.delete(
@@ -95,7 +110,7 @@ def create_product(
 
 @router.get(
     "/products/export",
-    summary="Exportar el catálogo de productos a Excel (.xlsx) o CSV (.csv)",
+    summary="Exportar productos eligiendo formato y columnas dinámicas (#62)",
 )
 def export_products(
     _current_user: CurrentUserDep,
@@ -103,11 +118,16 @@ def export_products(
     format: Annotated[Literal["xlsx", "csv"], Query()] = "xlsx",
     category_id: Annotated[UUID | None, Query()] = None,
     search: Annotated[str | None, Query()] = None,
+    fields: Annotated[str | None, Query()] = None,
 ) -> Response:
+    selected_fields = (
+        [f.strip() for f in fields.split(",") if f.strip()] if fields else None
+    )
     content, media_type, filename = service.export_products(
         export_format=format,
         category_id=category_id,
         search=search,
+        fields=selected_fields,
     )
     return Response(
         content=content,

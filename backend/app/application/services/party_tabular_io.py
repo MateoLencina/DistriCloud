@@ -1,6 +1,7 @@
 """Lectura tabular (.xlsx y .csv) de Clientes y Proveedores compatible con Odoo y Excel (#46)."""
 
 from dataclasses import dataclass
+from typing import Literal
 
 from app.application.services.product_tabular_io import (
     _clean_odoo_text,
@@ -81,18 +82,41 @@ _EMAIL_ALIASES = {
     "mail",
     "e-mail",
 }
+_PARTY_TYPE_ALIASES = {
+    "tipo",
+    "tipo de contacto",
+    "rol",
+    "type",
+    "party type",
+    "perfil",
+}
 
 
 @dataclass
 class ParsedPartyRow:
     row_number: int
     name: str
+    party_type: Literal["CUSTOMER", "SUPPLIER"] | None = None
     tax_id: str | None = None
     tax_condition: TaxCondition | None = None
     city: str | None = None
     address: str | None = None
     phone: str | None = None
     email: str | None = None
+
+
+def parse_flexible_party_type(
+    raw: str | None,
+) -> Literal["CUSTOMER", "SUPPLIER"] | None:
+    cleaned = _clean_odoo_text(raw)
+    if cleaned is None:
+        return None
+    norm = _normalize_header(cleaned)
+    if any(w in norm for w in ("proveed", "supplier", "vendor", "acreedor")):
+        return "SUPPLIER"
+    if any(w in norm for w in ("client", "customer", "kiosco", "comercio", "comprador")):
+        return "CUSTOMER"
+    return None
 
 
 def parse_flexible_tax_condition(raw: str | None) -> TaxCondition | None:
@@ -165,6 +189,8 @@ def parse_party_table(
             col_map["phone"] = idx
         elif norm in _EMAIL_ALIASES and "email" not in col_map:
             col_map["email"] = idx
+        elif norm in _PARTY_TYPE_ALIASES and "party_type" not in col_map:
+            col_map["party_type"] = idx
 
     if "name" not in col_map:
         raise BusinessRuleViolationError(
@@ -216,6 +242,7 @@ def parse_party_table(
             ParsedPartyRow(
                 row_number=offset,
                 name=clean_name,
+                party_type=parse_flexible_party_type(get_cell(row, "party_type")),
                 tax_id=valid_tax,
                 tax_condition=parse_flexible_tax_condition(get_cell(row, "tax_condition")),
                 city=city[:100] if city else None,

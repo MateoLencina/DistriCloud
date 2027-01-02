@@ -238,3 +238,19 @@ class CreditNoteResponseDto(BaseModel):
                 for ln in note.lines
             ],
         )
+
+
+class ImportContactsFileDto(BaseModel):
+    filename: str = Field(min_length=3, max_length=240)
+    content_base64: str = Field(min_length=1)
+    default_party_type: Literal["CUSTOMER", "SUPPLIER"] = "CUSTOMER"
+    update_existing: bool = True
+
+
+class ImportContactsResultDto(BaseModel):
+    customers_created: int
+    customers_updated: int
+    suppliers_created: int
+    suppliers_updated: int
+    skipped_count: int
+    warnings: list[str]
